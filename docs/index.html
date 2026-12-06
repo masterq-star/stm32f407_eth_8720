@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lộ trình học Ethernet trong AUTOSAR · STM32F407 + LAN8720A</title>
+<link rel="stylesheet" href="assets/style.css">
+<style>
+  .hero { padding: 48px 0 10px; }
+  .hero h1 { font-size: 34px; }
+  .board { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 6px; }
+  .phase { margin-top: 34px; }
+  .phase h2 { border: 0; margin: 0 0 4px; padding: 0; }
+  .phase > p { color: var(--muted); margin: 0 0 14px; }
+  .lessons { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
+  .lesson {
+    position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 16px 18px 14px; transition: transform .15s, border-color .15s; color: var(--text); display: block;
+  }
+  a.lesson:hover { transform: translateY(-2px); border-color: var(--accent); text-decoration: none; }
+  .lesson.locked { opacity: .55; }
+  .lesson .num { font-family: var(--mono); color: var(--accent); font-size: 13px; }
+  .lesson h3 { margin: 4px 0 6px; color: var(--text); font-size: 16px; }
+  .lesson p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+  .lesson .status { position: absolute; top: 14px; right: 14px; font-size: 11.5px; color: var(--muted); }
+  .lesson .status.ready { color: var(--green); }
+  .stack { display: grid; gap: 6px; max-width: 640px; margin: 10px 0; }
+  .stack div { padding: 8px 14px; border-radius: 7px; background: var(--panel2); border: 1px solid var(--line); font-size: 14px; display: flex; justify-content: space-between; }
+  .stack div span { color: var(--muted); font-family: var(--mono); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<main style="margin: 0 auto;">
+  <section class="hero">
+    <span class="tag">STM32F407VET6</span><span class="tag">LAN8720A · PHY addr 1</span><span class="tag">RMII</span><span class="tag">lwIP 2.1.2</span>
+    <h1>Học Ethernet trong AUTOSAR</h1>
+    <p class="lead">Từ tín hiệu trên dây tới SOME/IP và DoIP. Mỗi bài gồm lý thuyết có minh họa động và bài thực hành chạy trên mạch thật.</p>
+    <div class="card ok tight">Mạch đã chạy: nhận IP <code>192.168.0.110</code> qua DHCP, ping 10/10 gói, &lt;1 ms (06/12/2026).</div>
+  </section>
+
+  <section class="card">
+    <div class="demo-title">Ngăn xếp Ethernet trong AUTOSAR và phần tương ứng trên mạch</div>
+    <div class="stack">
+      <div>Ứng dụng / SOME/IP / DoIP <span>bài 14–15</span></div>
+      <div>SoAd (Socket Adaptor) <span>ứng dụng UDP/TCP · bài 12</span></div>
+      <div>TcpIp <span>lwIP · bài 5–7</span></div>
+      <div>EthIf (Ethernet Interface) <span>ethernetif.c · bài 10</span></div>
+      <div>EthSM + ComM <span>xử lý link lên/xuống · bài 11</span></div>
+      <div>Eth Driver (MCAL) &nbsp;|&nbsp; EthTrcv <span>HAL_ETH · lan8742 · bài 1–4, 8–9</span></div>
+      <div>Phần cứng: MAC STM32 ═ RMII ═ LAN8720A ═ RJ45 <span>bài 1</span></div>
+    </div>
+  </section>
+
+  <div id="phases"></div>
+  <footer>Tài liệu nằm trong thư mục <code>docs/</code> của dự án. Tiến độ bài tập được lưu trong trình duyệt.</footer>
+</main>
+
+<script>
+/* Them bai moi: chi can them 1 dong vao mang nay va dat file: 'lessonNN-xxx.html' */
+const PHASES = [
+  { title: 'Phần A · Nền tảng phần cứng', desc: 'Làm trên STM32 + lwIP: hiểu từng lớp từ dây cáp lên tới TCP.', lessons: [
+    { n: 1,  t: 'MAC, PHY, RMII và MDIO', d: 'Đường đi của một frame, RMII so với MII, khung MDIO, đọc và ghi thanh ghi PHY.', file: 'lesson01-mac-phy-mdio.html' },
+    { n: 2,  t: 'Auto-negotiation và trạng thái link', d: 'Xung FLP, ANAR/ANLPAR, parallel detection, duplex mismatch, phát hiện cắm/rút cáp.' },
+    { n: 3,  t: 'DMA descriptor của ETH', d: 'Vòng descriptor Rx/Tx, quyền OWN, zero-copy pbuf, ngắt Rx.' },
+    { n: 4,  t: 'Offload checksum và bộ lọc MAC', d: 'Checksum phần cứng, lọc unicast/multicast/broadcast, bộ đếm MMC.' },
+    { n: 5,  t: 'Khung Ethernet II, ARP, IPv4, ICMP', d: 'Phân tích gói bằng Wireshark, tự trả lời ARP và ping.' },
+    { n: 6,  t: 'UDP và TCP với lwIP raw API', d: 'UDP echo, TCP echo server, cửa sổ TCP, các trạng thái kết nối.' },
+    { n: 7,  t: 'DHCP, IP tĩnh và xử lý rớt link', d: 'Các bước DORA, lease, fallback IP tĩnh, khôi phục khi cắm lại cáp.' },
+  ]},
+  { title: 'Phần B · Kiến trúc AUTOSAR', desc: 'Viết lại từng module theo đặc tả AUTOSAR, bọc phần cứng STM32.', lessons: [
+    { n: 8,  t: 'Eth Driver (MCAL)', d: 'Eth_Init, Eth_SetControllerMode, Eth_ProvideTxBuffer, Eth_Transmit, Eth_Receive, Eth_MainFunction.' },
+    { n: 9,  t: 'EthTrcv cho LAN8720A', d: 'EthTrcv_SetTransceiverMode, GetLinkState, GetBaudRate, chế độ wake-up.' },
+    { n: 10, t: 'EthIf', d: 'Phân luồng theo EtherType, RxIndication/TxConfirmation, controller ảo.' },
+    { n: 11, t: 'EthSM và ComM', d: 'Máy trạng thái NO_COM / FULL_COM, phản ứng khi link thay đổi.' },
+    { n: 12, t: 'SoAd và PduR', d: 'Socket connection, PDU routing, gửi và nhận PDU qua UDP/TCP.' },
+  ]},
+  { title: 'Phần C · Giao thức ô tô', desc: 'Các giao thức thực tế trên mạng Ethernet trong xe.', lessons: [
+    { n: 13, t: 'VLAN 802.1Q và độ ưu tiên', d: 'Tag VLAN, PCP, tách lưu lượng theo VLAN.' },
+    { n: 14, t: 'SOME/IP và SOME/IP-SD', d: 'Service, method, event, service discovery, thử với vsomeip trên PC.' },
+    { n: 15, t: 'DoIP (ISO 13400)', d: 'Vehicle announcement, routing activation, gửi UDS qua Ethernet.' },
+    { n: 16, t: 'UdpNm và EthTSyn (gPTP)', d: 'Quản lý mạng, đồng bộ thời gian bằng PTP phần cứng của STM32F407.' },
+  ]},
+];
+
+const root = document.getElementById('phases');
+for (const ph of PHASES) {
+  const sec = document.createElement('section');
+  sec.className = 'phase';
+  sec.innerHTML = `<h2>${ph.title}</h2><p>${ph.desc}</p><div class="lessons"></div>`;
+  const grid = sec.querySelector('.lessons');
+  for (const l of ph.lessons) {
+    const ready = !!l.file;
+    const pct = localStorage.getItem('eth-lesson-' + l.n + '-pct');
+    const el = document.createElement(ready ? 'a' : 'div');
+    el.className = 'lesson' + (ready ? '' : ' locked');
+    if (ready) el.href = l.file;
+    const status = ready ? (pct !== null ? `${pct}% bài tập` : 'Sẵn sàng') : 'Sắp có';
+    el.innerHTML = `<span class="status ${ready ? 'ready' : ''}">${status}</span>
+      <div class="num">BÀI ${String(l.n).padStart(2, '0')}</div><h3>${l.t}</h3><p>${l.d}</p>
+      ${ready && pct !== null ? `<div class="progress"><div style="width:${pct}%"></div></div>` : ''}`;
+    grid.appendChild(el);
+  }
+  root.appendChild(sec);
+}
+</script>
+</body>
+</html>

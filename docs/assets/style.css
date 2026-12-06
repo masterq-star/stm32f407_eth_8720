@@ -1,0 +1,136 @@
+/* ===== Bo giao dien dung chung cho tat ca bai hoc ===== */
+:root {
+  --bg: #0e131d;
+  --panel: #161d2b;
+  --panel2: #1d2638;
+  --line: #2b3750;
+  --text: #e4e9f3;
+  --muted: #95a1b8;
+  --accent: #4fb3ff;
+  --green: #4cd69a;
+  --amber: #ffb84d;
+  --red: #ff6b7a;
+  --violet: #b48cff;
+  --pink: #ff8fc8;
+  --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+  --radius: 10px;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 15.5px/1.65 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, .mono { font-family: var(--mono); font-size: .92em; }
+code { background: var(--panel2); padding: 1px 6px; border-radius: 5px; color: #ffd9a0; }
+pre {
+  background: #0a0f18; border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 14px 16px; overflow-x: auto; font-family: var(--mono); font-size: 13.5px; line-height: 1.55;
+}
+pre code { background: none; padding: 0; color: #d6e2f5; }
+
+/* ----- Bo cuc: muc luc ben trai + noi dung ----- */
+.layout { display: grid; grid-template-columns: 250px 1fr; min-height: 100vh; }
+.sidebar {
+  position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  background: var(--panel); border-right: 1px solid var(--line); padding: 22px 16px;
+}
+.sidebar .brand { font-weight: 700; font-size: 15px; margin-bottom: 4px; }
+.sidebar .brand small { display: block; color: var(--muted); font-weight: 400; font-size: 12.5px; }
+.sidebar nav { margin-top: 18px; display: flex; flex-direction: column; gap: 2px; }
+.sidebar nav a {
+  color: var(--muted); padding: 6px 10px; border-radius: 7px; font-size: 14px; border-left: 2px solid transparent;
+}
+.sidebar nav a:hover { background: var(--panel2); color: var(--text); text-decoration: none; }
+.sidebar nav a.active { color: var(--text); background: var(--panel2); border-left-color: var(--accent); }
+.sidebar .back { display: inline-block; margin-top: 18px; font-size: 13.5px; }
+
+main { padding: 36px 48px 80px; max-width: 1080px; min-width: 0; }
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; }
+  .sidebar { position: static; height: auto; }
+  main { padding: 24px 18px 60px; }
+}
+
+h1 { font-size: 30px; margin: 0 0 6px; line-height: 1.25; }
+h2 { font-size: 22px; margin: 48px 0 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+h3 { font-size: 17px; margin: 26px 0 8px; color: #cfe3ff; }
+.lead { color: var(--muted); font-size: 16.5px; margin: 0 0 18px; }
+.tag {
+  display: inline-block; font-size: 12px; padding: 2px 9px; border-radius: 999px;
+  background: var(--panel2); border: 1px solid var(--line); color: var(--muted); margin-right: 6px;
+}
+
+/* ----- The noi dung ----- */
+.card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 18px 20px; margin: 16px 0;
+}
+.card.tight { padding: 12px 16px; }
+.note { border-left: 3px solid var(--accent); }
+.warn { border-left: 3px solid var(--amber); }
+.ok { border-left: 3px solid var(--green); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+
+table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 14.5px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 13px; text-transform: uppercase; letter-spacing: .03em; }
+
+/* ----- Nut va o nhap ----- */
+button, .btn {
+  font: inherit; font-size: 14px; color: var(--text); background: var(--panel2);
+  border: 1px solid var(--line); border-radius: 8px; padding: 7px 14px; cursor: pointer;
+  transition: background .15s, border-color .15s;
+}
+button:hover { border-color: var(--accent); }
+button.primary { background: #1f5f94; border-color: #2b7cc0; }
+button.primary:hover { background: #2670ad; }
+button:disabled { opacity: .45; cursor: default; }
+input, select {
+  font: inherit; font-size: 14px; color: var(--text); background: #0d1320;
+  border: 1px solid var(--line); border-radius: 7px; padding: 6px 9px;
+}
+input.mono { font-family: var(--mono); }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0; }
+.controls label { color: var(--muted); font-size: 13.5px; display: flex; gap: 6px; align-items: center; }
+
+/* ----- Khu vuc minh hoa ----- */
+.demo { background: #0b101a; border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin: 14px 0; }
+.demo-title { font-size: 12.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 10px; }
+.caption {
+  min-height: 48px; margin-top: 12px; padding: 10px 14px; border-radius: 8px;
+  background: var(--panel2); color: var(--text); font-size: 14.5px; transition: background .3s;
+}
+.caption b { color: var(--amber); }
+.svg-scroll { overflow-x: auto; }
+svg text { font-family: "Segoe UI", system-ui, sans-serif; }
+
+/* ----- Bai tap ----- */
+.exercise { counter-increment: ex; }
+.exercise h3::before { content: "Bài " attr(data-num) " · "; color: var(--accent); }
+.check { display: flex; gap: 10px; align-items: flex-start; margin: 6px 0; cursor: pointer; }
+.check input { margin-top: 5px; accent-color: var(--green); }
+details { background: var(--panel2); border-radius: 8px; padding: 8px 14px; margin: 8px 0; }
+details summary { cursor: pointer; color: var(--accent); font-size: 14.5px; }
+details[open] summary { margin-bottom: 8px; }
+
+.progress { height: 6px; background: var(--panel2); border-radius: 99px; overflow: hidden; margin: 8px 0 2px; }
+.progress > div { height: 100%; background: linear-gradient(90deg, var(--accent), var(--green)); width: 0; transition: width .4s; }
+
+/* ----- Thanh ghi 16 bit ----- */
+.bits { display: grid; grid-template-columns: repeat(16, 1fr); gap: 3px; margin: 10px 0 4px; }
+.bit {
+  text-align: center; font-family: var(--mono); font-size: 13px; padding: 6px 0 4px;
+  border-radius: 5px; background: #121a29; border: 1px solid var(--line); transition: all .25s;
+}
+.bit small { display: block; font-size: 10px; color: var(--muted); }
+.bit.on { background: #173a2c; border-color: var(--green); color: var(--green); }
+.bit.hl { outline: 2px solid var(--amber); }
+
+footer { margin-top: 60px; color: var(--muted); font-size: 13px; }

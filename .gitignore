@@ -1,0 +1,5 @@
+Debug/
+Release/
+*.bak
+.settings/language.settings.xml
+.claude
