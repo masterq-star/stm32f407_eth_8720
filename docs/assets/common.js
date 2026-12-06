@@ -44,3 +44,22 @@ function svgEl(tag, attrs = {}, text) {
   if (text !== undefined) el.textContent = text;
   return el;
 }
+
+/* Trac nghiem: Q = [[cau hoi, [lua chon...], chi so dung, giai thich], ...] */
+function initQuiz(sel, Q) {
+  const root = document.querySelector(sel);
+  Q.forEach(([q, opts, ans, why], qi) => {
+    const div = document.createElement('div'); div.className = 'q';
+    div.innerHTML = `<b>${qi + 1}. ${q}</b><div class="opts"></div><div class="why">${why}</div>`;
+    opts.forEach((o, oi) => {
+      const b = document.createElement('button'); b.textContent = o;
+      b.onclick = () => {
+        div.querySelectorAll('button').forEach((x, xi) => { x.classList.remove('right', 'wrong'); if (xi === ans) x.classList.add('right'); });
+        if (oi !== ans) b.classList.add('wrong');
+        div.querySelector('.why').style.display = 'block';
+      };
+      div.querySelector('.opts').appendChild(b);
+    });
+    root.appendChild(div);
+  });
+}

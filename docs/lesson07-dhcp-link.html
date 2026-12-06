@@ -1,0 +1,1320 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bài 7 · DHCP, IP tĩnh và xử lý rớt link</title>
+<link rel="stylesheet" href="assets/style.css?v=3">
+<style>
+  .states { display: flex; flex-wrap: wrap; gap: 5px; margin: 8px 0; }
+  .states span { padding: 3px 9px; border-radius: 7px; background: var(--panel2); border: 1px solid var(--line); font-size: 12.5px; font-family: var(--mono); transition: all .3s; opacity: .55; }
+  .states span.on { opacity: 1; background: #173a2c; border-color: var(--green); color: var(--green); box-shadow: 0 0 0 3px rgba(76, 214, 154, .18); }
+  .states span.bad { opacity: 1; background: #3a1d24; border-color: var(--red); color: var(--red); }
+  .two { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; margin-top: 10px; }
+  .two > * { min-width: 0; }
+  @media (max-width: 860px) { .two { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+  .panel h4 { margin: 0 0 6px; font-size: 14px; }
+  .fields { width: 100%; font-size: 13px; margin: 0; }
+  .fields td { padding: 4px 8px; }
+  .fields td:first-child { color: var(--muted); white-space: nowrap; }
+  .fields td.v { font-family: var(--mono); color: #ffd9a0; }
+  .fields tr.hl td.v { color: var(--green); font-weight: 600; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-size: 13.5px; }
+  .kv span:nth-child(odd) { color: var(--muted); }
+  .kv b { font-family: var(--mono); font-weight: 600; }
+  .log { max-height: 260px; overflow-y: auto; font-size: 13px; display: grid; gap: 4px; }
+  .log div { background: #0a0f18; border-left: 3px solid var(--line); border-radius: 6px; padding: 5px 10px; }
+  .log div.tx { border-left-color: var(--accent); }
+  .log div.rx { border-left-color: var(--green); }
+  .log div.w { border-left-color: var(--amber); }
+  .log div.e { border-left-color: var(--red); }
+  .log div.f { border-left-color: #b48cff; }
+  .log small { color: var(--muted); font-family: var(--mono); margin-right: 6px; }
+  .opt-out { font-size: 13.5px; }
+  .opt-out td.mono { white-space: nowrap; }
+  .bytes { font-family: var(--mono); font-size: 12.5px; line-height: 1.7; word-break: break-all; }
+  .bytes span { padding: 1px 2px; border-radius: 3px; }
+  textarea.mono { width: 100%; min-height: 60px; background: #0a0f18; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font-family: var(--mono); font-size: 13px; }
+  input[type=range] { width: 100%; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  /* --- Bai tap code --- */
+  #cz-tout, #cz-nout { margin-top: 6px; }
+  main td, main th { overflow-wrap: anywhere; }   /* bang khong day trang rong hon man hinh hep */
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">Bài 07 · DHCP và rớt link<small>Ethernet trong AUTOSAR</small></div>
+    <div class="progress"><div id="progress-bar"></div></div>
+    <small id="progress-label" style="color:var(--muted);font-size:12px"></small>
+    <nav>
+      <a href="#muc-tieu">Mục tiêu</a>
+      <a href="#vi-sao">1. IP tĩnh hay DHCP</a>
+      <a href="#dora">2. Bốn bước DORA</a>
+      <a href="#goi-tin">3. Cấu trúc gói DHCP</a>
+      <a href="#lease">4. Lease, T1 và T2</a>
+      <a href="#rot-link">5. Rút cáp, cắm lại</a>
+      <a href="#du-phong">6. IP dự phòng và AutoIP</a>
+      <a href="#autosar">7. Liên hệ AUTOSAR</a>
+      <a href="#bai-tap-code">8. Bài tập code</a>
+      <a href="#bai-tap">9. Bài tập trên mạch</a>
+      <a href="#trac-nghiem">10. Tự kiểm tra</a>
+    </nav>
+    <a class="back" href="index.html">← Về lộ trình</a>
+  </aside>
+
+<main>
+  <span class="tag">Phần A · Nền tảng phần cứng</span><span class="tag">~2,5 giờ</span><span class="tag">cần bài 2</span>
+  <h1>Bài 7: DHCP, IP tĩnh và xử lý rớt link</h1>
+  <p class="lead">Board đang có IP 192.168.0.110 mà bạn chưa từng gõ con số đó ở đâu. Bài này mở hộp đen DHCP của lwIP: board xin IP thế nào, giữ IP bao lâu, và chuyện gì xảy ra khi bạn rút cáp rồi cắm lại.</p>
+
+  <section id="muc-tieu" class="card note">
+    <b>Sau bài này bạn sẽ:</b>
+    <ul style="margin:6px 0 0">
+      <li>Kể được bốn gói DISCOVER, OFFER, REQUEST, ACK và các trường quan trọng: <code>xid</code>, <code>yiaddr</code>, <code>chaddr</code>, option 53/50/51/54.</li>
+      <li>Đọc được <code>dhcp-&gt;state</code> của lwIP 2.1.2 và biết mỗi trạng thái đang chờ gì.</li>
+      <li>Hiểu lease, T1 (renew, unicast) và T2 (rebind, broadcast), và cách lwIP đếm chúng theo phút.</li>
+      <li>Biết chính xác lwIP và code CubeMX làm gì khi rút và cắm cáp, kể cả một cái bẫy làm board mất IP vĩnh viễn.</li>
+      <li>Chuyển qua lại giữa IP tĩnh và DHCP đúng cách, tự viết cơ chế IP dự phòng.</li>
+      <li>Tự viết được các mảnh của một DHCP client: kiểm tra gói, dò option TLV, tính T1/T2, kiểm tra IP/mask/gateway và bảng hành động khi link thay đổi (mục 8, board tự chấm).</li>
+      <li>Biết DHCP nằm ở đâu trong AUTOSAR: module TcpIp và lời gọi <code>TcpIp_RequestIpAddrAssignment()</code>.</li>
+    </ul>
+  </section>
+
+  <!-- ============ 1. Vi sao ============ -->
+  <h2 id="vi-sao">1. IP tĩnh hay DHCP</h2>
+  <p>Một thiết bị muốn nói chuyện IP trong mạng LAN cần ít nhất ba thông tin: <b>địa chỉ IP</b>, <b>netmask</b> (để biết máy nào cùng mạng) và <b>gateway</b> (gửi gói ra ngoài mạng qua đâu). Có hai cách để có chúng:</p>
+  <table>
+    <tr><th></th><th>IP tĩnh</th><th>DHCP</th></tr>
+    <tr><td>Ai quyết định IP</td><td>Bạn, ghi cứng trong code hoặc cấu hình</td><td>DHCP server (thường là router wifi)</td></tr>
+    <tr><td>Thời gian có IP sau khi link lên</td><td>Ngay lập tức</td><td>Vài trăm ms tới vài giây (lwIP còn kiểm tra ARP thêm khoảng 1 s)</td></tr>
+    <tr><td>Rủi ro</td><td>Trùng IP nếu hai máy cùng chọn một số, hoặc số nằm trong dải router đang cấp</td><td>Không có server thì không có IP</td></tr>
+    <tr><td>Đổi mạng khác</td><td>Phải sửa code</td><td>Tự xin IP mới</td></tr>
+    <tr><td>Trên xe hơi</td><td>Phổ biến nhất: mỗi ECU có IP cố định trong thiết kế mạng</td><td>Dùng cho thiết bị cắm ngoài, ví dụ tester chẩn đoán qua DoIP</td></tr>
+  </table>
+  <p>Trong dự án, <code>MX_LWIP_Init()</code> (file <code>LWIP/App/lwip.c</code>) chọn DHCP:</p>
+<pre><code>ipaddr.addr = 0; netmask.addr = 0; gw.addr = 0;      <span style="color:#7f8ea8">/* bat dau voi 0.0.0.0 */</span>
+netif_add(&amp;gnetif, &amp;ipaddr, &amp;netmask, &amp;gw, NULL, &amp;ethernetif_init, &amp;ethernet_input);
+netif_set_default(&amp;gnetif);
+netif_set_up(&amp;gnetif);
+netif_set_link_callback(&amp;gnetif, ethernet_link_status_updated);   <span style="color:#7f8ea8">/* ham rong, de user dien */</span>
+dhcp_start(&amp;gnetif);</code></pre>
+  <p>Sau đó mọi việc của DHCP chạy trong hai timer mà <code>sys_check_timeouts()</code> (gọi từ <code>MX_LWIP_Process()</code>) kích hoạt:</p>
+  <ul>
+    <li><code>dhcp_fine_tmr()</code> mỗi <b>500 ms</b> (<code>DHCP_FINE_TIMER_MSECS</code>): đếm thời gian chờ trả lời và gửi lại gói.</li>
+    <li><code>dhcp_coarse_tmr()</code> mỗi <b>60 s</b> (<code>DHCP_COARSE_TIMER_SECS</code>): đếm lease, T1, T2 theo <b>phút</b>.</li>
+  </ul>
+  <div class="card note tight">PC của bạn cũng xin IP từ chính router đó. Gõ <code>ipconfig /all</code> trong cmd, tìm card Ethernet: dòng <b>DHCP Server</b>, <b>Lease Obtained</b>, <b>Lease Expires</b>, <b>Default Gateway</b> cho biết router cấp gì. Hiệu hai mốc thời gian chính là <b>lease time</b> (option 51) mà board cũng sẽ nhận.</div>
+
+  <!-- ============ 2. DORA ============ -->
+  <h2 id="dora">2. Bốn bước DORA và máy trạng thái của lwIP</h2>
+  <p>DHCP chạy trên UDP: client dùng cổng <b>68</b>, server dùng cổng <b>67</b>. Lúc đầu board chưa có IP nên gửi với IP nguồn <code>0.0.0.0</code> tới <code>255.255.255.255</code> (broadcast). Một lần xin IP gồm bốn gói, gọi tắt là <b>DORA</b>: <b>D</b>iscover, <b>O</b>ffer, <b>R</b>equest, <b>A</b>ck.</p>
+  <p>lwIP lưu trạng thái trong <code>struct dhcp</code>, lấy bằng <code>netif_dhcp_data(&amp;gnetif)</code>. Trường <code>state</code> nhận các giá trị trong <code>lwip/prot/dhcp.h</code>:</p>
+  <table>
+    <tr><th>Số</th><th>Tên</th><th>Đang làm gì</th></tr>
+    <tr><td class="mono">0</td><td>OFF</td><td>DHCP tắt (chưa start, hoặc đã release/stop).</td></tr>
+    <tr><td class="mono">2</td><td>INIT</td><td>Đã <code>dhcp_start()</code> nhưng link chưa lên, chờ <code>dhcp_network_changed()</code>.</td></tr>
+    <tr><td class="mono">6</td><td>SELECTING</td><td>Đã gửi DISCOVER, chờ OFFER.</td></tr>
+    <tr><td class="mono">1</td><td>REQUESTING</td><td>Đã gửi REQUEST, chờ ACK hoặc NAK.</td></tr>
+    <tr><td class="mono">8</td><td>CHECKING</td><td>Có ACK rồi, đang hỏi ARP xem IP đó có ai dùng chưa.</td></tr>
+    <tr><td class="mono">10</td><td>BOUND</td><td>Đã gán IP, chờ tới T1.</td></tr>
+    <tr><td class="mono">5</td><td>RENEWING</td><td>Đã qua T1, xin gia hạn với đúng server cũ (unicast).</td></tr>
+    <tr><td class="mono">4</td><td>REBINDING</td><td>Đã qua T2, xin gia hạn với bất kỳ server nào (broadcast).</td></tr>
+    <tr><td class="mono">3</td><td>REBOOTING</td><td>Link vừa lên lại, xin dùng tiếp IP cũ (INIT-REBOOT trong RFC 2131).</td></tr>
+    <tr><td class="mono">12</td><td>BACKING_OFF</td><td>Bị NAK hoặc phải DECLINE, chờ rồi DISCOVER lại.</td></tr>
+    <tr><td class="mono">7, 9, 11</td><td>INFORMING, PERMANENT, RELEASING</td><td>Không dùng trong bài (9 và 11 lwIP chưa cài đặt).</td></tr>
+  </table>
+
+  <div class="demo">
+    <div class="demo-title">Minh họa: DORA giữa board và router, từng gói một</div>
+    <div class="controls">
+      <label>Tình huống <select id="d-scen">
+        <option value="ok">Bình thường</option>
+        <option value="conflict">IP bị trùng (có máy trả lời ARP)</option>
+        <option value="none">Không có DHCP server</option>
+      </select></label>
+      <button id="d-reset">↺ Làm lại</button>
+      <button id="d-next">Bước tiếp ›</button>
+      <button class="primary" id="d-play">▶ Chạy hết</button>
+    </div>
+    <div class="svg-scroll"><svg id="d-svg" viewBox="0 0 1000 300" width="100%" style="min-width:760px"></svg></div>
+    <div class="states" id="d-states"></div>
+    <div class="two">
+      <div class="panel"><h4 id="d-ptitle">Gói tin</h4><table class="fields" id="d-fields"></table></div>
+      <div class="panel"><h4>Bên trong lwIP</h4><div id="d-lwip" style="font-size:13.5px"></div></div>
+    </div>
+    <div class="caption" id="d-cap">Bấm <b>Bước tiếp</b> để gửi từng gói. Hàng ô ở giữa là <code>dhcp-&gt;state</code>; ô xanh là trạng thái hiện tại.</div>
+  </div>
+
+  <p>Vài điểm đáng chú ý trong cách lwIP làm:</p>
+  <ul>
+    <li><b>Nhận OFFER đầu tiên.</b> lwIP không chờ so sánh nhiều OFFER: <code>dhcp_handle_offer()</code> gọi ngay <code>dhcp_select()</code> để gửi REQUEST.</li>
+    <li><b>REQUEST vẫn là broadcast</b>, có option 54 (server được chọn). Các server khác thấy gói này sẽ biết OFFER của mình bị từ chối và thu hồi IP đã giữ chỗ.</li>
+    <li><b>xid</b> (transaction ID) là số ngẫu nhiên để ghép câu trả lời với câu hỏi. REQUEST dùng lại xid của DISCOVER. Gói trả lời có xid sai hoặc <code>chaddr</code> khác MAC của board bị <code>dhcp_recv()</code> bỏ qua. Ở đây <code>LWIP_RAND()</code> là <code>rand()</code> (file <code>cc.h</code>) mà không ai gọi <code>srand()</code>, nên mỗi lần reset board dãy xid lặp lại y hệt.</li>
+    <li><b>Không bật cờ broadcast.</b> Trường <code>flags</code> = 0. Comment trong <code>dhcp_create_msg()</code> giải thích: lwIP nhận được gói unicast ngay cả khi chưa có IP (nhờ <code>IP_ACCEPT_LINK_LAYER_ADDRESSING</code> trong <code>ip4.c</code> cho phép gói tới cổng 68). Vì vậy router có thể gửi OFFER/ACK unicast tới MAC của board.</li>
+    <li><b>Kiểm tra ARP.</b> <code>DHCP_DOES_ARP_CHECK</code> mặc định = <code>LWIP_DHCP &amp;&amp; LWIP_ARP</code> = 1. Sau ACK, <code>dhcp_check()</code> gửi ARP hỏi IP vừa nhận hai lần, mỗi lần chờ 500 ms. Có ai trả lời thì gửi <b>DECLINE</b>, chờ 10 s rồi DISCOVER lại. (lwIP 2.1.2 làm việc này ngay trong <code>dhcp.c</code>; từ bản 2.2 nó được tách ra module ACD riêng, <code>acd.c</code>, theo RFC 5227.)</li>
+    <li><b>Thời gian gửi lại.</b> DISCOVER và REQUEST chờ 2, 4, 8, 16, 32 giây rồi cố định 60 giây giữa các lần gửi (<code>tries &lt; 6 ? 1 &lt;&lt; tries : 60</code>). REQUEST gửi quá 5 lần không có trả lời thì lwIP bỏ hết và bắt đầu lại.</li>
+  </ul>
+
+  <!-- ============ 3. Goi tin ============ -->
+  <h2 id="goi-tin">3. Cấu trúc gói DHCP</h2>
+  <p>DHCP kế thừa định dạng của BOOTP (thập niên 1980), nên phần đầu cố định khá dài và nhiều trường giờ ít dùng. Struct <code>dhcp_msg</code> trong <code>lwip/prot/dhcp.h</code>:</p>
+  <table>
+    <tr><th>Offset</th><th>Trường</th><th>Byte</th><th>Ý nghĩa</th></tr>
+    <tr><td class="mono">0</td><td>op</td><td>1</td><td>1 = BOOTREQUEST (client gửi), 2 = BOOTREPLY (server gửi)</td></tr>
+    <tr><td class="mono">1</td><td>htype, hlen</td><td>1 + 1</td><td>1 = Ethernet, độ dài MAC = 6</td></tr>
+    <tr><td class="mono">3</td><td>hops</td><td>1</td><td>Số relay agent đã đi qua</td></tr>
+    <tr><td class="mono">4</td><td>xid</td><td>4</td><td>Transaction ID do client chọn</td></tr>
+    <tr><td class="mono">8</td><td>secs, flags</td><td>2 + 2</td><td>flags bit 15 = broadcast flag (lwIP để 0)</td></tr>
+    <tr><td class="mono">12</td><td>ciaddr</td><td>4</td><td><b>c</b>lient IP: IP hiện tại của client, chỉ điền khi đã có IP (RENEWING, REBINDING, RELEASE)</td></tr>
+    <tr><td class="mono">16</td><td>yiaddr</td><td>4</td><td><b>y</b>our IP: IP server cấp cho client (trong OFFER, ACK)</td></tr>
+    <tr><td class="mono">20</td><td>siaddr</td><td>4</td><td><b>s</b>erver IP cho bước boot tiếp theo (TFTP), không phải server DHCP</td></tr>
+    <tr><td class="mono">24</td><td>giaddr</td><td>4</td><td><b>g</b>ateway IP của relay agent, 0 khi không qua relay</td></tr>
+    <tr><td class="mono">28</td><td>chaddr</td><td>16</td><td>MAC của client: <code>00:80:E1:00:00:00</code> + 10 byte 0</td></tr>
+    <tr><td class="mono">44</td><td>sname, file</td><td>64 + 128</td><td>Tên server và file boot (BOOTP cũ), thường toàn 0</td></tr>
+    <tr><td class="mono">236</td><td>magic cookie</td><td>4</td><td><code>63 82 53 63</code>: từ đây trở đi là option kiểu DHCP</td></tr>
+    <tr><td class="mono">240</td><td>options</td><td>thay đổi</td><td>Chuỗi TLV: 1 byte mã, 1 byte độ dài, rồi dữ liệu. Kết thúc bằng 255</td></tr>
+  </table>
+  <p>Mọi thông tin "DHCP" thật sự nằm trong option. Các option bạn cần nhớ:</p>
+  <table>
+    <tr><th>Mã</th><th>Tên</th><th>Ai gửi</th><th>Ghi chú</th></tr>
+    <tr><td class="mono">53</td><td>Message type</td><td>cả hai</td><td>1 DISCOVER, 2 OFFER, 3 REQUEST, 4 DECLINE, 5 ACK, 6 NAK, 7 RELEASE, 8 INFORM. <b>Bắt buộc</b></td></tr>
+    <tr><td class="mono">50</td><td>Requested IP</td><td>client</td><td>IP muốn xin (REQUEST lúc SELECTING và REBOOTING, DECLINE)</td></tr>
+    <tr><td class="mono">54</td><td>Server identifier</td><td>cả hai</td><td>IP của DHCP server. lwIP lưu vào <code>dhcp-&gt;server_ip_addr</code></td></tr>
+    <tr><td class="mono">51</td><td>Lease time</td><td>server</td><td>Số giây được dùng IP (4 byte)</td></tr>
+    <tr><td class="mono">58 / 59</td><td>T1 / T2</td><td>server</td><td>Renewal / rebinding time. Không có thì lwIP tự tính 50% và 87,5% lease</td></tr>
+    <tr><td class="mono">1</td><td>Subnet mask</td><td>server</td><td>Không có thì lwIP đoán theo lớp A/B/C</td></tr>
+    <tr><td class="mono">3</td><td>Router</td><td>server</td><td>Gateway. Không có thì lwIP lấy địa chỉ .1 của mạng</td></tr>
+    <tr><td class="mono">6</td><td>DNS server</td><td>server</td><td>Board không đọc vì <code>LWIP_DNS</code> = 0</td></tr>
+    <tr><td class="mono">55</td><td>Parameter request list</td><td>client</td><td>lwIP xin 1, 3, 28 (thêm 6 nếu bật DNS)</td></tr>
+    <tr><td class="mono">57</td><td>Max message size</td><td>client</td><td>lwIP ghi MTU = 1500; riêng REQUEST lúc REBOOTING ghi 576</td></tr>
+  </table>
+
+  <div class="demo">
+    <div class="demo-title">Bộ giải mã option DHCP (dán các byte sau magic cookie)</div>
+    <div class="controls">
+      <button data-opt="disc">DISCOVER của board</button>
+      <button data-opt="req">REQUEST của board</button>
+      <button data-opt="ack">ACK của router (ví dụ)</button>
+      <button data-opt="nak">NAK</button>
+      <button data-opt="bad">Gói hỏng</button>
+    </div>
+    <textarea class="mono" id="o-in" spellcheck="false"></textarea>
+    <div class="bytes" id="o-bytes" style="margin-top:8px"></div>
+    <table class="opt-out" id="o-table"></table>
+    <div class="caption" id="o-cap"></div>
+  </div>
+
+  <!-- ============ 4. Lease ============ -->
+  <h2 id="lease">4. Lease, T1 và T2: giữ IP bao lâu</h2>
+  <p>IP chỉ được "cho mượn" trong <b>lease time</b> (option 51). Router nhà thường cho 1 ngày hoặc vài giờ. Trước khi hết hạn, client phải xin gia hạn:</p>
+  <ul>
+    <li><b>T1</b> (mặc định 50% lease): vào <b>RENEWING</b>, gửi REQUEST <b>unicast</b> tới đúng server đã cấp, có <code>ciaddr</code> = IP hiện tại, không có option 50/54.</li>
+    <li><b>T2</b> (mặc định 87,5% lease): server cũ im lặng quá lâu, vào <b>REBINDING</b>, gửi REQUEST <b>broadcast</b> để server nào cũng có thể trả lời.</li>
+    <li><b>Hết lease</b>: phải bỏ IP ngay. lwIP gọi <code>dhcp_release_and_stop()</code> (IP về 0.0.0.0) rồi <code>dhcp_start()</code> để DISCOVER lại từ đầu.</li>
+  </ul>
+  <p>Trong suốt RENEWING và REBINDING, board <b>vẫn dùng IP</b> bình thường. Mỗi ACK nhận được đưa lwIP về BOUND và đặt lại toàn bộ đồng hồ.</p>
+  <div class="card warn tight"><b>lwIP đếm theo phút.</b> <code>dhcp_bind()</code> đổi giây sang số lần gọi <code>dhcp_coarse_tmr()</code>, làm tròn: <code>t1_timeout = (offered_t1_renew + 30) / 60</code>. Lease 3600 s thì T1 = 30 phút, T2 = (3150 + 30) / 60 = 53 phút, hết hạn ở phút 60. Coarse timer chạy liên tục từ lúc khởi động, không đồng bộ với lúc nhận ACK, nên thời điểm thật có thể lệch tới gần 1 phút. Khi gửi lại, lwIP không dùng timer 500 ms mà chờ <b>một nửa thời gian còn lại</b> tới mốc kế tiếp (tối thiểu 1 phút), xem <code>dhcp_t1_timeout()</code> và <code>dhcp_t2_timeout()</code>.</div>
+
+  <div class="demo">
+    <div class="demo-title">Mô phỏng: dòng thời gian của lease (chạy đúng thuật toán dhcp_coarse_tmr của lwIP 2.1.2)</div>
+    <div class="controls">
+      <label>Lease <select id="l-lease">
+        <option value="3600">1 giờ (3600 s)</option>
+        <option value="7200">2 giờ</option>
+        <option value="86400">1 ngày (86400 s)</option>
+      </select></label>
+      <label>Server <select id="l-scen">
+        <option value="ok">Luôn trả lời</option>
+        <option value="off">Tắt hẳn từ mốc bên dưới</option>
+        <option value="backup">Server cũ tắt, còn server dự phòng</option>
+      </select></label>
+      <button class="primary" id="l-play">▶ Tua nhanh</button>
+      <button id="l-stop">■ Dừng</button>
+    </div>
+    <div class="controls" id="l-offrow"><label style="flex:1">Server cũ tắt từ phút <b id="l-offv" class="mono">0</b><input type="range" id="l-off" min="0" max="100" value="20"></label></div>
+    <div class="svg-scroll"><svg id="l-svg" viewBox="0 0 1000 190" width="100%" style="min-width:760px"></svg></div>
+    <label style="display:block;color:var(--muted);font-size:13px">Thời điểm đang xem (kéo để tua): <b id="l-tv" class="mono" style="color:var(--text)">0</b>
+      <input type="range" id="l-t" min="0" max="100" value="0"></label>
+    <div class="legend">
+      <span><i style="background:#4cd69a"></i>ACK (vào BOUND)</span><span><i style="background:#4fb3ff"></i>REQUEST unicast (RENEWING)</span>
+      <span><i style="background:#ffb84d"></i>REQUEST broadcast (REBINDING)</span><span><i style="background:#ff6b7a"></i>hết lease, mất IP</span><span><i style="background:#95a1b8"></i>DISCOVER</span>
+    </div>
+    <div class="two">
+      <div class="panel"><h4>Trạng thái tại thời điểm này</h4><div class="kv" id="l-kv"></div></div>
+      <div class="panel"><h4>Sự kiện gần nhất</h4><div class="log" id="l-log" style="max-height:170px"></div></div>
+    </div>
+    <div class="caption" id="l-cap"></div>
+  </div>
+
+  <!-- ============ 5. Rot link ============ -->
+  <h2 id="rot-link">5. Rút cáp, cắm lại: lwIP và code CubeMX làm gì</h2>
+  <p>Bài 2 đã cho thấy <code>ethernet_link_check_state()</code> (file <code>LWIP/Target/ethernetif.c</code>) hỏi PHY mỗi 100 ms. Đây là phần nó làm với lwIP:</p>
+<pre><code><span style="color:#7f8ea8">/* link vua mat */</span>
+HAL_ETH_Stop(&amp;heth);
+netif_set_down(netif);        <span style="color:#7f8ea8">/* xoa bang ARP (etharp_cleanup_netif) */</span>
+netif_set_link_down(netif);   <span style="color:#7f8ea8">/* goi link callback. KHONG dong toi DHCP */</span>
+
+<span style="color:#7f8ea8">/* link vua co lai */</span>
+HAL_ETH_SetMACConfig(...); HAL_ETH_Start(&amp;heth);
+netif_set_up(netif);
+netif_set_link_up(netif);     <span style="color:#7f8ea8">/* -&gt; dhcp_network_changed(), gratuitous ARP, roi link callback */</span></code></pre>
+  <p>Hệ quả quan trọng:</p>
+  <ul>
+    <li><b>Khi rút cáp, IP vẫn nằm nguyên trên <code>gnetif</code></b> và <code>dhcp-&gt;state</code> vẫn là BOUND. lwIP không biết cáp sẽ được cắm lại sau 1 giây hay 1 tuần. Timer DHCP vẫn chạy; tới T1 nó vẫn "gửi" REQUEST nhưng gói không ra được dây (MAC đã dừng).</li>
+    <li><b>Khi cắm lại</b>, <code>dhcp_network_changed()</code> xem state: đang BOUND/RENEWING/REBINDING/REBOOTING thì gọi <code>dhcp_reboot()</code>; đang OFF thì <b>không làm gì</b>; các trạng thái khác thì DISCOVER lại từ đầu.</li>
+    <li><b>REBOOTING</b> gửi REQUEST broadcast, option 50 = IP cũ, <b>không</b> có option 54, <code>ciaddr</code> = 0. Nếu vẫn cùng mạng, server trả ACK và board về BOUND chỉ sau vài ms, IP không đổi nên kết nối TCP không bị cắt. Nếu sang mạng khác, server (thường) trả <b>NAK</b>: lwIP xóa IP (mọi kết nối TCP trên IP đó bị hủy) và DISCOVER lại. Nếu không ai trả lời, lwIP thử 2 lần (chờ 1 s rồi 2 s) rồi chuyển sang DISCOVER, trong lúc đó <b>IP cũ vẫn còn trên netif</b>.</li>
+  </ul>
+  <div class="card warn"><b>Cái bẫy: lease hết hạn trong lúc rút cáp.</b> Tới hạn, <code>dhcp_coarse_tmr()</code> gọi <code>dhcp_release_and_stop()</code> (state = OFF) rồi <code>dhcp_start()</code>. Nhưng lúc này netif đang down, nên <code>dhcp_start()</code> dừng ngay ở <code>LWIP_ERROR("netif is not up, old style port?", ...)</code> và trả <code>ERR_ARG</code>. State kẹt ở OFF. Khi cắm lại, <code>dhcp_network_changed()</code> thấy OFF thì "stay off". Kết quả: <b>board không bao giờ có IP lại</b> cho tới khi reset. Router nhà cho lease 1 ngày nên ít gặp, nhưng với lease ngắn (vài phút, hay gặp ở mạng thử nghiệm) thì rất dễ gặp. Module bài này sửa bằng cách gọi lại <code>dhcp_start()</code> khi link lên mà state = OFF (biến <code>l07_fix_off_on_linkup</code>).</div>
+
+  <div class="demo">
+    <div class="demo-title">Mô phỏng: rút cáp, chờ, cắm lại vào mạng nào đó (lease rút gọn còn 10 phút cho dễ thử)</div>
+    <div class="controls">
+      <button id="k-unplug">✂ Rút cáp</button>
+      <label>Cắm vào <select id="k-net">
+        <option value="home">mạng cũ (router 192.168.0.1)</option>
+        <option value="other">mạng khác (router 10.0.0.1)</option>
+        <option value="none">mạng không có DHCP server</option>
+      </select></label>
+      <button class="primary" id="k-plug">🔌 Cắm lại</button>
+      <button id="k-1m">+1 phút</button>
+      <button id="k-5m">+5 phút</button>
+      <label><input type="checkbox" id="k-fix"> bật <code>l07_fix_off_on_linkup</code></label>
+      <button id="k-reset">↺ Làm lại</button>
+    </div>
+    <div class="states" id="k-states"></div>
+    <div class="two">
+      <div class="panel"><h4>Board</h4><div class="kv" id="k-kv"></div></div>
+      <div class="panel"><h4>Nhật ký (mới nhất ở trên)</h4><div class="log" id="k-log"></div></div>
+    </div>
+    <div class="caption" id="k-cap">Thử lần lượt: (1) rút cáp, cắm lại ngay; (2) rút cáp, <b>+5 phút</b> hai lần (quá 10 phút lease), cắm lại, khi ô fix tắt và khi bật; (3) cắm sang mạng khác.</div>
+  </div>
+
+  <h3>Theo dõi link từ code của bạn</h3>
+  <p><code>LWIP_NETIF_LINK_CALLBACK</code> = 1 trong <code>lwipopts.h</code>, và <code>lwip.c</code> đã đăng ký hàm rỗng <code>ethernet_link_status_updated()</code>. Bài này không sửa <code>lwip.c</code> mà "nối" thêm: lưu con trỏ cũ <code>gnetif.link_callback</code>, đăng ký hàm của mình bằng <code>netif_set_link_callback()</code>, và gọi tiếp hàm cũ. Lưu ý: khi link lên, callback chạy <b>sau</b> <code>dhcp_network_changed()</code>, nên <code>l07_state_at_linkup</code> thường đọc được 3 (REBOOTING), không phải 10.</p>
+
+  <!-- ============ 6. Du phong ============ -->
+  <h2 id="du-phong">6. IP tĩnh lúc chạy, IP dự phòng và AutoIP</h2>
+  <h3>Chuyển sang IP tĩnh đúng cách</h3>
+  <p>Gọi <code>netif_set_addr()</code> khi DHCP vẫn chạy là sai: tới lần renew sau, <code>dhcp_bind()</code> lại gọi <code>netif_set_addr()</code> và ghi đè IP của bạn. Thứ tự đúng (lệnh 4 của module):</p>
+<pre><code>dhcp_release_and_stop(&amp;gnetif);   <span style="color:#7f8ea8">/* gui RELEASE neu dang co lease, xoa IP, state = OFF */</span>
+IP4_ADDR(&amp;ip, 192,168,0,200); IP4_ADDR(&amp;mask, 255,255,255,0); IP4_ADDR(&amp;gw, 192,168,0,1);
+netif_set_addr(&amp;gnetif, &amp;ip, &amp;mask, &amp;gw);   <span style="color:#7f8ea8">/* doi IP -&gt; gratuitous ARP, huy ket noi TCP tren IP cu */</span></code></pre>
+  <p>Trong lwIP 2.1.2, <code>dhcp_release()</code> và <code>dhcp_stop()</code> đều chỉ gọi <code>dhcp_release_and_stop()</code>. RELEASE chỉ được gửi nếu <code>dhcp_supplied_address()</code> đúng (state BOUND, RENEWING hoặc REBINDING). Quay về DHCP: xóa IP về 0.0.0.0 rồi <code>dhcp_start()</code> (lệnh 5). Chọn IP tĩnh <b>ngoài dải</b> router đang cấp phát để tránh trùng; xem dải này trong trang quản trị router.</p>
+  <h3>Không có server thì sao?</h3>
+  <p>lwIP cứ DISCOVER mỗi 60 s mãi mãi, IP vẫn 0.0.0.0 (hoặc IP cũ nếu vừa rút cáp chuyển mạng). Có hai cách dự phòng phổ biến:</p>
+  <ul>
+    <li><b>IP tĩnh dự phòng</b>: chờ N giây không có BOUND thì tự gán một IP biết trước. Đơn giản, nhưng phải chắc IP đó không trùng. Bạn sẽ tự viết ở bài tập 7.6.</li>
+    <li><b>AutoIP / link-local</b> (RFC 3927): tự chọn ngẫu nhiên một IP trong <code>169.254.0.0/16</code>, dùng ARP để kiểm tra trùng. Windows làm đúng việc này (APIPA) khi không có DHCP. lwIP có module <code>autoip.c</code> và cơ chế phối hợp <code>LWIP_DHCP_AUTOIP_COOP</code>, nhưng trong dự án <code>LWIP_AUTOIP</code> = 0 và <code>LWIP_DHCP_AUTOIP_COOP</code> = 0 (giá trị mặc định trong <code>opt.h</code>, <code>lwipopts.h</code> không bật).</li>
+  </ul>
+
+  <!-- ============ 7. AUTOSAR ============ -->
+  <h2 id="autosar">7. Liên hệ AUTOSAR</h2>
+  <p>Trong AUTOSAR Classic, DHCP client nằm trong module <b>TcpIp</b> (bài 12 sẽ bọc lwIP thành TcpIp). Mỗi địa chỉ cục bộ là một <b>LocalAddr</b> có <code>TcpIp_LocalAddrIdType</code>. Cấu hình cho mỗi LocalAddr một hoặc nhiều cách gán IP, có độ ưu tiên: tĩnh, DHCP, link-local... Nhờ đó "DHCP trước, không được thì link-local" là chuyện cấu hình chứ không phải code tay như bài tập 7.6 (tên tham số cấu hình cụ thể xem SWS TcpIp của phiên bản bạn dùng).</p>
+  <table>
+    <tr><th>AUTOSAR</th><th>Tương ứng trong lwIP / bài này</th></tr>
+    <tr><td><code>TcpIp_RequestIpAddrAssignment(LocalAddrId, Type, LocalIpAddrPtr, Netmask, DefaultRouterPtr)</code><br><small>Type: <code>TCPIP_IPADDR_ASSIGNMENT_STATIC</code>, <code>TCPIP_IPADDR_ASSIGNMENT_DHCP</code>, <code>TCPIP_IPADDR_ASSIGNMENT_LINKLOCAL</code>...</small></td><td>STATIC ≈ <code>netif_set_addr()</code> (lệnh 4); DHCP ≈ <code>dhcp_start()</code> (lệnh 5). Ứng dụng thường gọi qua <code>SoAd_RequestIpAddrAssignment()</code>.</td></tr>
+    <tr><td><code>TcpIp_ReleaseIpAddrAssignment(LocalAddrId)</code></td><td><code>dhcp_release_and_stop()</code> (lệnh 1)</td></tr>
+    <tr><td><code>TcpIp_GetIpAddr(LocalAddrId, IpAddrPtr, NetmaskPtr, DefaultRouterPtr)</code></td><td><code>netif_ip4_addr()</code>, <code>netif_ip4_netmask()</code>, <code>netif_ip4_gw()</code></td></tr>
+    <tr><td>Callback <code>SoAd_LocalIpAddrAssignmentChg(IpAddrId, State)</code><br><small>State: <code>TCPIP_IPADDR_STATE_ASSIGNED</code> / <code>ONHOLD</code> / <code>UNASSIGNED</code></small></td><td>lwIP không có sẵn (chỉ có <code>status_callback</code> khi bật <code>LWIP_NETIF_STATUS_CALLBACK</code>, ở đây = 0). Bài này dò sự thay đổi <code>dhcp-&gt;state</code> trong MainFunction.</td></tr>
+    <tr><td><code>TcpIp_RequestComMode(CtrlIdx, TCPIP_STATE_ONLINE / ONHOLD / OFFLINE)</code> do EthSM gọi, TcpIp báo lại bằng <code>EthSM_TcpIpModeIndication()</code></td><td><code>netif_set_up/down</code> + <code>netif_set_link_up/down</code> trong <code>ethernet_link_check_state()</code></td></tr>
+  </table>
+  <p>Khác biệt đáng chú ý khi rút cáp: lwIP giữ IP và không báo ai. Trong AUTOSAR, EthTrcv báo link down, EthSM chuyển TcpIp sang <b>ONHOLD</b>; địa chỉ chuyển sang <code>TCPIP_IPADDR_STATE_ONHOLD</code>: vẫn còn nhưng không được gửi gói, và SoAd được báo qua callback ở trên. Khi link lên lại, EthSM yêu cầu ONLINE. Chi tiết TcpIp có xin lại lease kiểu REBOOTING hay không phụ thuộc vào cài đặt của từng nhà cung cấp stack. Luồng EthSM sẽ làm ở bài 11.</p>
+  <div class="card note tight">TcpIp còn có <code>TcpIp_DhcpReadOption()</code> / <code>TcpIp_DhcpWriteOption()</code> để đọc/ghi option DHCP (ví dụ gửi hostname). Trên xe, IP của ECU thường tĩnh; DHCP và link-local xuất hiện chủ yếu ở giao tiếp với tester ngoài xe qua DoIP (bài 15).</div>
+
+  <!-- ============ 8. Bai tap code ============ -->
+  <h2 id="bai-tap-code">8. Bài tập code</h2>
+  <p>Ở mục 9 bạn chủ yếu ra lệnh rồi quan sát lwIP. Mục này đảo vai: bạn tự viết những mảnh nhỏ của một DHCP client, từ kiểm tra gói, dò option, tính T1/T2, kiểm tra địa chỉ được cấp, tới quyết định làm gì khi link thay đổi. Board chấm bằng đáp án tính sẵn (offline) và bằng gói DHCP thật, trạng thái thật của lwIP (online).</p>
+  <div class="card note tight">
+    <b>Cách làm.</b> Mở <code>App/Lessons/L07_Dhcp/l07_dhcp.c</code>, tìm khu vực <code>BAI TAP CODE</code> ở đầu file. Mỗi hàm có comment ghi rõ đầu vào, đầu ra và gợi ý. Hàm chưa viết trả giá trị "chưa làm" (<code>EX_UNIMPL_I32</code> = -1, <code>EX_UNIMPL_U32</code> hoặc <code>NULL</code>), board vẫn chạy DHCP bình thường. Viết xong thì build, nạp, thêm <code>l07_ex</code> (mở mảng, xem 6 ô đầu) và <code>l07_ex_done</code> vào Live Expressions.
+  </div>
+  <table>
+    <tr><th>Giá trị ô <code>l07_ex[i]</code></th><th>Ý nghĩa</th></tr>
+    <tr><td class="mono">0</td><td>Chưa chấm: bài online đang chờ sự kiện thật (gói ACK, link lên, hết thời gian chờ…)</td></tr>
+    <tr><td class="mono">1</td><td><b>ĐẠT</b></td></tr>
+    <tr><td class="mono">2</td><td><b>SAI</b>: sai đáp án, hoặc không khớp với lwIP trên dữ liệu thật</td></tr>
+    <tr><td class="mono">3</td><td>Hàm vẫn còn TODO</td></tr>
+  </table>
+  <p>Phần offline chạy một lần trong <code>L07_Init()</code>; ghi <code>l07_cmd = 99</code> để chấm lại. Bài đã ĐẠT offline vẫn tiếp tục được đối chiếu trên dữ liệu thật, một lần lệch là ô chuyển sang 2.</p>
+  <table>
+    <tr><th>Ô</th><th>Bài</th><th>Hàm</th><th>Chấm online bằng</th></tr>
+    <tr><td class="mono">l07_ex[0]</td><td>code 7.1</td><td><code>Ex_DhcpCheckHeader</code>, <code>Ex_DhcpTypeName</code></td><td>mọi gói server gửi cho MAC của board</td></tr>
+    <tr><td class="mono">l07_ex[1]</td><td>code 7.2</td><td><code>Ex_DhcpFindOption</code></td><td>option 51/54/1 của ACK so với lwIP khi vào BOUND</td></tr>
+    <tr><td class="mono">l07_ex[2]</td><td>code 7.3</td><td><code>Ex_DhcpTimers</code></td><td><code>struct dhcp</code> và <code>l07_*_left_s</code> mỗi 200 ms</td></tr>
+    <tr><td class="mono">l07_ex[3]</td><td>code 7.4</td><td><code>Ex_IpCheckOffer</code></td><td>IP/mask/gw đang gán trên <code>gnetif</code></td></tr>
+    <tr><td class="mono">l07_ex[4]</td><td>code 7.5</td><td><code>Ex_DhcpOnLink</code></td><td>lệnh 6, rút và cắm cáp</td></tr>
+    <tr><td class="mono">l07_ex[5]</td><td>code 7.6</td><td><code>FallbackTask</code> (TODO có sẵn)</td><td>chạy board không có DHCP server</td></tr>
+  </table>
+
+  <div class="card exercise">
+    <h3 data-num="code 7.1">Kiểm tra gói DHCP và tên loại gói</h3>
+    <p><span class="pill g">cơ bản</span> · offline + online</p>
+    <p><b>Mục tiêu:</b> nhớ bố cục phần đầu BOOTP ở mục 3: <code>op</code>, <code>htype</code>, <code>hlen</code>, magic cookie ở offset 236; và các giá trị của option 53.</p>
+<pre><code>static int32_t     Ex_DhcpCheckHeader(const uint8_t *msg, uint32_t len);
+<span style="color:#7f8ea8">/* 0 hop le; len &lt; 240 -&gt; -2; op khong la 1/2, htype != 1, hlen != 6 -&gt; -3; cookie sai -&gt; -4 (kiem theo thu tu do) */</span>
+static const char *Ex_DhcpTypeName(uint32_t type);   <span style="color:#7f8ea8">/* 1..8 -&gt; "DISCOVER".."INFORM", khac -&gt; "?" */</span></code></pre>
+    <table>
+      <tr><th>Vào</th><th>Ra</th></tr>
+      <tr><td>Gói 244 byte, op 2, htype 1, hlen 6, cookie <span class="mono">63 82 53 63</span></td><td><code>0</code> (op 1 cũng <code>0</code>)</td></tr>
+      <tr><td>Cùng gói nhưng <code>len</code> = 239</td><td><code>-2</code></td></tr>
+      <tr><td>op = 3 / htype = 6 / hlen = 16</td><td><code>-3</code></td></tr>
+      <tr><td>cookie <span class="mono">63 82 53 64</span></td><td><code>-4</code></td></tr>
+      <tr><td>op = 0 <b>và</b> cookie sai</td><td><code>-3</code>: lỗi op được kiểm trước</td></tr>
+      <tr><td><code>Ex_DhcpTypeName(5)</code> / <code>(0)</code> / <code>(9)</code></td><td>"ACK" / "?" / "?"</td></tr>
+    </table>
+    <p><b>Online:</b> module chèn một hàm vào <code>gnetif.input</code>, bắt các gói UDP 67 → 68 có <code>chaddr</code> là MAC của board. Mỗi gói thật phải được hàm của bạn coi là hợp lệ. Khi cả code 7.1 và 7.2 đều ĐẠT, <code>l07_rx_type_name</code> hiện tên gói vừa tới ("OFFER", "ACK"…), <code>l07_rx_dhcp_cnt</code> đếm số gói. Ghi <code>l07_cmd = 3</code> (renew) hoặc <code>6</code> để có thêm ACK.</p>
+    <label class="check"><input type="checkbox" id="c71"><span><code>l07_ex[0] = 1</code>; sau lệnh 3, <code>l07_rx_type_name</code> là "ACK" và <code>l07_rx_dhcp_cnt</code> tăng 1</span></label>
+    <details><summary>Gợi ý</summary><ol>
+      <li>Kiểm <code>len</code> trước, rồi mới đọc <code>msg[0..2]</code> và <code>msg[236..239]</code>.</li>
+      <li>Ghép 4 byte cookie thành một số big-endian rồi so với <code>DHCP_MAGIC_COOKIE</code>.</li>
+      <li>Tên: một mảng 8 chuỗi, nhớ chỉ số lệch 1 so với giá trị option.</li>
+    </ol></details>
+    <details><summary>Lời giải</summary>
+<pre><code>static int32_t Ex_DhcpCheckHeader(const uint8_t *msg, uint32_t len)
+{
+  if (len &lt; 240U) return L07_ERR_SHORT;
+  if (((msg[0] != 1U) &amp;&amp; (msg[0] != 2U)) || (msg[1] != 1U) || (msg[2] != 6U)) return L07_ERR_FORMAT;
+  uint32_t cookie = ((uint32_t)msg[236] &lt;&lt; 24) | ((uint32_t)msg[237] &lt;&lt; 16) | ((uint32_t)msg[238] &lt;&lt; 8) | msg[239];
+  if (cookie != DHCP_MAGIC_COOKIE) return L07_ERR_COOKIE;
+  return 0;
+}
+
+static const char *Ex_DhcpTypeName(uint32_t type)
+{
+  static const char *const names[] = { "DISCOVER", "OFFER", "REQUEST", "DECLINE", "ACK", "NAK", "RELEASE", "INFORM" };
+  return ((type &gt;= 1U) &amp;&amp; (type &lt;= 8U)) ? names[type - 1U] : "?";
+}</code></pre>
+      <p>240 = 236 byte phần BOOTP cố định + 4 byte cookie: gói ngắn hơn thì không có chỗ cho option nào. Để so sánh: <code>dhcp_recv()</code> của lwIP 2.1.2 kiểm <code>op</code>, <code>chaddr</code>, <code>xid</code>, còn <code>dhcp_parse_reply()</code> chỉ kiểm độ dài rồi nhảy thẳng tới offset 240 (<code>DHCP_OPTIONS_OFS</code>), không so magic cookie. Hàm của bạn chặt hơn một chút. Mảng tên khai báo <code>static const</code> nên nằm trong flash, con trỏ trả về luôn hợp lệ.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="code 7.2">Dò option trong chuỗi TLV</h3>
+    <p><span class="pill a">trung bình</span> · offline + online</p>
+    <p><b>Mục tiêu:</b> duyệt chuỗi option kiểu TLV (mã, độ dài, giá trị) mà mục 3 mô tả, xử lý đúng hai mã đặc biệt PAD (0) và END (255), và không bao giờ đọc vượt bộ đệm khi gói bị hỏng.</p>
+<pre><code>static int32_t Ex_DhcpFindOption(const uint8_t *opt, uint32_t len, uint8_t code, const uint8_t **val);
+<span style="color:#7f8ea8">/* tra do dai gia tri, *val tro toi byte gia tri dau; khong thay -&gt; -2; hong -&gt; -3 */</span></code></pre>
+    <table>
+      <tr><th>Vùng option (sau cookie)</th><th>Tìm</th><th>Ra</th></tr>
+      <tr><td class="mono">35 01 05 | 36 04 C0 A8 00 01 | 33 04 00 00 0E 10 | 01 04 FF FF FF 00 | 03 04 C0 A8 00 01 | FF</td><td>51</td><td><code>4</code>, <code>*val</code> = opt + 11 (00 00 0E 10 = 3600 s)</td></tr>
+      <tr><td>cùng vùng</td><td>6</td><td><code>-2</code>: gặp END trước</td></tr>
+      <tr><td class="mono">00 00 00 35 01 01 00 FF</td><td>53</td><td><code>1</code>, <code>*val</code> = opt + 5</td></tr>
+      <tr><td class="mono">35 01 02 FF 33 04 00 00 00 3C</td><td>51</td><td><code>-2</code>: phần sau END bị bỏ qua</td></tr>
+      <tr><td class="mono">35 01 05 33</td><td>53 / 51</td><td><code>1</code> / <code>-3</code> (thiếu byte độ dài)</td></tr>
+      <tr><td class="mono">35 01 05 33 04 00 00</td><td>51</td><td><code>-3</code>: giá trị vượt vùng</td></tr>
+      <tr><td class="mono">50 00 35 01 03 FF</td><td>80</td><td><code>0</code>: option dài 0 vẫn là "tìm thấy"</td></tr>
+    </table>
+    <p><b>Online:</b> với mỗi gói server gửi, module dùng hàm của bạn lấy option 53 (bắt buộc, dài 1), 51, 54, 1. Khi lwIP vào BOUND sau một ACK, nó so lease với <code>dhcp-&gt;offered_t0_lease</code>, server ID với <code>dhcp-&gt;server_ip_addr</code>, mask với netmask của <code>gnetif</code>. <code>l07_ex_dhcp_live</code> đếm số lần khớp, <code>l07_rx_lease_s</code> và <code>l07_rx_server</code> hiện giá trị đọc được.</p>
+    <label class="check"><input type="checkbox" id="c72"><span><code>l07_ex[1] = 1</code>; sau lệnh 3, <code>l07_ex_dhcp_live</code> tăng và <code>l07_rx_lease_s</code> bằng <code>l07_lease_s</code></span></label>
+    <details><summary>Gợi ý</summary><ol>
+      <li>Dùng một chỉ số <code>i</code> chạy từ 0 tới <code>len</code>. PAD chỉ tăng <code>i</code> thêm 1, không có byte độ dài.</li>
+      <li>Trước khi đọc byte độ dài, kiểm <code>i + 1 &lt; len</code>. Trước khi nhận giá trị, kiểm <code>i + 2 + L &lt;= len</code>.</li>
+      <li>Thứ tự trong vòng lặp: PAD, END, kiểm biên, so mã, nhảy sang option kế.</li>
+    </ol></details>
+    <details><summary>Lời giải</summary>
+<pre><code>static int32_t Ex_DhcpFindOption(const uint8_t *opt, uint32_t len, uint8_t code, const uint8_t **val)
+{
+  uint32_t i = 0;
+  if ((code == 0U) || (code == 255U)) return L07_ERR_SHORT;
+  while (i &lt; len)
+  {
+    uint8_t c = opt[i];
+    if (c == 0U) { i++; continue; }              <span style="color:#7f8ea8">/* PAD: 1 byte, khong co do dai */</span>
+    if (c == 255U) return L07_ERR_SHORT;         <span style="color:#7f8ea8">/* END */</span>
+    if (i + 1U &gt;= len) return L07_ERR_FORMAT;    <span style="color:#7f8ea8">/* thieu byte do dai */</span>
+    uint32_t l = opt[i + 1U];
+    if (i + 2U + l &gt; len) return L07_ERR_FORMAT; <span style="color:#7f8ea8">/* gia tri vuot qua vung option */</span>
+    if (c == code)
+    {
+      *val = &amp;opt[i + 2U];
+      return (int32_t)l;
+    }
+    i += 2U + l;
+  }
+  return L07_ERR_SHORT;
+}</code></pre>
+      <p>Gói DHCP đến từ mạng nên phải coi là dữ liệu không tin cậy: mọi phép đọc đều kiểm biên trước. Ví dụ ba byte PAD liên tiếp (số lẻ) là bẫy cho ai lỡ coi PAD như một option có độ dài. lwIP thật còn xử lý option 52 (overload: option nằm cả trong trường <code>sname</code>/<code>file</code>); bài này bỏ qua.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="code 7.3">T1, T2 và thời gian còn lại của lease</h3>
+    <p><span class="pill a">trung bình</span> · offline + online</p>
+    <p><b>Mục tiêu:</b> tính lại đúng những gì mục 4 nói lwIP làm: T1 = 50%, T2 = 87,5% lease khi server không gửi option 58/59, đổi sang phút như <code>dhcp_bind()</code>, và xác định đang ở pha nào.</p>
+<pre><code>typedef struct {
+  uint32_t t1, t2;                        <span style="color:#7f8ea8">/* giay */</span>
+  uint32_t t1Min, t2Min, leaseMin;        <span style="color:#7f8ea8">/* (giay + 30) / 60, toi thieu 1, toi da 0xFFFF */</span>
+  uint32_t t1Left, t2Left, leaseLeft;     <span style="color:#7f8ea8">/* giay con lai, khong am */</span>
+} L07_Timers_t;
+static uint32_t Ex_DhcpTimers(uint32_t lease, uint32_t t1Opt, uint32_t t2Opt, uint32_t since, L07_Timers_t *out);
+<span style="color:#7f8ea8">/* tra pha: 0 BOUND, 1 RENEWING, 2 REBINDING, 3 het lease; lease = 0xFFFFFFFF la vo han */</span></code></pre>
+    <table>
+      <tr><th>lease, t1Opt, t2Opt, since</th><th>Pha</th><th>t1, t2</th><th>t1Min, t2Min, leaseMin</th><th>t1Left, t2Left, leaseLeft</th></tr>
+      <tr><td class="mono">3600, 0, 0, 0</td><td>0</td><td class="mono">1800, 3150</td><td class="mono">30, 53, 60</td><td class="mono">1800, 3150, 3600</td></tr>
+      <tr><td class="mono">3600, 0, 0, 2000</td><td>1</td><td class="mono">1800, 3150</td><td class="mono">30, 53, 60</td><td class="mono">0, 1150, 1600</td></tr>
+      <tr><td class="mono">7200, 3000, 6000, 6500</td><td>2</td><td class="mono">3000, 6000</td><td class="mono">50, 100, 120</td><td class="mono">0, 0, 700</td></tr>
+      <tr><td class="mono">100, 0, 0, 100</td><td>3</td><td class="mono">50, 87</td><td class="mono">1, 1, 2</td><td class="mono">0, 0, 0</td></tr>
+      <tr><td class="mono">20, 0, 0, 5</td><td>0</td><td class="mono">10, 17</td><td class="mono">1, 1, 1</td><td class="mono">5, 12, 15</td></tr>
+      <tr><td class="mono">4000000, 0, 0, 3600</td><td>0</td><td class="mono">2000000, 3500000</td><td class="mono">33333, 58333, 65535</td><td class="mono">1996400, 3496400, 3996400</td></tr>
+    </table>
+    <p><b>Online:</b> khi board có lease, mỗi 200 ms module gọi hàm của bạn với <code>offered_t0_lease</code>, <code>offered_t1_renew</code>, <code>offered_t2_rebind</code> và <code>l07_since_ack_s</code>. Kết quả phải khớp <code>l07_t1_left_s</code>, <code>l07_t2_left_s</code>, <code>l07_lease_left_s</code> (đồng hồ của module) và các bộ đếm phút trong <code>struct dhcp</code>: <code>t0_timeout</code>, <code>t2_timeout</code>, <code>t1_timeout</code>. <code>l07_ex_phase</code> hiện pha hiện tại.</p>
+    <label class="check"><input type="checkbox" id="c73"><span><code>l07_ex[2] = 1</code>, <code>l07_ex_lease_live</code> tăng đều, <code>l07_ex_phase = 0</code></span></label>
+    <details><summary>Gợi ý</summary><ol>
+      <li>Xử lý lease vô hạn trước tiên rồi <code>return</code>.</li>
+      <li><code>lease * 7</code> tràn 32 bit khi lease lớn hơn khoảng 613 triệu giây: tính trên <code>uint64_t</code>.</li>
+      <li>Viết hai hàm phụ nhỏ: đổi giây sang phút (có kẹp 1..0xFFFF) và "còn lại" (không âm).</li>
+    </ol></details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint32_t ToMin(uint32_t s)
+{
+  uint32_t m = (uint32_t)(((uint64_t)s + 30U) / 60U);
+  if (m == 0U) m = 1U;
+  if (m &gt; 0xFFFFU) m = 0xFFFFU;
+  return m;
+}
+
+static uint32_t Left(uint32_t t, uint32_t since)
+{
+  return (t &gt; since) ? (t - since) : 0U;
+}
+
+static uint32_t Ex_DhcpTimers(uint32_t lease, uint32_t t1Opt, uint32_t t2Opt, uint32_t since, L07_Timers_t *out)
+{
+  if (lease == 0xFFFFFFFFUL)
+  {
+    out-&gt;t1 = out-&gt;t2 = out-&gt;t1Left = out-&gt;t2Left = out-&gt;leaseLeft = 0xFFFFFFFFUL;
+    out-&gt;t1Min = out-&gt;t2Min = out-&gt;leaseMin = 0U;
+    return 0U;
+  }
+  out-&gt;t1 = (t1Opt != 0U) ? t1Opt : lease / 2U;
+  out-&gt;t2 = (t2Opt != 0U) ? t2Opt : (uint32_t)(((uint64_t)lease * 7U) / 8U);
+  out-&gt;t1Min = ToMin(out-&gt;t1);
+  out-&gt;t2Min = ToMin(out-&gt;t2);
+  out-&gt;leaseMin = ToMin(lease);
+  out-&gt;t1Left = Left(out-&gt;t1, since);
+  out-&gt;t2Left = Left(out-&gt;t2, since);
+  out-&gt;leaseLeft = Left(lease, since);
+  if (since &lt; out-&gt;t1) return 0U;
+  if (since &lt; out-&gt;t2) return 1U;
+  if (since &lt; lease) return 2U;
+  return 3U;
+}</code></pre>
+      <p>Công thức phút lấy nguyên từ <code>dhcp_bind()</code>: <code>(offered + DHCP_COARSE_TIMER_SECS / 2) / DHCP_COARSE_TIMER_SECS</code>, kẹp về <code>0xFFFF</code> vì các bộ đếm trong <code>struct dhcp</code> là <code>u16_t</code>, và tối thiểu 1. Lease 4 000 000 s (46 ngày) cho thấy lwIP không đếm nổi quá 65 535 phút, khoảng 45,5 ngày. Bản thân lwIP 2.1.2 tính <code>offered_t0_lease * 7U</code> trên 32 bit, nên với lease cực lớn thì T2 của lwIP bị tràn; ở đây ta tránh lỗi đó.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="code 7.4">Địa chỉ mạng, broadcast và kiểm tra IP được cấp</h3>
+    <p><span class="pill a">trung bình</span> · offline + online</p>
+    <p><b>Mục tiêu:</b> dùng phép AND/OR với netmask (mục 1) để kiểm tra bộ ba IP, mask, gateway mà server (hoặc bạn, khi đặt IP tĩnh) đưa ra có hợp lý không, trước khi gán lên netif.</p>
+<pre><code>static int32_t Ex_IpCheckOffer(uint32_t ip, uint32_t mask, uint32_t gw, uint32_t *net, uint32_t *bcast);
+<span style="color:#7f8ea8">/* so 32 bit thu tu CPU: 192.168.0.110 = 0xC0A8006E. 0 hop le; -2 mask sai; -3 ip la mang/broadcast; -4 gw sai */</span></code></pre>
+    <table>
+      <tr><th>ip / mask, gw</th><th>Ra</th><th>net, bcast</th></tr>
+      <tr><td class="mono">192.168.0.110 / 255.255.255.0, 192.168.0.1</td><td><code>0</code></td><td class="mono">192.168.0.0, 192.168.0.255</td></tr>
+      <tr><td class="mono">… / 255.255.0.255 &nbsp;·&nbsp; / 0.0.0.0 &nbsp;·&nbsp; / 255.255.255.254</td><td><code>-2</code></td><td>(không xét)</td></tr>
+      <tr><td class="mono">192.168.0.0 hoặc 192.168.0.255 / 24</td><td><code>-3</code></td><td class="mono">192.168.0.0, 192.168.0.255</td></tr>
+      <tr><td class="mono">gw 192.168.1.1 · gw = ip · gw 192.168.0.255</td><td><code>-4</code></td><td class="mono">192.168.0.0, 192.168.0.255</td></tr>
+      <tr><td class="mono">192.168.0.110 / 24, gw 0.0.0.0</td><td><code>0</code></td><td>không có gateway vẫn hợp lệ</td></tr>
+      <tr><td class="mono">10.1.2.3 / 255.255.240.0, 10.1.0.1</td><td><code>0</code></td><td class="mono">10.1.0.0, 10.1.15.255</td></tr>
+      <tr><td class="mono">172.16.5.5 / 255.255.255.252, 172.16.5.6</td><td><code>0</code></td><td class="mono">172.16.5.4, 172.16.5.7</td></tr>
+    </table>
+    <p><b>Online:</b> mỗi 200 ms, khi <code>gnetif</code> có IP, module gọi hàm của bạn với IP, mask, gateway đang gán. Kết quả phải là 0, <code>net</code> phải bằng kết quả của <code>ip4_addr_get_network()</code> và <code>bcast</code> phải được <code>ip4_addr_isbroadcast_u32()</code> của lwIP công nhận là broadcast của netif. <code>l07_net</code>, <code>l07_bcast</code> hiện kết quả. Thử cả lệnh 4 (IP tĩnh .200) và lệnh 5.</p>
+    <label class="check"><input type="checkbox" id="c74"><span><code>l07_ex[3] = 1</code>; <code>l07_net</code> = 192.168.0.0, <code>l07_bcast</code> = 192.168.0.255 (với mạng /24 của router nhà)</span></label>
+    <details><summary>Gợi ý</summary><ol>
+      <li>Mask hợp lệ thì <code>~mask</code> có dạng <code>0…011…1</code>. Một số có dạng đó khi và chỉ khi cộng 1 vào thì không còn bit nào chung với nó.</li>
+      <li>Prefix &gt; /30 nghĩa là <code>~mask</code> &lt; 3 (mạng không còn chỗ cho 2 máy).</li>
+      <li>Gateway cùng mạng: <code>(gw &amp; mask) == net</code>.</li>
+    </ol></details>
+    <details><summary>Lời giải</summary>
+<pre><code>static int32_t Ex_IpCheckOffer(uint32_t ip, uint32_t mask, uint32_t gw, uint32_t *net, uint32_t *bcast)
+{
+  uint32_t inv = ~mask;
+  if ((mask == 0U) || ((inv &amp; (inv + 1U)) != 0U) || (inv &lt; 3U)) return -2;   <span style="color:#7f8ea8">/* &lt; 3: /31, /32 */</span>
+  *net = ip &amp; mask;
+  *bcast = *net | inv;
+  if ((ip == *net) || (ip == *bcast)) return -3;
+  if ((gw != 0U) &amp;&amp; (((gw &amp; mask) != *net) || (gw == ip) || (gw == *net) || (gw == *bcast))) return -4;
+  return 0;
+}</code></pre>
+      <p>Với <code>inv = 0x000000FF</code>: <code>inv + 1 = 0x100</code>, AND bằng 0, hợp lệ. Với mask <code>255.255.0.255</code>: <code>inv = 0x0000FF00</code>, <code>inv + 1 = 0x0000FF01</code>, AND khác 0, sai. lwIP có hàm tương tự <code>ip4_addr_netmask_valid()</code> (làm việc trên số network order). Trong lwIP, IP luôn được lưu theo network order trong <code>ip4_addr_t</code>; bài này dùng thứ tự CPU cho dễ đọc, nên module gọi <code>lwip_ntohl()</code> trước khi đưa vào hàm của bạn.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="code 7.5">Quyết định của DHCP khi link thay đổi</h3>
+    <p><span class="pill r">nâng cao</span> · offline + online</p>
+    <p><b>Mục tiêu:</b> viết lại dưới dạng một hàm thuần cái bảng mà mục 5 mô tả: <code>dhcp_network_changed()</code> làm gì với từng trạng thái, link mất thì lwIP làm gì, và cách sửa cái bẫy "kẹt ở OFF".</p>
+<pre><code>#define L07_ACT_NONE 0U   #define L07_ACT_REBOOT 1U   #define L07_ACT_DISCOVER 2U   #define L07_ACT_START 3U
+static uint32_t Ex_DhcpOnLink(uint32_t state, uint32_t linkUp, uint32_t fixOff);</code></pre>
+    <table>
+      <tr><th>state trước sự kiện</th><th>linkUp</th><th>fixOff</th><th>Ra</th></tr>
+      <tr><td>bất kỳ (10, 0…)</td><td>0</td><td>bất kỳ</td><td>NONE: lwIP 2.1.2 không đụng tới DHCP khi link mất</td></tr>
+      <tr><td>10, 5, 4, 3 (BOUND, RENEWING, REBINDING, REBOOTING)</td><td>1</td><td>bất kỳ</td><td>REBOOT</td></tr>
+      <tr><td>0 (OFF)</td><td>1</td><td>0 / 1</td><td>NONE ("stay off") / START</td></tr>
+      <tr><td>2, 6, 1, 8, 12, 7</td><td>1</td><td>bất kỳ</td><td>DISCOVER</td></tr>
+      <tr><td>13 (không hợp lệ)</td><td>1</td><td>0</td><td>NONE</td></tr>
+    </table>
+    <p><b>Online:</b> khi ghi <code>l07_cmd = 6</code> module đọc state trước và sau <code>dhcp_network_changed()</code>; khi rút rồi cắm cáp, nó dùng state ở vòng lặp ngay trước sự kiện và <code>l07_state_at_linkup</code>. Hành động bạn dự đoán phải khớp: REBOOT → state 3, DISCOVER → state 6, NONE/START → state không đổi. <code>l07_ex_link_live</code> đếm số lần đúng. Khi đã ĐẠT, module <b>dùng chính hàm của bạn</b> để quyết định có gọi <code>dhcp_start()</code> cứu DHCP lúc link lên hay không (thay cho đoạn code cố định trước đó).</p>
+    <label class="check"><input type="checkbox" id="c75"><span><code>l07_ex[4] = 1</code>; ghi lệnh 6 khi đang BOUND thì <code>l07_ex_link_live</code> tăng; làm lại bài 7.4 ở mục 9 (kẹt OFF) với <code>l07_fix_off_on_linkup = 1</code>, board vẫn tự có IP lại</span></label>
+    <details><summary>Gợi ý</summary><ol>
+      <li>Xét <code>linkUp == 0</code> trước tiên.</li>
+      <li>Dùng <code>switch</code> với các hằng <code>DHCP_STATE_xxx</code>, giống hệt cấu trúc của <code>dhcp_network_changed()</code> trong <code>dhcp.c</code>.</li>
+      <li>Nhánh <code>default</code> của lwIP có <code>LWIP_ASSERT(state &lt;= DHCP_STATE_BACKING_OFF)</code>: dùng đúng điều kiện đó để tách DISCOVER với giá trị không hợp lệ.</li>
+    </ol></details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint32_t Ex_DhcpOnLink(uint32_t state, uint32_t linkUp, uint32_t fixOff)
+{
+  if (!linkUp) return L07_ACT_NONE;              <span style="color:#7f8ea8">/* lwIP 2.1.2 khong dong toi DHCP khi link mat */</span>
+  switch (state)
+  {
+    case DHCP_STATE_BOUND:
+    case DHCP_STATE_RENEWING:
+    case DHCP_STATE_REBINDING:
+    case DHCP_STATE_REBOOTING:
+      return L07_ACT_REBOOT;
+    case DHCP_STATE_OFF:
+      return fixOff ? L07_ACT_START : L07_ACT_NONE;
+    default:
+      return (state &lt;= DHCP_STATE_BACKING_OFF) ? L07_ACT_DISCOVER : L07_ACT_NONE;
+  }
+}</code></pre>
+      <p>REBOOT chỉ hợp lý khi board đang có (hoặc vừa có) lease: xin dùng tiếp IP cũ. Các trạng thái đang xin dở (INIT, SELECTING, REQUESTING, CHECKING, BACKING_OFF) thì làm lại DISCOVER với <code>tries = 0</code> để chờ ngắn. START không có trong lwIP: đó là cách module bài này vá cái bẫy OFF. Trường hợp hiếm: nếu timer DHCP đổi state ngay trong cùng lần <code>MX_LWIP_Process()</code> có sự kiện link, "state trước" mà module đo có thể đã cũ.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="code 7.6">IP dự phòng (TODO FallbackTask có sẵn)</h3>
+    <p><span class="pill r">nâng cao</span> · online</p>
+    <p><b>Mục tiêu:</b> chính là bài 7.6 ở mục 9: hết <code>l07_fallback_after_s</code> giây không BOUND thì gán 192.168.0.200, server quay lại thì trả <code>l07_mode</code> về 0. Ở đây board tự chấm.</p>
+    <table>
+      <tr><th>Board thấy</th><th><code>l07_ex[5]</code></th><th><code>l07_ex_fb_note</code></th></tr>
+      <tr><td>Đã quá hạn 2 s mà <code>l07_mode</code> vẫn 0, link lên, chưa BOUND</td><td>3</td><td>1</td></tr>
+      <tr><td><code>l07_mode</code> chuyển sang 2 khi <code>l07_wait_bound_s</code> chưa tới hạn</td><td>2</td><td>3</td></tr>
+      <tr><td><code>l07_mode</code> = 2 nhưng IP trên <code>gnetif</code> không phải 192.168.0.200</td><td>2</td><td>2</td></tr>
+      <tr><td><code>l07_mode</code> = 2 đúng hạn, đúng IP</td><td>1</td><td>0</td></tr>
+      <tr><td>Sau đó DHCP vào BOUND mà <code>l07_mode</code> vẫn là 2 quá 2 s</td><td>2</td><td>4</td></tr>
+    </table>
+    <p>Thử nghiệm giống bài 7.6: cắm board thẳng vào PC (hoặc switch không nối router), PC đặt IP tĩnh 192.168.0.10/24, reset board, chờ khoảng 15 s.</p>
+    <label class="check"><input type="checkbox" id="c76"><span><code>l07_ex[5] = 1</code>; cắm lại vào router, khi board BOUND thì <code>l07_mode</code> về 0 và ô vẫn là 1</span></label>
+    <details><summary>Gợi ý</summary><ol>
+      <li>Điều kiện vào dự phòng gồm 4 phần: đang <code>MODE_DHCP</code>, link lên, chưa BOUND, đã chờ đủ lâu.</li>
+      <li>Gán IP bằng <code>SetStatic(MODE_FALLBACK)</code>, không tự gọi <code>netif_set_addr()</code> lặp lại mỗi vòng.</li>
+    </ol></details>
+    <details><summary>Lời giải</summary><p>Xem lời giải mẫu ở bài 7.6, mục 9 bên dưới, kèm phần thảo luận có nên để DHCP chạy nền hay không. Cả hai lựa chọn đều được bộ chấm chấp nhận.</p></details>
+  </div>
+
+  <div class="demo">
+    <div class="demo-title">Tự kiểm: tính T1/T2 và mạng/broadcast giống hệt hàm trên board</div>
+    <div class="controls">
+      <label>lease <input id="cz-lease" class="mono" value="3600" style="width:110px"></label>
+      <label>t1Opt <input id="cz-t1" class="mono" value="0" style="width:80px"></label>
+      <label>t2Opt <input id="cz-t2" class="mono" value="0" style="width:80px"></label>
+      <label>since <input id="cz-since" class="mono" value="2000" style="width:90px"></label>
+    </div>
+    <div class="kv" id="cz-tout"></div>
+    <div class="controls" style="margin-top:12px">
+      <label>ip <input id="cz-ip" class="mono" value="192.168.0.110" style="width:130px"></label>
+      <label>mask <input id="cz-mask" class="mono" value="255.255.255.0" style="width:130px"></label>
+      <label>gw <input id="cz-gw" class="mono" value="192.168.0.1" style="width:130px"></label>
+    </div>
+    <div class="kv" id="cz-nout"></div>
+    <div class="caption" id="cz-cap">Gõ giá trị để xem kết quả mà <code>Ex_DhcpTimers</code> và <code>Ex_IpCheckOffer</code> phải trả về. Lease 0xFFFFFFFF là vô hạn; t1Opt/t2Opt = 0 nghĩa là server không gửi option 58/59.</div>
+  </div>
+
+  <!-- ============ 9. Bai tap ============ -->
+  <h2 id="bai-tap">9. Bài tập trên mạch</h2>
+  <p>Đánh dấu các mục khi làm xong. Tiến độ được lưu trong trình duyệt và hiện trên trang lộ trình.</p>
+  <div class="card note tight">Đặt <code>LESSON_ID 7</code> trong <code>App/lesson_select.h</code>, build và nạp. Code nằm ở <code>App/Lessons/L07_Dhcp/l07_dhcp.c</code>; đầu file liệt kê mọi biến và lệnh. Ra lệnh bằng biến <code>l07_cmd</code> trong Live Expressions. Các mảng <code>l07_ip</code>, <code>l07_state_hist</code>... mở ra để xem từng phần tử (định dạng Decimal).</div>
+
+  <div class="card exercise">
+    <h3 data-num="7.1">Quan sát DORA lúc khởi động</h3>
+    <p>Reset board (cáp đang cắm), chờ có IP. Xem <code>l07_state_hist</code> (đọc từ ô 0) và <code>l07_bind_time_ms</code>. Trên PC chạy <code>ipconfig /all</code>.</p>
+    <label class="check"><input type="checkbox" id="e71a"><span>Dãy trạng thái có dạng <code>2, 6, 1, 8, 10</code> (hoặc thiếu 2 nếu link lên trước khi <code>dhcp_start()</code> được gọi). Giải thích từng con số</span></label>
+    <label class="check"><input type="checkbox" id="e71b"><span><code>l07_server</code> trùng với dòng <b>DHCP Server</b> của PC; <code>l07_gw</code> trùng <b>Default Gateway</b>; <code>l07_lease_s</code> bằng khoảng cách giữa Lease Obtained và Lease Expires</span></label>
+    <label class="check"><input type="checkbox" id="e71c"><span>Ghi <code>l07_cmd = 6</code> (giả lập cắm lại cáp) và so sánh <code>l07_bind_time_ms</code> với lúc khởi động. Vì sao REBOOTING nhanh hơn nhiều?</span></label>
+    <details><summary>Gợi ý</summary><p>Lúc khởi động: DISCOVER/OFFER/REQUEST/ACK chỉ mất vài ms trong LAN, nhưng sau ACK lwIP ở CHECKING khoảng 1 s (hai lần ARP, mỗi lần chờ 500 ms theo nhịp của <code>dhcp_fine_tmr</code>). REBOOTING nhận ACK là gọi thẳng <code>dhcp_bind()</code>, không kiểm tra ARP, nên <code>l07_bind_time_ms</code> chỉ còn vài ms. Thời gian lúc khởi động còn cộng thêm thời gian auto-negotiation nếu link chưa lên.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="7.2">Đọc lease và ép renew</h3>
+    <p>Xem <code>l07_lease_s</code>, <code>l07_t1_s</code>, <code>l07_t2_s</code>, <code>l07_t1_left_s</code>. Sau đó ghi <code>l07_cmd = 3</code>.</p>
+    <label class="check"><input type="checkbox" id="e72a"><span>T1 và T2 bằng đúng 50% và 87,5% lease, hay router gửi giá trị riêng qua option 58/59?</span></label>
+    <label class="check"><input type="checkbox" id="e72b"><span>Sau lệnh 3: <code>l07_bound_cnt</code> tăng 1, <code>l07_since_ack_s</code> về 0, trong <code>l07_state_hist</code> xuất hiện <code>5, 10</code></span></label>
+    <label class="check"><input type="checkbox" id="e72c"><span>So sánh <code>l07_t1_left_s</code> (đồng hồ của module, theo giây) với <code>l07_lwip_t1_min</code> (bộ đếm phút của lwIP)</span></label>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="7.3">Rút cáp, cắm lại</h3>
+    <p>Chạy <code>ping -t 192.168.0.110</code> trên PC. Rút cáp ở phía board khoảng 10 giây rồi cắm lại.</p>
+    <label class="check"><input type="checkbox" id="e73a"><span>Trong lúc rút: <code>l07_link_up</code> = 0 nhưng <code>l07_dhcp_state</code> vẫn 10 và <code>l07_ip</code> vẫn là 192.168.0.110</span></label>
+    <label class="check"><input type="checkbox" id="e73b"><span>Sau khi cắm: <code>l07_state_at_linkup</code> = 3, <code>l07_link_up_cnt</code> và <code>l07_link_down_cnt</code> cùng tăng 1, ping chạy lại sau khoảng 2 giây (gần như toàn bộ là auto-negotiation của bài 2)</span></label>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="7.4">Tái hiện cái bẫy "DHCP kẹt ở OFF"</h3>
+    <p>Lease thật quá dài để chờ, nên ta giả lập: rút cáp, ghi <code>l07_cmd = 1</code> (giống hệt lwIP làm khi hết lease: state về OFF, IP về 0). Đặt <code>l07_fix_off_on_linkup = 0</code>, rồi cắm cáp lại.</p>
+    <label class="check"><input type="checkbox" id="e74a"><span><code>l07_dhcp_state</code> kẹt ở 0, <code>l07_ip</code> = 0.0.0.0, ping không bao giờ chạy lại dù cáp đã cắm</span></label>
+    <label class="check"><input type="checkbox" id="e74b"><span>Đặt <code>l07_fix_off_on_linkup = 1</code>, rút và cắm lại: <code>l07_recover_cnt</code> tăng, board có IP trở lại</span></label>
+    <details><summary>Câu hỏi: lúc ghi lệnh 1, board có gửi được DHCPRELEASE không?</summary><p>Không. State vẫn là BOUND nên <code>dhcp_release_and_stop()</code> có tạo gói RELEASE, nhưng bảng ARP đã bị xóa khi netif down, ARP request rồi tới <code>HAL_ETH_Transmit()</code>, hàm này trả lỗi vì MAC đã dừng (<code>gState</code> không còn là STARTED). Router không nhận được gì và vẫn giữ IP .110 cho MAC của board tới hết lease, nên lần xin sau thường lại được .110.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="7.5">Chuyển IP tĩnh và quay về DHCP</h3>
+    <p>Ghi <code>l07_cmd = 4</code>. Trên PC: <code>ping 192.168.0.200</code>, rồi <code>arp -a</code>.</p>
+    <label class="check"><input type="checkbox" id="e75a"><span><code>l07_dhcp_state</code> = 0, <code>l07_mode</code> = 1, ping .200 được, <code>arp -a</code> có dòng <code>192.168.0.200  00-80-e1-00-00-00</code>; ping .110 không còn trả lời</span></label>
+    <label class="check"><input type="checkbox" id="e75b"><span>Ghi <code>l07_cmd = 5</code>: board có lại IP qua DORA. Router cấp lại .110 hay số khác? Vì sao?</span></label>
+    <details><summary>Gợi ý</summary><p>Lệnh 4 có gửi RELEASE (lúc đó cáp đang cắm), nhưng phần lớn router vẫn nhớ cặp MAC và IP đã cấp, nên khi cùng <code>chaddr</code> xin lại, chúng ưu tiên cấp lại đúng IP cũ. Đây là hành vi thường gặp, không phải bắt buộc theo chuẩn.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="7.6">Tự viết IP dự phòng (TODO)</h3>
+    <p>Viết hàm <code>FallbackTask()</code> trong <code>l07_dhcp.c</code>: đang ở chế độ DHCP, link lên, chờ quá <code>l07_fallback_after_s</code> (15 s) mà chưa BOUND thì gán 192.168.0.200/24. Khi DHCP server quay lại và lwIP vào BOUND thì đưa <code>l07_mode</code> về 0. Thử nghiệm: cắm board thẳng vào PC (hoặc vào một switch không nối router), đặt IP tĩnh cho PC là 192.168.0.10/24, reset board.</p>
+    <label class="check"><input type="checkbox" id="e76a"><span>Sau khoảng 15 s: <code>l07_mode</code> = 2, <code>l07_dhcp_state</code> vẫn là 6 (DHCP chạy nền), PC ping được 192.168.0.200</span></label>
+    <label class="check"><input type="checkbox" id="e76b"><span>Cắm board trở lại mạng có router: trong vòng 60 s (nhịp DISCOVER), board tự lấy IP từ DHCP và <code>l07_mode</code> về 0</span></label>
+    <details><summary>Lời giải mẫu</summary>
+<pre><code>static void FallbackTask(void)
+{
+  uint32_t st = DhcpState();
+
+  if (l07_mode == MODE_DHCP &amp;&amp; l07_link_up &amp;&amp; st != DHCP_STATE_BOUND &amp;&amp;
+      l07_wait_bound_s &gt;= l07_fallback_after_s)
+  {
+    /* Khong goi dhcp_stop(): de DHCP tiep tuc DISCOVER o nen (moi 60 s).
+       Khi co server, dhcp_bind() se goi netif_set_addr() va ghi de IP du phong. */
+    SetStatic(MODE_FALLBACK);
+  }
+  else if (l07_mode == MODE_FALLBACK &amp;&amp; st == DHCP_STATE_BOUND)
+  {
+    l07_mode = MODE_DHCP;   /* IP tren netif luc nay la IP do server cap */
+  }
+}</code></pre>
+    <p>Vì sao giữ DHCP chạy nền vẫn ổn? Gói DISCOVER/REQUEST của lwIP luôn gửi với IP nguồn 0.0.0.0 (<code>udp_sendto_if_src(..., IP4_ADDR_ANY)</code>) nên không lộ IP dự phòng, và OFFER/ACK tới cổng 68 vẫn được nhận dù IP đích không khớp (<code>IP_ACCEPT_LINK_LAYER_ADDRESSING</code>). Nhược điểm: khi chuyển từ IP dự phòng sang IP từ DHCP, mọi kết nối TCP đang mở trên IP dự phòng bị hủy. Nếu muốn ngược lại (đã dự phòng là thôi DHCP), gọi <code>dhcp_release_and_stop()</code> trước <code>SetStatic()</code>, nhưng khi đó phải tự quyết định lúc nào thử DHCP lại.</p>
+    </details>
+  </div>
+
+  <!-- ============ 10. Trac nghiem ============ -->
+  <h2 id="trac-nghiem">10. Tự kiểm tra</h2>
+  <div class="card quiz" id="quiz"></div>
+
+  <footer>Bài trước: <a href="lesson06-udp-tcp-raw.html">Bài 6 · UDP và TCP với lwIP raw API</a> · Bài sau: <a href="lesson08-eth-driver.html">Bài 8 · Eth Driver (MCAL)</a></footer>
+</main>
+</div>
+
+<script src="assets/common.js?v=3"></script>
+<script>
+const $ = s => document.querySelector(s);
+
+/* Ten trang thai DHCP cua lwIP 2.1.2 (lwip/prot/dhcp.h) */
+const ST = { 0: 'OFF', 1: 'REQUESTING', 2: 'INIT', 3: 'REBOOTING', 4: 'REBINDING', 5: 'RENEWING', 6: 'SELECTING', 7: 'INFORMING', 8: 'CHECKING', 10: 'BOUND', 12: 'BACKING_OFF' };
+const ST_ORDER = [0, 2, 6, 1, 8, 10, 5, 4, 3, 12];
+function renderStates(el, cur, bad) {
+  el.innerHTML = ST_ORDER.map(s => `<span class="${s === cur ? (bad ? 'bad' : 'on') : ''}">${s} ${ST[s]}</span>`).join('');
+}
+
+/* =========================================================
+   2. DORA tung buoc
+   ========================================================= */
+(() => {
+  const svg = $('#d-svg');
+  const X = { B: 120, P: 500, R: 880 };
+  const MAC = '00:80:E1:00:00:00';
+  const XID = '0x6B8B4567', XID2 = '0x327B23C6';
+  const PRL = '1, 3, 28 (mask, router, broadcast)';
+  const disc = (xid, note) => ({
+    from: 'B', to: 'bc', label: 'DHCPDISCOVER', color: '#4fb3ff', state: 6,
+    title: 'DHCPDISCOVER · board → broadcast',
+    fields: [['Ethernet', 'ff:ff:ff:ff:ff:ff ← ' + MAC], ['IP', '0.0.0.0 → 255.255.255.255'], ['UDP', '68 → 67'],
+      ['op', '1 (BOOTREQUEST)'], ['xid', xid + ' (giá trị ví dụ)', 1], ['flags', '0x0000 (không bật broadcast)'], ['ciaddr / yiaddr', '0.0.0.0 / 0.0.0.0'],
+      ['chaddr', MAC, 1], ['cookie', '63 82 53 63'], ['opt 53', '1 = DISCOVER', 1], ['opt 57', '1500 (MTU)'], ['opt 55', PRL]],
+    lwip: `<code>dhcp_discover()</code>: state = <b>6 SELECTING</b>, <code>tries</code>++, chờ ${note}.`,
+  });
+  const offer = ip => ({
+    from: 'R', to: 'B', label: 'DHCPOFFER', color: '#4cd69a', state: 6,
+    title: 'DHCPOFFER · router → board',
+    fields: [['IP', `192.168.0.1 → ${ip} (hoặc broadcast, tùy router)`], ['UDP', '67 → 68'], ['op', '2 (BOOTREPLY)'], ['xid', XID + ' (giống DISCOVER)', 1],
+      ['yiaddr', ip, 1], ['siaddr', '0.0.0.0 (thường)'], ['chaddr', MAC], ['opt 53', '2 = OFFER', 1], ['opt 54', '192.168.0.1 (server id)', 1],
+      ['opt 51', '86400 s (1 ngày)'], ['opt 1', '255.255.255.0'], ['opt 3', '192.168.0.1'], ['opt 6', '192.168.0.1']],
+    lwip: '<code>dhcp_recv()</code> kiểm tra op, chaddr, xid. <code>dhcp_handle_offer()</code> lưu <code>server_ip_addr</code> và <code>offered_ip_addr</code>, rồi gọi ngay <code>dhcp_select()</code>.',
+  });
+  const req = (ip, xid) => ({
+    from: 'B', to: 'bc', label: 'DHCPREQUEST', color: '#4fb3ff', state: 1,
+    title: 'DHCPREQUEST · board → broadcast',
+    fields: [['IP', '0.0.0.0 → 255.255.255.255'], ['UDP', '68 → 67'], ['op', '1'], ['xid', xid + ' (dùng lại)', 1], ['ciaddr', '0.0.0.0'],
+      ['opt 53', '3 = REQUEST', 1], ['opt 57', '1500'], ['opt 50', ip + ' (requested IP)', 1], ['opt 54', '192.168.0.1 (chọn server này)', 1], ['opt 55', PRL]],
+    lwip: '<code>dhcp_select()</code>: state = <b>1 REQUESTING</b>, chờ 2 s. Gửi broadcast để các server khác biết OFFER của họ không được chọn.',
+  });
+  const ack = ip => ({
+    from: 'R', to: 'B', label: 'DHCPACK', color: '#4cd69a', state: 8,
+    title: 'DHCPACK · router → board',
+    fields: [['IP', `192.168.0.1 → ${ip}`], ['xid', XID], ['yiaddr', ip, 1], ['opt 53', '5 = ACK', 1], ['opt 54', '192.168.0.1'],
+      ['opt 51', '86400 s', 1], ['opt 58', '43200 s (T1)', 1], ['opt 59', '75600 s (T2)', 1], ['opt 1', '255.255.255.0'], ['opt 3', '192.168.0.1']],
+    lwip: '<code>dhcp_handle_ack()</code> lưu <code>offered_t0_lease/t1_renew/t2_rebind</code>, mask, gateway. Vì <code>DHCP_DOES_ARP_CHECK</code> = 1 nên chưa gán IP mà gọi <code>dhcp_check()</code>: state = <b>8 CHECKING</b>.',
+  });
+  const arp = (ip, n) => ({
+    from: 'B', to: 'bc', label: `ARP: who has ${ip}? (lần ${n})`, color: '#b48cff', state: 8,
+    title: `ARP request · board → broadcast (lần ${n})`,
+    fields: [['Ethernet', 'ff:ff:ff:ff:ff:ff ← ' + MAC], ['ARP op', '1 (request)'], ['sender MAC', MAC], ['sender IP', '0.0.0.0 (board chưa có IP)', 1], ['target IP', ip, 1]],
+    lwip: `<code>dhcp_check()</code> gọi <code>etharp_query()</code>, đặt timeout 500 ms. Lần ${n}/2. Nếu có ai trả lời, <code>dhcp_arp_reply()</code> sẽ được gọi từ <code>etharp.c</code>.`,
+  });
+  const bound = ip => ({
+    from: 'B', to: 'bc', label: `Gratuitous ARP: ${ip} is-at ${MAC}`, color: '#4cd69a', state: 10,
+    title: 'Gratuitous ARP · board → broadcast',
+    fields: [['ARP op', '1 (request)'], ['sender IP', ip, 1], ['target IP', ip], ['Mục đích', 'báo cả mạng cập nhật bảng ARP']],
+    lwip: `Hết 2 lần chờ, không ai trả lời. <code>dhcp_bind()</code>: t0 = (86400+30)/60 = 1440 phút, t1 = 720, t2 = 1260. state = <b>10 BOUND</b>, rồi <code>netif_set_addr()</code> gán ${ip}. Đổi IP làm <code>netif_issue_reports()</code> gửi gratuitous ARP. <code>dbg_has_ip</code> = 1.`,
+  });
+  const SCEN = {
+    ok: [
+      { from: null, state: 2, title: 'Trước khi bắt đầu', fields: [['IP của board', '0.0.0.0']], lwip: '<code>dhcp_start()</code> đã chạy trong <code>MX_LWIP_Init()</code>. Nếu lúc đó link chưa lên, state = <b>2 INIT</b> và chờ <code>netif_set_link_up()</code> gọi <code>dhcp_network_changed()</code>.', cap: 'Link vừa lên. lwIP chuẩn bị gửi gói đầu tiên.' },
+      { ...disc(XID, '2 s'), cap: 'Board không biết server ở đâu, nên <b>broadcast</b> từ IP 0.0.0.0. Mọi máy trong LAN đều nhận, nhưng chỉ DHCP server (cổng 67) quan tâm.' },
+      { ...offer('192.168.0.110'), cap: 'Router chọn một IP còn trống trong dải của nó và <b>giữ chỗ</b> tạm thời. <code>yiaddr</code> là IP đề nghị.' },
+      { ...req('192.168.0.110', XID), cap: 'Board xác nhận: "tôi lấy 192.168.0.110 của server 192.168.0.1". Vẫn broadcast vì board chưa được phép dùng IP.' },
+      { ...ack('192.168.0.110'), cap: 'Router ghi nhận lease. Board có đủ thông tin nhưng lwIP còn cẩn thận thêm một bước.' },
+      { ...arp('192.168.0.110', 1), cap: 'Hỏi xem có máy nào đang dùng 192.168.0.110 không (ví dụ một máy đặt IP tĩnh trùng). Không ai trả lời là tốt.' },
+      { ...arp('192.168.0.110', 2), cap: 'Hỏi lần hai sau 500 ms cho chắc.' },
+      { ...bound('192.168.0.110'), cap: 'Xong. Từ lúc ACK tới lúc có IP mất khoảng 1 s vì bước kiểm tra ARP. Từ đây lwIP chỉ chờ T1.' },
+    ],
+    conflict: null, none: null,
+  };
+  SCEN.conflict = [
+    ...SCEN.ok.slice(0, 6),
+    { from: 'P', to: 'B', label: 'ARP reply: 192.168.0.110 is-at 3C:52:82:11:22:33', color: '#ff6b7a', state: 8, bad: true,
+      title: 'ARP reply · máy khác → board',
+      fields: [['ARP op', '2 (reply)'], ['sender MAC', '3C:52:82:11:22:33', 1], ['sender IP', '192.168.0.110', 1]],
+      lwip: '<code>etharp.c</code> gọi <code>dhcp_arp_reply()</code>. Đang CHECKING và IP khớp <code>offered_ip_addr</code> → <code>dhcp_decline()</code>.',
+      cap: 'Một máy khác (đặt IP tĩnh) đã dùng 192.168.0.110. Nếu board cứ gán IP này, cả hai sẽ chập chờn.' },
+    { from: 'B', to: 'bc', label: 'DHCPDECLINE', color: '#ffb84d', state: 12, bad: true,
+      title: 'DHCPDECLINE · board → broadcast',
+      fields: [['IP', '0.0.0.0 → 255.255.255.255'], ['xid', XID2 + ' (xid mới)'], ['ciaddr', '0.0.0.0'], ['opt 53', '4 = DECLINE', 1], ['opt 50', '192.168.0.110', 1]],
+      lwip: 'state = <b>12 BACKING_OFF</b>, chờ 10 s (<code>msecs = 10 * 1000</code>). Hết giờ, <code>dhcp_timeout()</code> gọi <code>dhcp_discover()</code>.',
+      cap: 'Báo router: "IP này đang bị dùng, đừng cấp nữa". Router thường đánh dấu IP đó là hỏng một thời gian.' },
+    { ...disc('0x...', '2 s'), cap: 'Sau 10 s, DORA lại từ đầu với xid mới.' },
+    { ...offer('192.168.0.111'), fields: offer('192.168.0.111').fields, cap: 'Lần này router đề nghị IP khác.' },
+    { ...bound('192.168.0.111'), cap: '(Rút gọn REQUEST, ACK, 2 lần ARP.) Board có 192.168.0.111. Tổng thời gian khoảng 12 s thay vì 1 s.' },
+  ];
+  const noResp = (t, wait) => ({ ...disc(XID, wait), lost: true, title: `DHCPDISCOVER · lần gửi lúc t = ${t} s`, cap: `t = ${t} s: không ai trả lời. lwIP gửi lại sau ${wait}.` });
+  SCEN.none = [
+    SCEN.ok[0],
+    noResp(0, '2 s'), noResp(2, '4 s'), noResp(6, '8 s'), noResp(14, '16 s'), noResp(30, '32 s'), noResp(62, '60 s'),
+    { from: null, state: 6, bad: true, title: 'Sau đó', fields: [['IP của board', '0.0.0.0 (mãi mãi)', 1]],
+      lwip: 'Từ lần thứ 6, <code>tries</code> ≥ 6 nên khoảng cách cố định 60 s. lwIP 2.1.2 không tự chuyển sang IP khác vì <code>LWIP_DHCP_AUTOIP_COOP</code> = 0.',
+      cap: 'Board không có IP, không ping được. Đây là lý do cần IP dự phòng (mục 6, bài tập 7.6).' },
+  ];
+
+  let steps = SCEN.ok, cur = -1, token = 0, playing = false;
+  const lane = (k, name, sub) => {
+    svg.appendChild(svgEl('rect', { x: X[k] - 70, y: 8, width: 140, height: 40, rx: 8, fill: '#1d2638', stroke: '#2b3750' }));
+    svg.appendChild(svgEl('text', { x: X[k], y: 26, 'text-anchor': 'middle', fill: '#e4e9f3', 'font-size': 14, 'font-weight': 600 }, name));
+    svg.appendChild(svgEl('text', { x: X[k], y: 41, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 11 }, sub));
+    svg.appendChild(svgEl('line', { x1: X[k], y1: 48, x2: X[k], y2: 296, stroke: '#2b3750', 'stroke-dasharray': '4 4' }));
+  };
+  function arrowLine(x1, x2, y, color, dashed) {
+    const g = svgEl('g');
+    g.appendChild(svgEl('line', { x1, y1: y, x2, y2: y, stroke: color, 'stroke-width': 2.2, 'stroke-dasharray': dashed ? '6 4' : '' }));
+    const d = x2 > x1 ? -1 : 1;
+    g.appendChild(svgEl('path', { d: `M${x2},${y} l${d * 9},-5 l0,10 z`, fill: color }));
+    return g;
+  }
+  function draw() {
+    svg.innerHTML = '';
+    lane('B', 'Board', '00:80:E1:00:00:00');
+    lane('P', 'Máy khác', 'PC trong LAN');
+    lane('R', 'Router', 'DHCP server .1');
+    const shown = steps.slice(0, cur + 1).filter(s => s.from);
+    const rowH = Math.min(30, 236 / Math.max(1, shown.length));
+    shown.forEach((s, i) => {
+      const y = 64 + i * rowH;
+      const last = i === shown.length - 1;
+      const x1 = X[s.from];
+      let x2 = s.to === 'bc' ? X.R : X[s.to];
+      if (s.lost) x2 = (x1 + X.R) / 2 + 120;
+      const g = arrowLine(x1, x2, y, s.color, s.to === 'bc');
+      g.setAttribute('opacity', last ? 1 : .45);
+      svg.appendChild(g);
+      if (s.to === 'bc' && !s.lost) svg.appendChild(svgEl('circle', { cx: X.P, cy: y, r: 3.5, fill: s.color, opacity: last ? 1 : .45 }));
+      if (s.lost) svg.appendChild(svgEl('text', { x: x2 + 14, y: y + 5, fill: '#ff6b7a', 'font-size': 15, 'font-weight': 700 }, '✕ không ai trả lời'));
+      const tx = s.from === 'R' ? (X.P + X.R) / 2 : (s.from === 'P' ? (X.B + X.P) / 2 : (X.B + X.P) / 2);
+      svg.appendChild(svgEl('text', { x: tx, y: y - 5, 'text-anchor': 'middle', fill: last ? s.color : '#95a1b8', 'font-size': 11.5, 'font-weight': last ? 700 : 400 }, s.label));
+      if (last) {
+        const dot = svgEl('circle', { cx: x1, cy: y, r: 5, fill: '#fff' });
+        svg.appendChild(dot);
+        const my = token, t0 = performance.now();
+        const anim = t => {
+          if (my !== token) return;
+          const k = Math.min(1, (t - t0) / 700);
+          dot.setAttribute('cx', x1 + (x2 - x1) * k);
+          if (k < 1) requestAnimationFrame(anim); else dot.remove();
+        };
+        requestAnimationFrame(anim);
+      }
+    });
+    if (!shown.length) svg.appendChild(svgEl('text', { x: 500, y: 170, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 13 }, 'Chưa có gói nào. Bấm "Bước tiếp".'));
+  }
+  function show(i) {
+    cur = i; token++;
+    draw();
+    const s = steps[i];
+    if (!s) {
+      renderStates($('#d-states'), 2);
+      $('#d-fields').innerHTML = ''; $('#d-ptitle').textContent = 'Gói tin'; $('#d-lwip').innerHTML = '';
+      $('#d-cap').innerHTML = 'Bấm <b>Bước tiếp</b> để gửi từng gói. Hàng ô ở giữa là <code>dhcp-&gt;state</code>; ô xanh là trạng thái hiện tại.';
+    } else {
+      renderStates($('#d-states'), s.state, s.bad);
+      $('#d-ptitle').textContent = s.title;
+      $('#d-fields').innerHTML = s.fields.map(([k, v, h]) => `<tr class="${h ? 'hl' : ''}"><td>${k}</td><td class="v">${v}</td></tr>`).join('');
+      $('#d-lwip').innerHTML = s.lwip;
+      $('#d-cap').innerHTML = `<b>Bước ${i + 1}/${steps.length}.</b> ${s.cap}`;
+    }
+    $('#d-next').disabled = i >= steps.length - 1;
+  }
+  $('#d-next').onclick = () => { if (cur < steps.length - 1) show(cur + 1); };
+  $('#d-reset').onclick = () => { playing = false; show(-1); };
+  $('#d-scen').onchange = () => { playing = false; steps = SCEN[$('#d-scen').value]; show(-1); };
+  $('#d-play').onclick = async () => {
+    if (playing) return; playing = true;
+    const mine = steps;
+    show(-1);
+    for (let i = 0; i < mine.length; i++) {
+      await sleep(i ? 2300 : 300);
+      if (!playing || steps !== mine) return;
+      show(i);
+    }
+    playing = false;
+  };
+  show(-1);
+})();
+
+/* =========================================================
+   3. Bo giai ma option DHCP
+   ========================================================= */
+(() => {
+  const NAMES = { 0: 'Pad', 1: 'Subnet mask', 3: 'Router', 6: 'DNS server', 12: 'Hostname', 28: 'Broadcast address', 50: 'Requested IP', 51: 'Lease time', 53: 'Message type',
+    54: 'Server identifier', 55: 'Parameter request list', 57: 'Max message size', 58: 'T1 renewal time', 59: 'T2 rebinding time', 61: 'Client identifier', 255: 'End' };
+  const MT = ['?', 'DISCOVER', 'OFFER', 'REQUEST', 'DECLINE', 'ACK', 'NAK', 'RELEASE', 'INFORM'];
+  const COL = ['#1f3b5c', '#173a2c', '#3d3216', '#33244d', '#3a1d24'];
+  const PRESET = {
+    disc: '35 01 01 39 02 05 DC 37 03 01 03 1C FF 00 00 00',
+    req: '35 01 03 39 02 05 DC 32 04 C0 A8 00 6E 36 04 C0 A8 00 01 37 03 01 03 1C FF 00 00 00',
+    ack: '35 01 05 36 04 C0 A8 00 01 33 04 00 01 51 80 3A 04 00 00 A8 C0 3B 04 00 01 27 50 01 04 FF FF FF 00 03 04 C0 A8 00 01 06 04 C0 A8 00 01 FF',
+    nak: '35 01 06 36 04 0A 00 00 01 FF',
+    bad: '35 01 05 33 04 00 01 FF',
+  };
+  const ip = b => b.join('.');
+  const u32 = b => ((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) >>> 0;
+  const dur = s => s >= 3600 ? `${s} s = ${(s / 3600).toFixed(s % 3600 ? 2 : 0)} giờ` : `${s} s`;
+  function decode(code, d) {
+    switch (code) {
+      case 53: return d.length === 1 ? `${d[0]} = <b>${MT[d[0]] || '?'}</b>` : 'độ dài phải là 1';
+      case 1: case 3: case 6: case 28: case 50: case 54:
+        if (d.length % 4) return 'độ dài phải chia hết cho 4';
+        { const out = []; for (let i = 0; i < d.length; i += 4) out.push(ip(d.slice(i, i + 4))); return out.join(', '); }
+      case 51: case 58: case 59: return d.length === 4 ? dur(u32(d)) : 'độ dài phải là 4';
+      case 57: return d.length === 2 ? `${(d[0] << 8) | d[1]} byte` : 'độ dài phải là 2';
+      case 55: return d.map(c => `${c} (${NAMES[c] || '?'})`).join(', ');
+      case 12: return '"' + String.fromCharCode(...d) + '"';
+      default: return d.map(x => x.toString(16).padStart(2, '0')).join(' ');
+    }
+  }
+  function run() {
+    const txt = $('#o-in').value.replace(/0x/gi, '').replace(/[^0-9a-f]/gi, ' ').trim();
+    const b = txt ? txt.split(/\s+/).flatMap(t => t.match(/.{1,2}/g)).map(h => parseInt(h, 16)) : [];
+    const rows = [], spans = [];
+    let i = 0, n = 0, err = '', type = null, end = false;
+    while (i < b.length) {
+      const code = b[i], col = COL[n % COL.length];
+      if (code === 0) { spans.push(`<span style="color:#56607a">00</span>`); i++; continue; }
+      if (code === 255) { spans.push(`<span style="background:${col}">FF</span>`); rows.push([255, 'End', '–', 'Hết option']); end = true; i++; break; }
+      if (i + 1 >= b.length) { err = `Option ${code} thiếu byte độ dài.`; break; }
+      const len = b[i + 1];
+      if (i + 2 + len > b.length) { err = `Option ${code} khai báo dài ${len} byte nhưng chỉ còn ${b.length - i - 2} byte.`; spans.push(`<span style="background:#3a1d24">${b.slice(i).map(x => x.toString(16).padStart(2, '0').toUpperCase()).join(' ')}</span>`); break; }
+      const d = b.slice(i + 2, i + 2 + len);
+      if (code === 53) type = d[0];
+      spans.push(`<span style="background:${col}" title="option ${code}">${b.slice(i, i + 2 + len).map(x => x.toString(16).padStart(2, '0').toUpperCase()).join(' ')}</span>`);
+      rows.push([code, NAMES[code] || 'Không rõ', len, decode(code, d)]);
+      i += 2 + len; n++;
+    }
+    $('#o-bytes').innerHTML = spans.join(' ');
+    $('#o-table').innerHTML = '<tr><th>Mã</th><th>Tên</th><th>Len</th><th>Giá trị</th></tr>' + rows.map(r => `<tr><td class="mono">${r[0]}</td><td>${r[1]}</td><td class="mono">${r[2]}</td><td class="mono">${r[3]}</td></tr>`).join('');
+    let cap = '';
+    if (err) cap = `<span class="pill r">LỖI</span> ${err} <code>dhcp_parse_reply()</code> của lwIP sẽ trả lỗi và <code>dhcp_recv()</code> bỏ cả gói.`;
+    else if (!b.length) cap = 'Dán chuỗi hex (ví dụ <code>35 01 01 ...</code>) hoặc bấm một nút mẫu.';
+    else {
+      if (type === null) cap = '<span class="pill r">THIẾU</span> Không có option 53: lwIP bỏ gói (<code>dhcp_option_given(... MSG_TYPE)</code> sai).';
+      else cap = `<span class="pill g">${MT[type] || '?'}</span> `;
+      if (!end) cap += ' Không thấy option 255 (End).';
+      if (type === 1) cap += ' Board xin mask (1), router (3), broadcast (28). Các byte 00 sau FF là padding để option dài tối thiểu 68 byte (<code>dhcp_option_trailer()</code> thêm vào).';
+      if (type === 3) cap += ' Có option 50 và 54 nên đây là REQUEST trong SELECTING. REQUEST lúc RENEWING không có hai option này (dùng ciaddr), lúc REBOOTING chỉ có 50.';
+      if (type === 5) cap += ' lwIP đọc 51, 58, 59, 1, 3 (và 54 nếu có). Option 6 bị bỏ qua vì <code>LWIP_DNS</code> = 0.';
+      if (type === 6) cap += ' NAK chỉ có ý nghĩa ở REQUESTING, REBOOTING, RENEWING, REBINDING. lwIP gọi <code>dhcp_handle_nak()</code>: xóa IP, BACKING_OFF rồi DISCOVER ngay.';
+    }
+    $('#o-cap').innerHTML = cap;
+  }
+  document.querySelectorAll('[data-opt]').forEach(btn => btn.onclick = () => { $('#o-in').value = PRESET[btn.dataset.opt]; run(); });
+  $('#o-in').oninput = run;
+  $('#o-in').value = PRESET.ack; run();
+})();
+
+/* =========================================================
+   4. Dong thoi gian lease: mo phong dhcp_coarse_tmr()
+   ========================================================= */
+(() => {
+  const svg = $('#l-svg');
+  const X0 = 30, W = 940;
+  let snaps = [], events = [], range = 0, raf = null;
+
+  function simulate() {
+    const L = +$('#l-lease').value, scen = $('#l-scen').value, off = +$('#l-off').value;
+    const T1 = Math.floor(L / 2), T2 = Math.floor(L * 7 / 8);
+    range = Math.round(L / 60 * 2.2);
+    const d = {};
+    let state = 10, ip = true, leaseStart = 0, srv = 'main';
+    const ev = [];
+    /* server cu tra loi truoc moc 'off'; server du phong nghe broadcast, va unicast khi chinh no da cap lease */
+    const answers = (kind, m) => scen === 'ok' || m < off || (scen === 'backup' && (kind === 'bc' || srv === 'backup'));
+    const bind = m => {
+      if (scen === 'backup' && m >= off) srv = 'backup';
+      d.used = 0;
+      d.t0 = Math.max(1, Math.floor((L + 30) / 60));
+      d.t1t = Math.max(1, Math.floor((T1 + 30) / 60));
+      d.t2t = Math.max(1, Math.floor((T2 + 30) / 60));
+      d.t1r = d.t1t; d.t2r = d.t2t;
+      state = 10; ip = true; leaseStart = m;
+    };
+    bind(0);
+    ev.push({ m: 0, k: 'ack', t: 'ACK đầu tiên: BOUND, IP 192.168.0.110' });
+    snaps = [];
+    const snap = m => snaps.push({ m, state, ip, used: d.used, t0: d.t0, t1r: d.t1r, t2r: d.t2r, t1t: d.t1t, t2t: d.t2t, leaseStart });
+    snap(0);
+    for (let m = 1; m <= range; m++) {
+      if (state === 6) {
+        /* dang DISCOVER (sau khi het lease): khoang cach gui lai da len toi 60 s */
+        if (answers('bc', m)) { ev.push({ m, k: 'ack', t: 'Có server trả lời DISCOVER: DORA xong, BOUND lại' }); bind(m); }
+        else ev.push({ m, k: 'disc', t: 'DISCOVER gửi lại, không ai trả lời' });
+        snap(m); continue;
+      }
+      if (d.t0 && ++d.used === d.t0) {
+        ev.push({ m, k: 'exp', t: 'Hết lease (t0): dhcp_release_and_stop() xóa IP, rồi dhcp_start() gửi DISCOVER' });
+        ip = false; state = 6;
+        d.t0 = d.t1r = d.t2r = d.used = 0;
+        if (answers('bc', m)) { ev.push({ m, k: 'ack', t: 'Có server: DORA lại, BOUND với lease mới' }); bind(m); }
+      } else if (d.t2r && (d.t2r-- === 1)) {
+        if ([10, 5, 4, 1].includes(state)) {
+          state = 4;
+          ev.push({ m, k: 'rebind', t: 'T2: REBINDING, REQUEST broadcast (ciaddr = IP hiện tại)' });
+          if (answers('bc', m)) { ev.push({ m, k: 'ack', t: (scen === 'backup' && m >= off) ? 'Server dự phòng trả ACK cho broadcast: BOUND, lease mới' : 'ACK: BOUND, lease mới' }); bind(m); }
+          else if (Math.floor((d.t0 - d.used) / 2) >= 1) d.t2r = Math.floor((d.t0 - d.used) / 2);
+        }
+      } else if (d.t1r && (d.t1r-- === 1)) {
+        if ([10, 5, 1].includes(state)) {
+          state = 5;
+          ev.push({ m, k: 'renew', t: `T1: RENEWING, REQUEST unicast tới ${srv === 'backup' ? 'server dự phòng' : '192.168.0.1'}` });
+          if (answers('uc', m)) { ev.push({ m, k: 'ack', t: srv === 'backup' ? 'Server dự phòng (đã cấp lease) trả ACK: BOUND' : 'Server cũ trả ACK: BOUND, đồng hồ đặt lại' }); bind(m); }
+          else if (Math.floor((d.t2t - d.used) / 2) >= 1) d.t1r = Math.floor((d.t2t - d.used) / 2);
+        }
+      }
+      snap(m);
+    }
+    events = ev;
+    $('#l-t').max = range; $('#l-off').max = range;
+    if (+$('#l-t').value > range) $('#l-t').value = range;
+  }
+  const xOf = m => X0 + W * m / range;
+  const fmt = m => m >= 120 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}'` : `${m} phút`;
+  const COLORS = { ack: '#4cd69a', renew: '#4fb3ff', rebind: '#ffb84d', exp: '#ff6b7a', disc: '#95a1b8' };
+  function draw() {
+    const t = +$('#l-t').value, s = snaps[Math.min(t, snaps.length - 1)];
+    $('#l-tv').textContent = fmt(t);
+    $('#l-offv').textContent = fmt(+$('#l-off').value);
+    $('#l-offrow').style.display = $('#l-scen').value === 'ok' ? 'none' : '';
+    svg.innerHTML = '';
+    /* cac doan lease */
+    const binds = events.filter(e => e.k === 'ack');
+    binds.forEach((b, i) => {
+      const next = events.find(e => e.m >= b.m && e.k === 'exp' && e.m > b.m);
+      const nb = binds[i + 1];
+      const L0 = snaps[b.m] ? snaps[b.m].t0 : 0;
+      let end = b.m + L0;
+      if (nb && nb.m < end) end = nb.m;
+      if (next && next.m < end) end = next.m;
+      svg.appendChild(svgEl('rect', { x: xOf(b.m), y: 70, width: Math.max(0, xOf(Math.min(end, range)) - xOf(b.m)), height: 26, fill: '#173a2c', stroke: '#2f5a46' }));
+    });
+    svg.appendChild(svgEl('line', { x1: X0, y1: 96, x2: X0 + W, y2: 96, stroke: '#3a4a66' }));
+    /* moc T1/T2/T0 cua lease hien tai */
+    if (s.ip) {
+      [['T1', s.leaseStart + s.t1t, '#4fb3ff'], ['T2', s.leaseStart + s.t2t, '#ffb84d'], ['hết lease', s.leaseStart + s.t0, '#ff6b7a']].forEach(([n, m, c]) => {
+        if (m > range) return;
+        svg.appendChild(svgEl('line', { x1: xOf(m), y1: 58, x2: xOf(m), y2: 104, stroke: c, 'stroke-dasharray': '3 3' }));
+        svg.appendChild(svgEl('text', { x: xOf(m), y: n === 'T2' ? 40 : 52, 'text-anchor': xOf(m) > X0 + W - 70 ? 'end' : (xOf(m) < X0 + 70 ? 'start' : 'middle'), fill: c, 'font-size': 11.5 }, `${n} (${fmt(m)})`));
+      });
+    }
+    /* su kien */
+    const lanes = { ack: 118, renew: 132, rebind: 146, exp: 160, disc: 160 };
+    events.forEach(e => {
+      svg.appendChild(svgEl('rect', { x: xOf(e.m) - 2, y: lanes[e.k], width: 4, height: 11, fill: COLORS[e.k], opacity: e.m <= t ? 1 : .25 }));
+    });
+    /* truc thoi gian */
+    for (let k = 0; k <= 4; k++) {
+      const m = Math.round(range * k / 4);
+      svg.appendChild(svgEl('text', { x: xOf(m), y: 186, 'text-anchor': k === 0 ? 'start' : (k === 4 ? 'end' : 'middle'), fill: '#95a1b8', 'font-size': 11 }, fmt(m)));
+    }
+    svg.appendChild(svgEl('text', { x: X0, y: 20, fill: '#95a1b8', 'font-size': 12 }, 'Ô xanh = khoảng thời gian board giữ IP hợp lệ. Mỗi ACK bắt đầu một lease mới.'));
+    /* con tro */
+    svg.appendChild(svgEl('line', { x1: xOf(t), y1: 30, x2: xOf(t), y2: 174, stroke: '#ffffff', 'stroke-width': 1.5 }));
+    /* bang trang thai */
+    const left = (a) => a ? fmt(a) : '–';
+    $('#l-kv').innerHTML = `
+      <span>dhcp-&gt;state</span><b style="color:${s.state === 10 ? 'var(--green)' : (s.state === 6 ? 'var(--red)' : 'var(--amber)')}">${s.state} ${ST[s.state]}</b>
+      <span>IP</span><b>${s.ip ? '192.168.0.110' : '0.0.0.0'}</b>
+      <span>lease_used</span><b>${s.ip ? s.used + ' / ' + s.t0 + ' phút' : '–'}</b>
+      <span>t1_renew_time</span><b>${s.ip ? left(s.t1r) : '–'}</b>
+      <span>t2_rebind_time</span><b>${s.ip ? left(s.t2r) : '–'}</b>`;
+    const past = events.filter(e => e.m <= t).slice(-6).reverse();
+    $('#l-log').innerHTML = past.map(e => `<div class="${e.k === 'ack' ? 'rx' : e.k === 'renew' ? 'tx' : e.k === 'exp' ? 'e' : 'w'}"><small>${fmt(e.m)}</small>${e.t}</div>`).join('');
+    let cap;
+    if (s.state === 10) cap = `<b>BOUND</b>: board dùng IP bình thường, không gửi gói DHCP nào. Gói tiếp theo sẽ đi ở T1, còn ${fmt(Math.max(0, s.t1r))}.`;
+    else if (s.state === 5) cap = '<b>RENEWING</b>: REQUEST <b>unicast</b> tới server cũ. Không có trả lời thì chờ một nửa thời gian còn lại tới T2 rồi thử lại. IP vẫn dùng được.';
+    else if (s.state === 4) cap = '<b>REBINDING</b>: server cũ im lặng quá lâu, REQUEST <b>broadcast</b> cho bất kỳ server nào. Thử lại sau một nửa thời gian còn lại tới hết lease.';
+    else cap = '<b>Mất IP</b>: hết lease, lwIP xóa IP và DISCOVER. Board không ping được cho tới khi có server.';
+    $('#l-cap').innerHTML = cap;
+  }
+  function stop() { cancelAnimationFrame(raf); raf = null; }
+  $('#l-play').onclick = () => {
+    stop();
+    if (+$('#l-t').value >= range) $('#l-t').value = 0;
+    const step = Math.max(1, Math.round(range / 600));
+    const tick = () => {
+      const v = Math.min(range, +$('#l-t').value + step);
+      $('#l-t').value = v; draw();
+      if (v < range) raf = requestAnimationFrame(tick); else raf = null;
+    };
+    raf = requestAnimationFrame(tick);
+  };
+  $('#l-stop').onclick = stop;
+  $('#l-t').oninput = () => { stop(); draw(); };
+  ['#l-lease', '#l-scen'].forEach(sel => $(sel).onchange = () => {
+    stop();
+    simulate();
+    if (sel === '#l-lease') $('#l-off').value = Math.round(range * 0.2);
+    simulate(); draw();
+  });
+  $('#l-off').oninput = () => { simulate(); draw(); };
+  simulate(); $('#l-off').value = Math.round(range * 0.2); simulate(); draw();
+})();
+
+/* =========================================================
+   5. Mo phong rut / cam cap
+   ========================================================= */
+(() => {
+  const LEASE = 10, T2 = 9;   /* phut: T2 = (525+30)/60 = 9 */
+  /* lwIP gui lai RENEW sau mot nua thoi gian con lai toi T2: phut 5, 7, 8. REBIND o phut 9, het lease o phut 10 */
+  const RENEW_AT = [5, 7, 8];
+  let s;
+  const NET = { home: { gw: '192.168.0.1', ip: '192.168.0.110', srv: true }, other: { gw: '10.0.0.1', ip: '10.0.0.23', srv: true }, none: { srv: false } };
+  function reset() {
+    s = { time: 0, link: true, up: true, net: 'home', leaseNet: 'home', ip: '192.168.0.110', srvIp: '192.168.0.1', state: 10, used: 0, log: [] };
+    log('rx', 'Khởi đầu: board đang BOUND với 192.168.0.110, lease 10 phút (T1 = 5, T2 = 9).');
+    render();
+  }
+  function log(cls, txt) { s.log.unshift({ cls, txt, t: s.time }); }
+  function bind(net) {
+    const n = NET[net];
+    s.ip = n.ip; s.srvIp = n.gw; s.state = 10; s.used = 0; s.leaseNet = net;
+  }
+  function dora(net) {
+    log('tx', 'DISCOVER (broadcast) → OFFER → REQUEST → ACK');
+    log('f', 'CHECKING: 2 lần ARP, mỗi lần 500 ms, không ai trả lời');
+    bind(net);
+    log('rx', `BOUND: <code>netif_set_addr()</code> gán ${s.ip}, gratuitous ARP`);
+  }
+  function discoverOn(net) {
+    s.state = 6;
+    if (NET[net].srv) dora(net);
+    else log('w', 'DISCOVER (broadcast): không có server. Gửi lại sau 2, 4, 8... rồi mỗi 60 s. ' + (s.ip !== '0.0.0.0' ? `<b>IP cũ ${s.ip} vẫn còn trên netif.</b>` : 'IP = 0.0.0.0.'));
+  }
+  function unplug() {
+    if (!s.link) return;
+    s.link = false; s.up = false;
+    log('e', 'Rút cáp. ~100 ms sau <code>ethernet_link_check_state()</code> thấy LINK_DOWN: <code>HAL_ETH_Stop()</code>, <code>netif_set_down()</code> (xóa bảng ARP), <code>netif_set_link_down()</code> → link callback.');
+    log('w', `DHCP không được báo: state vẫn ${s.state} ${ST[s.state]}, IP vẫn ${s.ip}.`);
+    render();
+  }
+  function plug() {
+    if (s.link) return;
+    s.net = $('#k-net').value;
+    s.link = true; s.up = true;
+    log('rx', 'Cắm cáp, auto-negotiation ~1,5 s. <code>netif_set_up()</code>, <code>netif_set_link_up()</code> → <code>dhcp_network_changed()</code>');
+    const net = NET[s.net];
+    if ([10, 5, 4, 3].includes(s.state)) {
+      s.state = 3;
+      log('tx', `REBOOTING: REQUEST broadcast, option 50 = ${s.ip}, không có option 54, ciaddr = 0`);
+      if (s.net === s.leaseNet) {
+        bind(s.net);
+        log('rx', 'Router trả ACK → <code>dhcp_bind()</code> ngay (không kiểm tra ARP). BOUND, cùng IP, kết nối TCP còn sống. Lease đặt lại.');
+      } else if (net.srv) {
+        log('e', `Router ${net.gw} trả NAK (IP ${s.ip} không thuộc mạng của nó) → <code>dhcp_handle_nak()</code>: BACKING_OFF, IP = 0.0.0.0 (hủy kết nối TCP), DISCOVER ngay`);
+        s.ip = '0.0.0.0';
+        dora(s.net);
+      } else {
+        log('w', 'Không ai trả lời. Gửi lại sau 1 s, rồi 2 s (REBOOT_TRIES = 2), sau đó chuyển sang DISCOVER.');
+        discoverOn(s.net);
+      }
+    } else if (s.state === 0) {
+      log('e', '<code>dhcp_network_changed()</code>: state = 0 OFF → "stay off". Không gói DHCP nào được gửi.');
+      if ($('#k-fix').checked) {
+        log('f', 'L07_MainFunction thấy link vừa lên mà DHCP = OFF → <code>dhcp_start()</code>, <code>l07_recover_cnt</code>++');
+        discoverOn(s.net);
+      } else log('e', '<b>Board kẹt không có IP</b> cho tới khi reset hoặc ai đó gọi <code>dhcp_start()</code>.');
+    } else {
+      log('tx', `state ${s.state} ${ST[s.state]}: <code>tries</code> = 0, DISCOVER lại từ đầu`);
+      discoverOn(s.net);
+    }
+    log('f', 'Cuối cùng mới tới link callback: <code>L07_LinkCallback()</code> → <code>ethernet_link_status_updated()</code>');
+    render();
+  }
+  function minute() {
+    s.time++;
+    if (s.state === 6) {
+      if (s.link && NET[s.net].srv) { log('tx', 'DISCOVER gửi lại'); dora(s.net); }
+      else if (s.link) log('w', 'DISCOVER gửi lại, vẫn không có server');
+      return;
+    }
+    if (![10, 5, 4].includes(s.state)) return;          /* OFF: khong co timer nao chay */
+    const reach = s.link && s.net === s.leaseNet;        /* server da cap lease co nghe thay khong */
+    s.used++;
+    if (s.used >= LEASE) {
+      log('e', 'Hết lease: <code>dhcp_release_and_stop()</code> → IP = 0.0.0.0, state = 0 OFF' + (s.link ? '' : ' (RELEASE không ra được dây)'));
+      s.ip = '0.0.0.0'; s.state = 0;
+      if (s.up) { log('tx', '<code>dhcp_start()</code> OK'); discoverOn(s.net); }
+      else log('e', '<code>dhcp_start()</code> trả <b>ERR_ARG</b>: "netif is not up". State kẹt ở 0 OFF.');
+      return;
+    }
+    if (s.used === T2) {
+      s.state = 4;
+      if (!s.link) { log('w', 'T2: REBINDING, REQUEST broadcast... nhưng cáp đang rút, gói không ra dây'); return; }
+      if (reach) { bind(s.net); log('rx', 'T2: REBINDING broadcast → ACK, BOUND'); }
+      else log('w', 'T2: REBINDING broadcast, không server nào nhận IP này');
+      return;
+    }
+    if (RENEW_AT.includes(s.used) && s.state !== 4) {
+      s.state = 5;
+      if (!s.link) { log('w', `Phút ${s.used} của lease: RENEWING, REQUEST unicast tới ${s.srvIp}... nhưng cáp đang rút`); return; }
+      if (reach) { bind(s.net); log('rx', 'RENEWING unicast → ACK, BOUND, lease đặt lại'); }
+      else log('w', `Phút ${s.used}: RENEWING unicast tới ${s.srvIp}: không tới được (mạng khác)`);
+    }
+  }
+  function render() {
+    renderStates($('#k-states'), s.state, s.state === 0 || (s.state === 6 && !NET[s.net].srv));
+    const pill = (v, a, b) => `<span class="pill ${v ? 'g' : 'r'}">${v ? a : b}</span>`;
+    $('#k-kv').innerHTML = `
+      <span>Thời gian</span><b>${s.time} phút</b>
+      <span>Cáp</span><b>${pill(s.link, 'cắm', 'rút')} ${s.link ? '→ ' + $('#k-net').selectedOptions[0].text.split(' (')[0] : ''}</b>
+      <span>netif flags</span><b>${pill(s.up, 'UP', 'DOWN')} ${pill(s.link, 'LINK_UP', 'LINK_DOWN')}</b>
+      <span>IP trên netif</span><b style="color:${s.ip === '0.0.0.0' ? 'var(--red)' : 'var(--text)'}">${s.ip}</b>
+      <span>dhcp-&gt;state</span><b>${s.state} ${ST[s.state]}</b>
+      <span>lease đã dùng</span><b>${[10, 5, 4, 3].includes(s.state) ? s.used + ' / ' + LEASE + ' phút' : '–'}</b>
+      <span>IP dùng được?</span><b>${(s.link && s.ip !== '0.0.0.0' && [10, 5, 4].includes(s.state) && s.net === s.leaseNet) ? pill(true, 'có', '') : pill(false, '', 'không')}</b>`;
+    $('#k-log').innerHTML = s.log.slice(0, 40).map(l => `<div class="${l.cls}"><small>t=${l.t}'</small>${l.txt}</div>`).join('');
+  }
+  $('#k-unplug').onclick = unplug;
+  $('#k-plug').onclick = plug;
+  $('#k-1m').onclick = () => { minute(); render(); };
+  $('#k-5m').onclick = () => { for (let i = 0; i < 5; i++) minute(); render(); };
+  $('#k-reset').onclick = reset;
+  $('#k-fix').onchange = render;
+  $('#k-net').onchange = () => { if (!s.link) render(); };
+  reset();
+})();
+
+/* =========================================================
+   9. Trac nghiem
+   ========================================================= */
+initQuiz('#quiz', [
+  ['Vì sao DISCOVER được gửi với IP nguồn 0.0.0.0 tới 255.255.255.255?', ['Để tiết kiệm băng thông', 'Board chưa có IP và chưa biết server ở đâu, nên phải broadcast', 'Vì lwIP không hỗ trợ unicast'], 1,
+    'Đây chính là bài toán DHCP giải quyết: liên lạc khi chưa có cấu hình IP nào.'],
+  ['Board nhận được ACK. Trong lwIP 2.1.2 với cấu hình của dự án, IP được gán khi nào?', ['Ngay trong dhcp_recv()', 'Sau khoảng 1 s, khi hai lần hỏi ARP ở CHECKING không có ai trả lời', 'Sau khi gửi thêm một REQUEST'], 1,
+    'DHCP_DOES_ARP_CHECK = 1 nên ACK ở REQUESTING dẫn tới dhcp_check(), chưa phải dhcp_bind().'],
+  ['Lease 7200 s, không có option 58/59. Board ở trạng thái RENEWING thì gửi REQUEST như thế nào?', ['Broadcast, có option 50 và 54', 'Unicast tới server cũ, ciaddr = IP hiện tại', 'Unicast tới gateway, ciaddr = 0'], 1,
+    'RENEWING (từ T1 = 3600 s) nói chuyện trực tiếp với server đã cấp. Broadcast chỉ dùng ở REBINDING (từ T2 = 6300 s).'],
+  ['Rút cáp 5 giây rồi cắm lại vào cùng router. dhcp->state ngay sau netif_set_link_up() là gì?', ['10 BOUND, vì IP không đổi', '3 REBOOTING', '6 SELECTING'], 1,
+    'dhcp_network_changed() thấy BOUND nên gọi dhcp_reboot(): REQUEST broadcast với option 50 = IP cũ.'],
+  ['Cáp bị rút lâu hơn lease time. Với code CubeMX gốc, chuyện gì xảy ra khi cắm lại?', ['Board DISCOVER và có IP mới', 'Board giữ IP cũ và chạy bình thường', 'DHCP kẹt ở OFF vì dhcp_start() đã thất bại lúc netif down, board không có IP'], 2,
+    'dhcp_start() trả ERR_ARG khi netif không UP; dhcp_network_changed() gặp OFF thì không làm gì.'],
+  ['Muốn chuyển board sang IP tĩnh lúc đang chạy, cách nào đúng?', ['Chỉ cần netif_set_addr()', 'dhcp_release_and_stop() rồi netif_set_addr()', 'netif_set_down() rồi dhcp_start()'], 1,
+    'Nếu DHCP còn chạy, lần renew sau dhcp_bind() sẽ ghi đè IP tĩnh.'],
+  ['Trong AUTOSAR, ứng dụng yêu cầu TcpIp lấy IP bằng DHCP qua API nào?', ['TcpIp_RequestComMode()', 'TcpIp_RequestIpAddrAssignment() với kiểu TCPIP_IPADDR_ASSIGNMENT_DHCP', 'EthSM_RequestComMode()'], 1,
+    'TcpIp_RequestComMode() do EthSM gọi để đặt ONLINE/OFFLINE, không chọn cách gán IP.'],
+]);
+
+/* =========================================================
+   Bai tap code: tu kiem T1/T2 va mang/broadcast
+   ========================================================= */
+(() => {
+  const tout = $('#cz-tout'), nout = $('#cz-nout');
+  if (!tout || !nout) return;
+  const INF = 0xFFFFFFFF;
+  const num = s => {
+    s = String(s).trim();
+    if (!/^(0x[0-9a-f]+|\d+)$/i.test(s)) return null;
+    const v = /^0x/i.test(s) ? parseInt(s, 16) : parseInt(s, 10);
+    return (v >= 0 && v <= INF) ? v : null;
+  };
+  const kv = pairs => pairs.map(([k, v]) => `<span>${k}</span><b>${v}</b>`).join('');
+  const toMin = s => Math.max(1, Math.min(0xFFFF, Math.floor((s + 30) / 60)));
+  const left = (t, since) => (t > since ? t - since : 0);
+  const PH = ['0 = BOUND', '1 = RENEWING', '2 = REBINDING', '3 = hết lease'];
+
+  function timers() {
+    const L = num($('#cz-lease').value), a = num($('#cz-t1').value), b = num($('#cz-t2').value), s = num($('#cz-since').value);
+    if ([L, a, b, s].some(v => v === null)) { tout.innerHTML = kv([['Lỗi', 'nhập số nguyên 0..0xFFFFFFFF']]); return; }
+    if (L === INF) {
+      tout.innerHTML = kv([['Pha', PH[0]], ['t1, t2', '0xFFFFFFFF, 0xFFFFFFFF'], ['t1Min, t2Min, leaseMin', '0, 0, 0'],
+        ['t1Left, t2Left, leaseLeft', '0xFFFFFFFF (vô hạn)']]);
+      return;
+    }
+    const t1 = a ? a : Math.floor(L / 2);
+    const t2 = b ? b : Number((BigInt(L) * 7n) / 8n);
+    const ph = s < t1 ? 0 : (s < t2 ? 1 : (s < L ? 2 : 3));
+    tout.innerHTML = kv([['Pha', PH[ph]], ['t1, t2 (giây)', `${t1}, ${t2}`],
+      ['t1Min, t2Min, leaseMin', `${toMin(t1)}, ${toMin(t2)}, ${toMin(L)}`],
+      ['t1Left, t2Left, leaseLeft', `${left(t1, s)}, ${left(t2, s)}, ${left(L, s)}`]]);
+  }
+
+  const ip = s => {
+    const m = String(s).trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (!m) return null;
+    const p = m.slice(1).map(Number);
+    if (p.some(x => x > 255)) return null;
+    return ((p[0] << 24) | (p[1] << 16) | (p[2] << 8) | p[3]) >>> 0;
+  };
+  const dot = v => [24, 16, 8, 0].map(sh => (v >>> sh) & 255).join('.');
+
+  function offer() {
+    const a = ip($('#cz-ip').value), m = ip($('#cz-mask').value), g = ip($('#cz-gw').value);
+    if ([a, m, g].some(v => v === null)) { nout.innerHTML = kv([['Lỗi', 'nhập dạng a.b.c.d']]); return; }
+    const inv = (~m) >>> 0;
+    if (m === 0 || ((inv & ((inv + 1) >>> 0)) >>> 0) !== 0 || inv < 3) {
+      nout.innerHTML = kv([['Giá trị trả về', '-2: mask không hợp lệ'], ['hex', `ip ${hex(a, 8)}, mask ${hex(m, 8)}`]]);
+      return;
+    }
+    const net = (a & m) >>> 0, bc = (net | inv) >>> 0;
+    let r = '0: hợp lệ';
+    if (a === net || a === bc) r = '-3: ip trùng địa chỉ mạng hoặc broadcast';
+    else if (g !== 0 && (((g & m) >>> 0) !== net || g === a || g === net || g === bc)) r = '-4: gateway không hợp lệ';
+    let prefix = 0; for (let x = m; x & 0x80000000; x = (x << 1) >>> 0) prefix++;
+    nout.innerHTML = kv([['Giá trị trả về', r], ['net', `${dot(net)} (${hex(net, 8)})`], ['bcast', `${dot(bc)} (${hex(bc, 8)})`],
+      ['prefix', `/${prefix}, ${Math.max(0, inv - 1)} địa chỉ máy`], ['ip (thứ tự CPU)', hex(a, 8)]]);
+  }
+
+  ['#cz-lease', '#cz-t1', '#cz-t2', '#cz-since'].forEach(s => $(s).addEventListener('input', timers));
+  ['#cz-ip', '#cz-mask', '#cz-gw'].forEach(s => $(s).addEventListener('input', offer));
+  timers(); offer();
+})();
+
+initTocSpy();
+initProgress(7);
+</script>
+</body>
+</html>

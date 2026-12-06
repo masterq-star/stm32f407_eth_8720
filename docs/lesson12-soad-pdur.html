@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bài 12 · SoAd và PduR: PDU đi qua socket</title>
+<link rel="stylesheet" href="assets/style.css?v=3">
+<style>
+  .grid2 > * { min-width: 0; }
+  .boards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 10px 0; }
+  .box { border: 2px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--panel2); font-size: 12.5px; transition: all .3s; min-width: 0; }
+  .box h5 { margin: 0 0 6px; font-size: 13px; }
+  .box .kv { display: flex; justify-content: space-between; gap: 6px; font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+  .box .big { font-family: var(--mono); font-size: 15px; margin: 4px 0; }
+  .box.g { border-color: #2f8a62; } .box.r { border-color: #6a2a36; } .box.a { border-color: #6a5326; }
+  .box.g .big { color: var(--green); } .box.a .big { color: var(--amber); } .box.r .big { color: var(--red); }
+  .log { background: #0a0f18; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-family: var(--mono); font-size: 12px; height: 170px; overflow-y: auto; }
+  .log div { white-space: pre-wrap; } .log .ok { color: var(--green); } .log .bad { color: var(--red); } .log .inf { color: var(--muted); } .log .acc { color: var(--violet); } .log .amb { color: var(--amber); }
+  .bytes { display: flex; flex-wrap: wrap; gap: 3px; font-family: var(--mono); font-size: 12px; margin: 8px 0; }
+  .bytes span { padding: 3px 5px; border-radius: 4px; background: #1d2638; border: 1px solid transparent; }
+  .bytes .id { background: #2a2140; color: #d9c6ff; }
+  .bytes .ln { background: #1f3340; color: #a8e1ff; }
+  .bytes .dt { background: #1d3328; color: #b6f0d2; }
+  .bytes .bad { background: #3a1d24; color: #ffb3bd; }
+  .bytes .wait { background: #2b2b2b; color: var(--muted); border-style: dashed; border-color: #555; }
+  .bytes .sep { background: transparent; color: var(--muted); padding: 3px 1px; }
+  .pdus td, .pdus th { font-size: 12.5px; padding: 4px 8px; }
+  .legend { font-size: 12px; color: var(--muted); display: flex; gap: 12px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  input.hexin, textarea.hexin { font-family: var(--mono); font-size: 12.5px; background: #0a0f18; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+  textarea.hexin { width: 100%; min-height: 54px; box-sizing: border-box; }
+  /* PduR */
+  .route { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; align-items: stretch; margin: 10px 0; }
+  .rcol { border: 1px solid var(--line); border-radius: 10px; padding: 8px; background: var(--panel2); min-width: 0; }
+  .rcol h5 { margin: 0 0 6px; font-size: 13px; text-align: center; }
+  .rn { border: 1px solid var(--line); border-radius: 7px; padding: 4px 7px; margin: 4px 0; font-family: var(--mono); font-size: 11.5px; background: #141b28; transition: all .3s; overflow-wrap: anywhere; }
+  .rn.on { border-color: var(--amber); box-shadow: 0 0 0 3px rgba(255, 184, 77, .2); color: #ffe2b0; }
+  .rn.ok { border-color: var(--green); color: var(--green); }
+  .rn.bad { border-color: var(--red); color: var(--red); }
+  @media (max-width: 860px) { .route { grid-template-columns: 1fr 1fr; } .boards { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">Bài 12 · SoAd + PduR<small>Ethernet trong AUTOSAR</small></div>
+    <div class="progress"><div id="progress-bar"></div></div>
+    <small id="progress-label" style="color:var(--muted);font-size:12px"></small>
+    <nav>
+      <a href="#muc-tieu">Mục tiêu</a>
+      <a href="#vai-tro">1. Từ socket tới PDU</a>
+      <a href="#socon">2. Socket connection (SoCon)</a>
+      <a href="#header">3. PDU header</a>
+      <a href="#tcp">4. TCP là dòng byte</a>
+      <a href="#pdur">5. PduR: bảng định tuyến</a>
+      <a href="#gui">6. Đường gửi và TxConfirmation</a>
+      <a href="#cau-hinh">7. Cấu hình trong dự án</a>
+      <a href="#autosar">8. Liên hệ AUTOSAR</a>
+      <a href="#bai-tap">9. Bài tập trên mạch</a>
+      <a href="#trac-nghiem">10. Tự kiểm tra</a>
+    </nav>
+    <a class="back" href="index.html">← Về lộ trình</a>
+  </aside>
+
+<main>
+  <span class="tag">Phần B · Kiến trúc AUTOSAR</span><span class="tag">~3–4 giờ</span><span class="tag">cần bài 10, 11</span>
+  <h1>Bài 12: SoAd và PduR, PDU đi qua socket</h1>
+  <p class="lead">Phần mềm ứng dụng trong AUTOSAR không mở socket. Nó gửi và nhận <b>PDU</b>: một khối dữ liệu có số hiệu (PDU ID) và độ dài. CAN, LIN hay Ethernet đều chỉ là đường đi của PDU. Trên Ethernet, <b>SoAd</b> (Socket Adaptor) nối PDU với socket UDP/TCP của TcpIp, còn <b>PduR</b> (PDU Router) quyết định PDU nào đi tới module nào. Bài này viết cả hai và cho bạn gửi PDU từ PC bằng một script Python.</p>
+
+  <section id="muc-tieu" class="card note">
+    <b>Sau bài này bạn sẽ:</b>
+    <ul style="margin:6px 0 0">
+      <li>Giải thích vì sao tầng trên làm việc với PDU ID, còn SoAd lo địa chỉ IP, cổng, socket.</li>
+      <li>Vẽ máy trạng thái của một socket connection: OFFLINE, RECONNECT, ONLINE; biết khi nào UDP "học" địa chỉ bên kia.</li>
+      <li>Đóng gói và giải mã PDU header 8 byte (ID + độ dài, big endian), kể cả khi TCP cắt PDU ra nhiều đoạn.</li>
+      <li>Đọc bảng định tuyến của PduR: đi tới Com, gateway sang socket khác, một nguồn nhiều đích.</li>
+      <li>Biết TxConfirmation của UDP và TCP khác nhau thế nào.</li>
+    </ul>
+  </section>
+
+  <!-- ============ 1 ============ -->
+  <h2 id="vai-tro">1. Từ socket tới PDU</h2>
+  <p>Chồng của bài 11 dừng ở TcpIp: có IP, có socket. Bài này thêm hai tầng nữa:</p>
+<pre><code>Ung dung ("Com" cua bai hoc)      PDU ID + du lieu
+        |  PduR_ComTransmit / Com_RxIndication (hook)
+      PduR                        bang dinh tuyen tinh: PDU nao di dau
+        |  SoAd_IfTransmit / PduR_SoAdIfRxIndication
+      SoAd                        PDU &lt;-&gt; socket connection, PDU header
+        |  TcpIp_UdpTransmit, TcpIp_TcpTransmit / SoAd_RxIndication
+      TcpIp (lwIP)                IP, UDP, TCP
+        |
+      EthIf -&gt; Eth -&gt; LAN8720A</code></pre>
+  <p>Ứng dụng chỉ biết "PDU <code>UdpEcho</code> có 10 byte". Nó không biết PDU đó đi qua UDP hay TCP, cổng nào, tới máy nào. Đổi đường đi chỉ cần đổi cấu hình SoAd/PduR, không sửa ứng dụng. Đó cũng là cách một ECU gateway chuyển PDU từ CAN sang Ethernet: PduR nhận từ CanIf, gửi qua SoAd.</p>
+  <div class="card note tight">Dự án chưa có module Com. Bài học đóng vai Com bằng hook <code>PduR_SetComHooks()</code>: PduR gọi hook khi có PDU tới Com, và bài học gọi <code>PduR_ComTransmit()</code> để gửi.</div>
+
+  <!-- ============ 2 ============ -->
+  <h2 id="socon">2. Socket connection (SoCon)</h2>
+  <p>SoAd không làm việc với "socket" trần mà với <b>socket connection</b> (SoCon): một socket cục bộ (giao thức + cổng) và <b>một</b> bên kia (IP + cổng). Dự án có hai SoCon:</p>
+  <table>
+    <tr><th>SoCon</th><th>Cục bộ</th><th>Bên kia (remote)</th><th>Header</th></tr>
+    <tr><td>0 <code>UdpSoCon</code></td><td>UDP 50012</td><td>Wildcard (0.0.0.0:0): học từ datagram đầu tiên; quên sau 30 s im lặng</td><td>Có</td></tr>
+    <tr><td>1 <code>TcpSoCon</code></td><td>TCP 50013, server</td><td>Client đầu tiên kết nối tới; client thứ hai bị từ chối</td><td>Có</td></tr>
+  </table>
+  <p>Mỗi SoCon có ba chế độ (<code>SoAd_SoConModeType</code>):</p>
+  <table>
+    <tr><th>Chế độ</th><th>UDP (wildcard)</th><th>TCP server</th><th>Gửi được?</th></tr>
+    <tr><td><code>OFFLINE</code> (2)</td><td colspan="2">Chưa <code>SoAd_OpenSoCon</code>, hoặc chưa có IP (TcpIp chưa ONLINE)</td><td>Không</td></tr>
+    <tr><td><code>RECONNECT</code> (1)</td><td>Socket đã bind, chưa biết gửi cho ai</td><td>Đang listen, chưa có client</td><td>Không</td></tr>
+    <tr><td><code>ONLINE</code> (0)</td><td>Đã học IP:cổng của bên gửi</td><td>Đã accept một client</td><td>Có</td></tr>
+  </table>
+  <p>Khi SoCon UDP đã ONLINE với một remote, datagram từ địa chỉ khác bị bỏ (<b>message acceptance filter</b>, đếm ở <code>l12_soad_filter_drop</code>). Sau 30 s không nhận gì từ remote (<b>UDP alive supervision</b>), SoCon quên remote và về RECONNECT. Vì vậy script Python dùng cổng UDP cố định 50112: chạy lại script nhiều lần vẫn là "người quen".</p>
+
+  <div class="demo">
+    <div class="demo-title">Mô phỏng: hai SoCon của SoAd</div>
+    <div class="controls">
+      <button id="s-ip">TcpIp: có IP</button>
+      <button id="s-open">SoAd_OpenSoCon(cả hai)</button>
+      <button id="s-close">SoAd_CloseSoCon(cả hai)</button>
+    </div>
+    <div class="controls">
+      <b style="font-size:13px">UDP:</b>
+      <button id="s-u1">PC gửi từ :50112</button>
+      <button id="s-u2">Máy khác gửi từ :50999</button>
+      <button id="s-uwait">Tua 30 s im lặng</button>
+      <b style="font-size:13px">TCP:</b>
+      <button id="s-t1">PC kết nối</button>
+      <button id="s-t2">Client thứ hai</button>
+      <button id="s-tfin">PC đóng (FIN)</button>
+    </div>
+    <div class="boards">
+      <div class="box" id="sb-u"><h5>SoCon 0 · UDP 50012</h5><div class="big" id="sv-um"></div><div class="kv"><span>remote</span><b id="sv-ur"></b></div><div class="kv"><span>SoAd_IfTransmit</span><b id="sv-utx"></b></div><div class="kv"><span>filter_drop</span><b id="sv-uf"></b></div></div>
+      <div class="box" id="sb-t"><h5>SoCon 1 · TCP 50013 (server)</h5><div class="big" id="sv-tm"></div><div class="kv"><span>remote</span><b id="sv-tr"></b></div><div class="kv"><span>SoAd_IfTransmit</span><b id="sv-ttx"></b></div><div class="kv"><span>client bị từ chối</span><b id="sv-trej"></b></div></div>
+    </div>
+    <div class="log" id="s-log"></div>
+    <div class="caption" id="s-cap">Bấm theo thứ tự: có IP → OpenSoCon → PC gửi / kết nối. Mỗi lần chế độ đổi, SoAd gọi <code>SoConModeChg</code> (dự án: hook của bài học, đếm ở <code>l12_mode_changes</code>).</div>
+  </div>
+
+  <!-- ============ 3 ============ -->
+  <h2 id="header">3. PDU header</h2>
+  <p>Một datagram UDP có thể chở nhiều PDU, và một PDU có thể đi qua bất kỳ SoCon nào. Để bên nhận biết PDU nào là PDU nào, SoAd có thể thêm <b>PDU header</b> trước mỗi PDU (<code>SoAdPduHeaderEnable</code>):</p>
+<pre><code>| PDU ID (4 byte, big endian) | Length (4 byte, big endian) | Length byte du lieu | PDU ID | Length | ...</code></pre>
+  <p>Length chỉ tính phần dữ liệu, không tính 8 byte header. Khi nhận, SoAd đọc header, tra <b>socket route</b> (SoCon + header ID → Rx PDU của PduR). ID không có trong bảng thì PDU đó bị bỏ, các PDU khác trong cùng datagram vẫn được xử lý. Header nói dài hơn số byte còn lại trong datagram UDP là lỗi: SoAd bỏ phần còn lại (<code>l12_soad_hdr_err</code>).</p>
+
+  <div class="demo">
+    <div class="demo-title">Đóng gói / giải mã PDU header</div>
+    <div class="controls">
+      <label>PDU ID <input class="hexin" id="h-id" value="0x100" size="10"></label>
+      <label>Dữ liệu (text) <input class="hexin" id="h-txt" value="xin chao" size="22"></label>
+      <button class="primary" id="h-add">+ Thêm PDU</button>
+      <button id="h-clr">Xóa hết</button>
+      <button id="h-bad">Thêm header sai độ dài</button>
+    </div>
+    <div class="legend"><span><i style="background:#2a2140"></i>PDU ID</span><span><i style="background:#1f3340"></i>Length</span><span><i style="background:#1d3328"></i>Dữ liệu</span><span><i style="background:#3a1d24"></i>Bị bỏ</span></div>
+    <div class="bytes" id="h-bytes"></div>
+    <p style="margin:4px 0;font-size:13px;color:var(--muted)">Hoặc dán byte hex (cách nhau bởi dấu cách) để SoAd giải mã như một datagram UDP:</p>
+    <textarea class="hexin" id="h-hex"></textarea>
+    <div class="controls"><button id="h-dec">Giải mã như UDP</button><label><input type="checkbox" id="h-known" checked> Chỉ ID có trong socket route của SoCon UDP (0x100, 0x200)</label></div>
+    <table class="pdus" id="h-out"></table>
+    <div class="caption" id="h-cap">Thêm vài PDU để thấy một datagram chở nhiều PDU.</div>
+  </div>
+
+  <!-- ============ 4 ============ -->
+  <h2 id="tcp">4. TCP là dòng byte</h2>
+  <p>UDP giữ ranh giới datagram: gửi 1 datagram, nhận đúng 1 datagram. TCP thì không: bên gửi ghi 30 byte, bên nhận có thể thấy 1 đoạn 30 byte, hoặc 30 đoạn 1 byte, hoặc 30 byte dính với đầu PDU kế tiếp. Vì vậy với TCP, SoAd giữ một <b>bộ đệm gom</b> (<code>SOAD_TCP_RX_BUF_LEN</code> = 512 byte) cho mỗi SoCon: nối đoạn mới vào, tách hết PDU đủ dài, giữ phần thừa chờ đoạn sau. Header nói dài hơn số byte hiện có không phải lỗi; SoAd chỉ chờ thêm.</p>
+
+  <div class="demo">
+    <div class="demo-title">Mô phỏng: hai PDU đi qua TCP, bị cắt thành nhiều đoạn</div>
+    <div class="controls">
+      <label>Kích thước đoạn TCP <input type="range" id="k-seg" min="1" max="40" value="5"> <b id="k-segv" class="mono">5</b> B</label>
+      <button id="k-next">Đoạn tiếp ›</button>
+      <button class="primary" id="k-play">▶ Chạy hết</button>
+      <button id="k-reset">↺ Làm lại</button>
+    </div>
+    <div style="font-size:12.5px;color:var(--muted)">Dòng byte PC gửi (PDU 0x300 "gui tung byte" + PDU 0x300 "OK"):</div>
+    <div class="bytes" id="k-stream"></div>
+    <div style="font-size:12.5px;color:var(--muted)">Bộ đệm gom của SoAd (<code>rxBuf</code>):</div>
+    <div class="bytes" id="k-buf"></div>
+    <div class="log" id="k-log" style="height:120px"></div>
+    <div class="caption" id="k-cap">Mỗi đoạn tới là một lần <code>SoAd_RxIndication</code> (đếm ở <code>l12_soad_tcp_seg</code>).</div>
+  </div>
+
+  <!-- ============ 5 ============ -->
+  <h2 id="pdur">5. PduR: bảng định tuyến</h2>
+  <p>PduR không xem nội dung PDU. Nó chỉ tra bảng: "PDU nhận từ SoAd số <i>n</i> đi tới đâu?" và "PDU Com muốn gửi số <i>m</i> đi qua module nào?". Một đường có thể có nhiều đích (1:n). Khi đích là một module truyền khác (SoAd, CanIf...) thì đó là <b>gateway</b>: PDU vào cổng này, ra cổng kia, ứng dụng không phải làm gì.</p>
+  <table>
+    <tr><th>Nguồn</th><th>Đích</th><th>Ghi chú</th></tr>
+    <tr><td>SoAd Rx 0 · UDP 0x100</td><td>Com <code>UdpCmd</code></td><td>Bài học trả "ECHO:..." qua Com Tx <code>UdpEcho</code> → UDP 0x101</td></tr>
+    <tr><td>SoAd Rx 1 · UDP 0x200</td><td>SoAd Tx 2 · TCP 0x201 <b>và</b> Com <code>GwCopy</code></td><td>Gateway UDP → TCP, kèm một bản cho Com (1:n)</td></tr>
+    <tr><td>SoAd Rx 2 · TCP 0x300</td><td>Com <code>TcpCmd</code></td><td>Bài học trả "ECHO:..." qua Com Tx <code>TcpEcho</code> → TCP 0x301</td></tr>
+    <tr><td>SoAd Rx 3 · TCP 0x400</td><td>SoAd Tx 3 · UDP 0x401</td><td>Gateway TCP → UDP</td></tr>
+    <tr><td>Com Tx <code>UdpStatus</code></td><td>SoAd Tx 4 · UDP 0x500</td><td><code>l12_cmd = 1</code> hoặc tự động mỗi 2 s</td></tr>
+  </table>
+
+  <div class="demo">
+    <div class="demo-title">Hoạt họa: một PDU đi qua SoAd → PduR → đích</div>
+    <div class="controls">
+      <label>PDU vào <select id="r-src">
+        <option value="u100">UDP 0x100 "xin chao"</option>
+        <option value="u200">UDP 0x200 (gateway → TCP)</option>
+        <option value="t300">TCP 0x300 "qua TCP"</option>
+        <option value="t400">TCP 0x400 (gateway → UDP)</option>
+        <option value="u999">UDP 0x999 (ID lạ)</option>
+        <option value="st">l12_cmd = 1 (PDU trạng thái)</option>
+      </select></label>
+      <label><input type="checkbox" id="r-tcp" checked> TCP SoCon ONLINE</label>
+      <label><input type="checkbox" id="r-udp" checked> UDP SoCon ONLINE</label>
+      <button class="primary" id="r-go">▶ Gửi</button>
+    </div>
+    <div class="route" id="r-grid">
+      <div class="rcol"><h5>TcpIp</h5><div class="rn" data-n="ti-u">UDP :50012</div><div class="rn" data-n="ti-t">TCP :50013</div></div>
+      <div class="rcol"><h5>SoAd Rx (socket route)</h5><div class="rn" data-n="sr0">Rx 0 · UDP 0x100</div><div class="rn" data-n="sr1">Rx 1 · UDP 0x200</div><div class="rn" data-n="sr2">Rx 2 · TCP 0x300</div><div class="rn" data-n="sr3">Rx 3 · TCP 0x400</div><div class="rn" data-n="srx">(không khớp → bỏ)</div></div>
+      <div class="rcol"><h5>PduR</h5><div class="rn" data-n="p0">Rx0 → Com UdpCmd</div><div class="rn" data-n="p1">Rx1 → SoAd Tx2 + Com GwCopy</div><div class="rn" data-n="p2">Rx2 → Com TcpCmd</div><div class="rn" data-n="p3">Rx3 → SoAd Tx3</div><div class="rn" data-n="pc">Com Tx → SoAd Tx</div></div>
+      <div class="rcol"><h5>"Com" (bài học)</h5><div class="rn" data-n="c-udp">UdpCmd → ECHO</div><div class="rn" data-n="c-gw">GwCopy (chỉ đếm)</div><div class="rn" data-n="c-tcp">TcpCmd → ECHO</div><div class="rn" data-n="c-st">UdpStatus</div></div>
+      <div class="rcol"><h5>SoAd Tx (PDU route) → TcpIp</h5><div class="rn" data-n="tx0">Tx0 · UDP 0x101</div><div class="rn" data-n="tx1">Tx1 · TCP 0x301</div><div class="rn" data-n="tx2">Tx2 · TCP 0x201</div><div class="rn" data-n="tx3">Tx3 · UDP 0x401</div><div class="rn" data-n="tx4">Tx4 · UDP 0x500</div></div>
+    </div>
+    <div class="caption" id="r-cap">Chọn một PDU và bấm Gửi.</div>
+  </div>
+
+  <!-- ============ 6 ============ -->
+  <h2 id="gui">6. Đường gửi và TxConfirmation</h2>
+  <p><code>SoAd_IfTransmit(TxPduId, PduInfo)</code> tra <b>PDU route</b> (Tx PDU → SoCon + header ID), dựng header vào bộ đệm riêng rồi gọi <code>TcpIp_UdpTransmit</code> hoặc <code>TcpIp_TcpTransmit</code>. Nếu SoCon không ONLINE, hàm trả <code>E_NOT_OK</code> ngay (ví dụ gateway UDP → TCP khi chưa có client TCP: <code>l12_pdur_gw_fail</code> tăng).</p>
+  <p>Sau đó tầng trên được báo <code>TxConfirmation</code>, nhưng ý nghĩa khác nhau:</p>
+  <ul>
+    <li><b>UDP:</b> không có ACK. SoAd báo xác nhận ở lần <code>SoAd_MainFunction</code> kế tiếp, nghĩa là "đã trao cho TcpIp", không phải "bên kia đã nhận".</li>
+    <li><b>TCP:</b> SoAd ghi nhớ độ dài (kể cả header) của từng PDU đã gửi trong một hàng đợi (<code>SOAD_TCP_TXQ_LEN</code> = 4). Khi TcpIp báo số byte đã được ACK (<code>SoAd_TxConfirmation(Socket, Length)</code>), SoAd cộng dồn và xác nhận từng PDU khi đã ACK đủ byte của nó.</li>
+  </ul>
+  <p>Gateway không có Com phía trên, nên PduR bỏ qua TxConfirmation của SoAd Tx 2 và 3.</p>
+  <div class="card warn tight"><code>PduInfoPtr->SduDataPtr</code> mà PduR đưa cho Com chỉ hợp lệ trong lúc callback chạy (nó trỏ vào bộ đệm của SoAd/lwIP). Bài học chép dữ liệu ra trước khi dựng câu trả lời; nếu giữ con trỏ để dùng sau, dữ liệu có thể đã bị ghi đè.</div>
+
+  <!-- ============ 7 ============ -->
+  <h2 id="cau-hinh">7. Cấu hình trong dự án</h2>
+  <table>
+    <tr><th>File</th><th>Nội dung</th></tr>
+    <tr><td><code>Bsw/Services/SoAd/SoAd_Cfg.h, SoAd_Cfg.c</code></td><td>2 SoCon, 4 socket route (Rx), 5 PDU route (Tx), hằng số bộ đệm</td></tr>
+    <tr><td><code>Bsw/Services/SoAd/SoAd.h, SoAd.c, SoAd_Cbk.h</code></td><td><code>SoAd_Init</code>, <code>SoAd_OpenSoCon</code>, <code>SoAd_CloseSoCon</code>, <code>SoAd_GetSoConMode</code>, <code>SoAd_GetRemoteAddr</code>, <code>SoAd_IfTransmit</code>, <code>SoAd_MainFunction</code>; callback từ TcpIp: <code>SoAd_RxIndication</code>, <code>SoAd_TcpAccepted</code>, <code>SoAd_TcpIpEvent</code>, <code>SoAd_TxConfirmation</code>, <code>SoAd_LocalIpAddrAssignmentChg</code></td></tr>
+    <tr><td><code>Bsw/Services/PduR/PduR_Cfg.c</code></td><td>Bảng định tuyến ở mục 5</td></tr>
+    <tr><td><code>Bsw/Services/PduR/PduR.c, PduR_SoAd.h, PduR_Com.h</code></td><td><code>PduR_Init</code>, <code>PduR_SoAdIfRxIndication</code>, <code>PduR_SoAdIfTxConfirmation</code>, <code>PduR_ComTransmit</code></td></tr>
+  </table>
+<pre><code><span style="color:#7f8ea8">/* SoAd_Cfg.c (rut gon) */</span>
+SoCon 0: UDP, LocalPort 50012, RemoteIp 0 / RemotePort 0 (wildcard), PduHeaderEnable TRUE, UdpAliveTimeoutMs 30000
+SoCon 1: TCP server, LocalPort 50013, PduHeaderEnable TRUE
+SocketRoute: (SoCon 0, ID 0x100) -&gt; PduR Rx 0   (SoCon 0, ID 0x200) -&gt; PduR Rx 1
+             (SoCon 1, ID 0x300) -&gt; PduR Rx 2   (SoCon 1, ID 0x400) -&gt; PduR Rx 3
+PduRoute   : Tx 0 -&gt; (SoCon 0, ID 0x101)   Tx 1 -&gt; (SoCon 1, ID 0x301)   Tx 2 -&gt; (SoCon 1, ID 0x201)
+             Tx 3 -&gt; (SoCon 0, ID 0x401)   Tx 4 -&gt; (SoCon 0, ID 0x500)</code></pre>
+  <p><code>L12_Init</code> dựng chồng ở mức SOAD (<code>BswStack_Init(BSWSTACK_LEVEL_SOAD)</code>), xin ComM FULL cho user App, rồi gọi <code>SoAd_OpenSoCon</code> cho cả hai SoCon. SoAd chỉ thật sự mở socket khi TcpIp báo có IP (<code>SoAd_LocalIpAddrAssignmentChg</code>), và tự đóng khi mất IP.</p>
+
+  <!-- ============ 8 ============ -->
+  <h2 id="autosar">8. Liên hệ AUTOSAR</h2>
+  <p>SoAd và PduR thật lớn hơn nhiều. Bảng dưới tách phần bám sát ý tưởng SWS (R4.x) khỏi phần dự án làm đơn giản. Tên API, tên container và hành vi chi tiết có thể khác giữa các bản SWS; kiểm tra bản bạn dùng.</p>
+  <table>
+    <tr><th>Chủ đề</th><th>Bám SWS (ý tưởng)</th><th>Dự án đơn giản hóa</th></tr>
+    <tr><td>SoCon</td><td>Chế độ OFFLINE / RECONNECT / ONLINE, <code>SoAd_OpenSoCon</code> / <code>CloseSoCon</code>, báo <code>SoConModeChg</code></td><td>Không có SoCon group; hook của bài học thay cho callback cấu hình của module trên</td></tr>
+    <tr><td>UDP remote</td><td>Wildcard, học địa chỉ, message acceptance filter, alive supervision timeout</td><td>Chỉ một remote, không có <code>SoAd_SetRemoteAddr</code>, không có broadcast/multicast</td></tr>
+    <tr><td>TCP</td><td>Server listen, accept, báo mất kết nối, TxConfirmation theo byte ACK</td><td>Chỉ server, một client; không có TCP client, không có keep-alive cấu hình được</td></tr>
+    <tr><td>PDU header</td><td>4 byte ID + 4 byte độ dài, big endian, nhiều PDU trong một khung</td><td>Không có <code>SoAdRxPduHeaderId</code> wildcard; độ dài PDU tối đa 256 byte</td></tr>
+    <tr><td>API tầng trên</td><td>IF API: <code>SoAd_IfTransmit</code>, <code>&lt;Up&gt;_SoAdIfRxIndication</code>, <code>&lt;Up&gt;_SoAdIfTxConfirmation</code></td><td>Không có TP API (<code>SoAd_TpTransmit</code>, <code>CopyTxData</code>...) mà DoIP (bài sau) cần; không có nPdu, trigger transmit</td></tr>
+    <tr><td>PduR</td><td>Định tuyến tĩnh theo bảng, 1:n, gateway IF trực tiếp</td><td>Không có gateway có bộ đệm, không có TP routing, không có routing path group bật/tắt lúc chạy. Hàm gửi từ Com tên <code>PduR_ComTransmit</code> theo quy ước <code>PduR_&lt;Up&gt;Transmit</code></td></tr>
+    <tr><td>TxConfirmation</td><td>Có tham số kết quả (<code>Std_ReturnType</code>) như các bản R4.x gần đây</td><td>Bản cũ hơn không có tham số kết quả</td></tr>
+    <tr><td>Com</td><td>Module Com đóng gói signal vào I-PDU</td><td>Không có Com; bài học nhận/gửi PDU thô qua hook</td></tr>
+    <tr><td>TcpIp</td><td>SoAd gọi API TcpIp AUTOSAR (<code>TcpIp_SoAdGetSocket</code>, <code>Bind</code>, <code>TcpListen</code>, <code>UdpTransmit</code>, <code>TcpTransmit</code>...)</td><td>Các API này là lớp bọc lwIP để học (bài 10); <code>TcpIp_TcpTransmit</code> chỉ nhận con trỏ dữ liệu, không hỗ trợ kiểu "gọi ngược lấy dữ liệu"</td></tr>
+  </table>
+
+  <!-- ============ 9 ============ -->
+  <h2 id="bai-tap">9. Bài tập trên mạch</h2>
+  <p>Đánh dấu các mục khi làm xong. Tiến độ được lưu trong trình duyệt và hiện trên trang lộ trình.</p>
+  <div class="card note tight">Đặt <code>LESSON_ID 12</code>. Code ở <code>App/Lessons/L12_SoAdPduR/l12_soadpdur.c</code>, lệnh bằng <code>l12_cmd</code>: 1 = gửi PDU trạng thái, 2/3 = đóng/mở SoCon TCP, 4/5 = đóng/mở SoCon UDP, 6 = tự kiểm tra 12.4, 7/8 = ComM App NO/FULL, 9 = xóa bộ đếm. Công cụ PC: <code>tools/lesson12_soad.py</code> (Python 3, chỉ thư viện chuẩn), chạy từ thư mục dự án. Windows Firewall có thể hỏi quyền cho Python lần đầu; cần cho phép để nhận UDP từ board.</div>
+
+  <div class="card exercise">
+    <h3 data-num="12.1">PDU đầu tiên qua UDP</h3>
+    <p>Nạp chương trình, chờ <code>l12_ethsm_state = 3</code>. Thêm <code>l12_socon_udp</code>, <code>l12_socon_tcp</code>, <code>l12_udp_cmd_rx</code>, <code>l12_last_rx</code>, <code>l12_echo_tx</code>, <code>l12_txconf_udp</code>.</p>
+    <label class="check"><input type="checkbox" id="e121a"><span>Trước khi gửi: <code>l12_socon_udp = 1</code> và <code>l12_socon_tcp = 1</code> (RECONNECT)</span></label>
+    <label class="check"><input type="checkbox" id="e121b"><span><code>python tools/lesson12_soad.py udp 0x100 "xin chao"</code> in ra một PDU <code>id=0x00000101</code> với <code>'ECHO:xin chao'</code>; <code>l12_socon_udp = 0</code>, <code>l12_last_rx</code> = "xin chao", <code>l12_txconf_udp</code> tăng</span></label>
+    <label class="check"><input type="checkbox" id="e121c"><span>Đợi hơn 30 s không gửi gì: <code>l12_socon_udp</code> về 1 (alive supervision)</span></label>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="12.2">Nhiều PDU, ID lạ, header sai</h3>
+    <p>Thêm <code>l12_soad_rx_pdus</code>, <code>l12_soad_unknown</code>, <code>l12_soad_hdr_err</code>, <code>l12_soad_filter_drop</code>.</p>
+    <label class="check"><input type="checkbox" id="e122a"><span><code>... multi</code>: nhận 2 ECHO; <code>l12_soad_unknown</code> tăng 1 (PDU 0x999), PDU sau nó vẫn được xử lý</span></label>
+    <label class="check"><input type="checkbox" id="e122b"><span><code>... badhdr</code>: không có trả lời, <code>l12_soad_hdr_err</code> tăng 1</span></label>
+    <label class="check"><input type="checkbox" id="e122c"><span><code>... --local-port 50999 udp 0x100 "la"</code> ngay sau một lệnh khác (trong 30 s): không có trả lời, <code>l12_soad_filter_drop</code> tăng</span></label>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="12.3">TCP: kết nối, cắt đoạn, gateway</h3>
+    <p>Thêm <code>l12_tcp_cmd_rx</code>, <code>l12_soad_tcp_seg</code>, <code>l12_pdur_gw_ok</code>, <code>l12_pdur_gw_fail</code>, <code>l12_gw_copy_rx</code>, <code>l12_mode_changes</code>.</p>
+    <label class="check"><input type="checkbox" id="e123a"><span><code>... tcp 0x300 "qua TCP"</code>: nhận <code>'ECHO:qua TCP'</code>; trong lúc kết nối <code>l12_socon_tcp = 0</code>, sau khi script đóng kết nối về 1</span></label>
+    <label class="check"><input type="checkbox" id="e123b"><span><code>... split</code>: vẫn nhận đúng 1 ECHO dù mỗi byte là một đoạn; <code>l12_soad_tcp_seg</code> tăng khoảng bằng số byte (TCP có thể gộp vài byte)</span></label>
+    <label class="check"><input type="checkbox" id="e123c"><span><code>... gw</code>: PDU UDP 0x200 ra ở TCP với id 0x201, PDU TCP 0x400 ra ở UDP với id 0x401; <code>l12_pdur_gw_ok</code> tăng 2, <code>l12_gw_copy_rx</code> tăng 1</span></label>
+    <label class="check"><input type="checkbox" id="e123d"><span>Không có kết nối TCP, chạy <code>... udp 0x200 "khong ai"</code>: <code>l12_pdur_gw_fail</code> tăng (SoCon TCP không ONLINE)</span></label>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="12.4">Tự giải mã PDU header</h3>
+    <p>Viết <code>L12_ParseHeader()</code> trong <code>l12_soadpdur.c</code>. Lệnh 6 chạy 5 vector thử và so với <code>SoAd_Lsn_DecodeHeader()</code> của SoAd.</p>
+    <label class="check"><input type="checkbox" id="e124a"><span>Trước khi sửa: lệnh 6 cho <code>l12_hdr_ok = 1</code> (chỉ vector 7 byte khớp), <code>l12_hdr_bad = 4</code></span></label>
+    <label class="check"><input type="checkbox" id="e124b"><span>Sau khi sửa: <code>l12_hdr_ok = 5</code>, <code>l12_hdr_bad = 0</code></span></label>
+    <details><summary>Lời giải (chỉ mở khi đã tự thử)</summary>
+<pre><code>static int L12_ParseHeader(const uint8_t *buf, uint32_t len, uint32_t *id, uint32_t *plen)
+{
+  if (len &lt; 8U) return 0;                                    /* chua du header */
+  *id   = ((uint32_t)buf[0] &lt;&lt; 24) | ((uint32_t)buf[1] &lt;&lt; 16) | ((uint32_t)buf[2] &lt;&lt; 8) | buf[3];
+  *plen = ((uint32_t)buf[4] &lt;&lt; 24) | ((uint32_t)buf[5] &lt;&lt; 16) | ((uint32_t)buf[6] &lt;&lt; 8) | buf[7];
+  return 1;
+}</code></pre>
+    <p>Lỗi hay gặp: ép kiểu <code>*(uint32_t *)buf</code>. Cortex-M4 là little endian nên kết quả bị đảo byte, và <code>buf</code> có thể không chia hết cho 4.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="12.5">SoCon và chế độ mạng</h3>
+    <p>Chạy <code>python tools/lesson12_soad.py monitor</code> trong một cửa sổ và để nó chạy.</p>
+    <label class="check"><input type="checkbox" id="e125a"><span>Ghi <code>l12_auto_status = 1</code>: monitor in PDU <code>id=0x00000500</code> mỗi 2 s; <code>l12_cmd = 1</code> gửi thêm một PDU ngay</span></label>
+    <label class="check"><input type="checkbox" id="e125b"><span>Ghi <code>l12_cmd = 2</code>: monitor báo TCP bị đóng, <code>l12_socon_tcp = 2</code>; <code>l12_cmd = 3</code>: về 1 (listen lại)</span></label>
+    <label class="check"><input type="checkbox" id="e125c"><span>Ghi <code>l12_cmd = 7</code> (ComM NO): sau READY_SLEEP, cả hai SoCon về 2 (OFFLINE) vì TcpIp trả IP. <code>l12_cmd = 8</code>: mạng lên lại, SoCon tự về 1 mà bài học không phải mở lại</span></label>
+    <details><summary>Vì sao SoCon tự mở lại?</summary><p><code>SoAd_OpenSoCon</code> ghi nhớ yêu cầu mở. Khi mất IP, SoAd đóng socket nhưng giữ yêu cầu; khi TcpIp báo có IP lại, <code>SoAd_MainFunction</code> mở socket. Đây là cách SoAd tách "ứng dụng muốn gì" khỏi "mạng đang thế nào", giống ComM và EthSM ở bài 11.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="12.6">Đổi cấu hình (tùy chọn)</h3>
+    <label class="check"><input type="checkbox" id="e126a"><span>Trong <code>PduR_Cfg.c</code>, đổi đường SoAd Rx 0 để PDU UDP 0x100 vừa tới Com vừa gateway sang TCP (thêm đích <code>SoAdConf_SoAdPduRoute_TcpGw</code>). Kiểm tra bằng <code>gw</code> rồi <code>udp 0x100</code>. Không sửa dòng nào trong <code>l12_soadpdur.c</code></span></label>
+    <details><summary>Gợi ý</summary><p>Dòng đầu của <code>PduR_SoAdRxPaths</code> thành <code>{ 2U, { { PDUR_DEST_COM, PduRConf_ComRx_UdpCmd }, { PDUR_DEST_SOAD, SoAdConf_SoAdPduRoute_TcpGw } } }</code>. Kiểm tra <code>PDUR_MAX_DEST_PER_PATH</code> trong <code>PduR.h</code> có đủ chỗ cho 2 đích. Nhớ đổi lại sau khi thử.</p></details>
+  </div>
+
+  <!-- ============ 10 ============ -->
+  <h2 id="trac-nghiem">10. Tự kiểm tra</h2>
+  <div class="card quiz" id="quiz"></div>
+
+  <footer>Bài trước: <a href="lesson11-ethsm-comm.html">Bài 11 · EthSM và ComM</a> · Bài sau: <a href="lesson17-ethswt.html">Bài 17 · EthSwt (cuối phần B)</a> · <a href="index.html">Về lộ trình</a></footer>
+</main>
+</div>
+
+<script src="assets/common.js?v=3"></script>
+<script>
+const $ = s => document.querySelector(s);
+const logTo = (el, cls, txt) => { const d = document.createElement('div'); d.className = cls; d.textContent = txt; el.appendChild(d); while (el.children.length > 100) el.removeChild(el.firstChild); el.scrollTop = el.scrollHeight; };
+const enc = s => [...new TextEncoder().encode(s)];
+const be32 = v => [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
+const h2 = b => b.toString(16).toUpperCase().padStart(2, '0');
+
+/* =========================================================
+   2. SoCon
+   ========================================================= */
+(() => {
+  const MN = ['ONLINE', 'RECONNECT', 'OFFLINE'];
+  let S;
+  const log = $('#s-log');
+  function reset() {
+    S = { ip: false, u: { mode: 2, open: false, remote: null, drop: 0 }, t: { mode: 2, open: false, remote: null, rej: 0 }, changes: 0 };
+    log.innerHTML = ''; render();
+  }
+  function setMode(sc, name, m) {
+    if (sc.mode === m) return;
+    logTo(log, m === 0 ? 'ok' : (m === 2 ? 'bad' : 'amb'), `${name}: ${MN[sc.mode]} → ${MN[m]}  (SoConModeChg)`);
+    sc.mode = m; S.changes++;
+  }
+  function mainFn() {
+    [['SoCon 0 UDP', S.u], ['SoCon 1 TCP', S.t]].forEach(([n, sc]) => {
+      if (!S.ip && sc.mode !== 2) { logTo(log, 'inf', `${n}: mất IP → đóng socket, giữ yêu cầu mở`); sc.remote = null; setMode(sc, n, 2); }
+      if (sc.open && S.ip && sc.mode === 2) { logTo(log, 'inf', `${n}: TcpIp_SoAdGetSocket + Bind${sc === S.t ? ' + TcpListen' : ''}`); setMode(sc, n, 1); }
+    });
+    render();
+  }
+  function render() {
+    const R = (sc, pre) => {
+      const box = $('#sb-' + pre); box.classList.remove('g', 'a', 'r');
+      box.classList.add(sc.mode === 0 ? 'g' : (sc.mode === 1 ? 'a' : 'r'));
+      $('#sv-' + pre + 'm').textContent = MN[sc.mode];
+      $('#sv-' + pre + 'r').textContent = sc.remote || (pre === 'u' ? '0.0.0.0:0 (wildcard)' : '—');
+      $('#sv-' + pre + 'tx').textContent = sc.mode === 0 ? 'E_OK' : 'E_NOT_OK';
+    };
+    R(S.u, 'u'); R(S.t, 't');
+    $('#sv-uf').textContent = S.u.drop; $('#sv-trej').textContent = S.t.rej;
+    $('#s-ip').textContent = S.ip ? 'TcpIp: mất IP' : 'TcpIp: có IP';
+  }
+  $('#s-ip').onclick = () => { S.ip = !S.ip; logTo(log, S.ip ? 'ok' : 'bad', S.ip ? 'SoAd_LocalIpAddrAssignmentChg(ASSIGNED) — có IP 192.168.0.110' : 'SoAd_LocalIpAddrAssignmentChg(UNASSIGNED)'); mainFn(); };
+  $('#s-open').onclick = () => {
+    S.u.open = S.t.open = true; logTo(log, '', 'SoAd_OpenSoCon(0), SoAd_OpenSoCon(1)');
+    if (!S.ip) logTo(log, 'inf', '  chưa có IP: SoAd ghi nhớ yêu cầu, chờ'); mainFn();
+  };
+  $('#s-close').onclick = () => {
+    S.u.open = S.t.open = false; logTo(log, '', 'SoAd_CloseSoCon(0), SoAd_CloseSoCon(1)');
+    [['SoCon 0 UDP', S.u], ['SoCon 1 TCP', S.t]].forEach(([n, sc]) => { sc.remote = null; setMode(sc, n, 2); }); render();
+  };
+  function udpFrom(addr) {
+    const u = S.u;
+    if (u.mode === 2) { logTo(log, 'bad', `UDP từ ${addr}: SoCon OFFLINE, không có socket — lwIP bỏ (có thể trả ICMP port unreachable)`); return; }
+    if (u.mode === 1) { u.remote = addr; logTo(log, 'acc', `UDP từ ${addr}: remote wildcard → học địa chỉ`); setMode(u, 'SoCon 0 UDP', 0); }
+    else if (u.remote !== addr) { u.drop++; logTo(log, 'bad', `UDP từ ${addr}: khác remote ${u.remote} → bỏ (message acceptance filter)`); render(); return; }
+    else logTo(log, 'ok', `UDP từ ${addr}: đúng remote, giải mã PDU, reset bộ đếm alive`);
+    render();
+  }
+  $('#s-u1').onclick = () => udpFrom('192.168.0.100:50112');
+  $('#s-u2').onclick = () => udpFrom('192.168.0.105:50999');
+  $('#s-uwait').onclick = () => {
+    if (S.u.mode === 0) { logTo(log, 'inf', '30 s không có datagram từ remote: alive supervision hết giờ'); S.u.remote = null; setMode(S.u, 'SoCon 0 UDP', 1); }
+    else logTo(log, 'inf', '30 s trôi qua: SoCon UDP không ONLINE, không có gì để giám sát');
+    render();
+  };
+  $('#s-t1').onclick = () => {
+    const t = S.t;
+    if (t.mode === 2) { logTo(log, 'bad', 'PC kết nối TCP: không có ai listen → RST, PC báo "connection refused"'); return; }
+    if (t.mode === 0) { logTo(log, 'inf', 'Đã có client, bấm "Client thứ hai" để thử'); return; }
+    t.remote = '192.168.0.100:5' + (1000 + Math.floor(Math.random() * 9000)); logTo(log, 'acc', `SoAd_TcpAccepted: client ${t.remote}`); setMode(t, 'SoCon 1 TCP', 0); render();
+  };
+  $('#s-t2').onclick = () => {
+    const t = S.t;
+    if (t.mode !== 0) { logTo(log, 'inf', 'Chưa có client thứ nhất; đây sẽ là client thứ nhất'); $('#s-t1').onclick(); return; }
+    t.rej++; logTo(log, 'bad', 'SoAd_TcpAccepted trả E_NOT_OK: SoCon đã có client → TcpIp hủy kết nối mới'); render();
+  };
+  $('#s-tfin').onclick = () => {
+    const t = S.t;
+    if (t.mode !== 0) { logTo(log, 'inf', 'Không có kết nối TCP để đóng'); return; }
+    logTo(log, 'inf', 'SoAd_TcpIpEvent(TCPIP_TCP_FIN_RECEIVED) → TcpIp_Close, hủy PDU chờ ACK (TxConfirmation E_NOT_OK)');
+    t.remote = null; setMode(t, 'SoCon 1 TCP', 1); render();
+  };
+  reset();
+})();
+
+/* =========================================================
+   3. PDU header
+   ========================================================= */
+(() => {
+  let pdus = [{ id: 0x100, data: enc('xin chao') }];
+  let badTail = null;
+  function bytesOf() {
+    const out = [];
+    pdus.forEach(p => out.push(...be32(p.id), ...be32(p.data.length), ...p.data));
+    if (badTail) out.push(...badTail);
+    return out;
+  }
+  function draw() {
+    const all = bytesOf();
+    $('#h-hex').value = all.map(h2).join(' ');
+    decode(all, true);
+  }
+  function decode(buf, fromBuilder) {
+    const box = $('#h-bytes'); box.innerHTML = '';
+    const out = $('#h-out'); out.innerHTML = '<tr><th>#</th><th>PDU ID</th><th>Length</th><th>Dữ liệu</th><th>SoAd làm gì</th></tr>';
+    const known = $('#h-known').checked ? [0x100, 0x200] : null;
+    let pos = 0, n = 0, msg = '';
+    const add = (from, to, cls) => { for (let i = from; i < to; i++) { const s = document.createElement('span'); s.className = cls; s.textContent = h2(buf[i]); box.appendChild(s); } };
+    while (buf.length - pos >= 8) {
+      const id = ((buf[pos] << 24) | (buf[pos + 1] << 16) | (buf[pos + 2] << 8) | buf[pos + 3]) >>> 0;
+      const ln = ((buf[pos + 4] << 24) | (buf[pos + 5] << 16) | (buf[pos + 6] << 8) | buf[pos + 7]) >>> 0;
+      if (ln > 256 || buf.length - pos - 8 < ln) {
+        add(pos, buf.length, 'bad');
+        msg = ln > 256 ? `Header nói Length = ${ln} > 256 (SOAD_MAX_PDU_LEN): lỗi, bỏ phần còn lại (l12_soad_hdr_err).`
+                       : `Header nói Length = ${ln} nhưng chỉ còn ${buf.length - pos - 8} byte: với UDP là lỗi, SoAd bỏ phần còn lại (l12_soad_hdr_err). Với TCP, SoAd sẽ chờ thêm byte.`;
+        out.insertAdjacentHTML('beforeend', `<tr><td>${++n}</td><td>${hex(id, 8)}</td><td>${ln}</td><td>—</td><td style="color:var(--red)">lỗi header, bỏ hết phần còn lại</td></tr>`);
+        pos = buf.length; break;
+      }
+      add(pos, pos + 4, 'id'); add(pos + 4, pos + 8, 'ln'); add(pos + 8, pos + 8 + ln, 'dt');
+      const sep = document.createElement('span'); sep.className = 'sep'; sep.textContent = '|'; box.appendChild(sep);
+      const data = buf.slice(pos + 8, pos + 8 + ln);
+      let txt; try { txt = new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(data)); } catch (e) { txt = data.map(h2).join(' '); }
+      const ok = !known || known.includes(id);
+      const what = ok ? (id === 0x100 ? 'PduR Rx 0 → Com UdpCmd' : id === 0x200 ? 'PduR Rx 1 → gateway' : 'giao cho PduR') : 'ID không có socket route → bỏ PDU này (l12_soad_unknown), xét PDU kế';
+      out.insertAdjacentHTML('beforeend', `<tr><td>${++n}</td><td>${hex(id, 8)}</td><td>${ln}</td><td class="mono">${txt.replace(/</g, '&lt;')}</td><td style="color:${ok ? 'var(--green)' : 'var(--amber)'}">${what}</td></tr>`);
+      pos += 8 + ln;
+    }
+    if (pos < buf.length) { add(pos, buf.length, 'bad'); msg = msg || `Còn ${buf.length - pos} byte, chưa đủ 8 byte header: với UDP bị bỏ.`; }
+    $('#h-cap').innerHTML = `Datagram ${buf.length} byte, ${n} header. ` + (msg || 'Mọi PDU đều hợp lệ về độ dài.');
+  }
+  $('#h-add').onclick = () => {
+    let id = parseInt($('#h-id').value, 16); if (!/^0x/i.test($('#h-id').value)) id = parseInt($('#h-id').value, 16);
+    if (isNaN(id)) { $('#h-cap').textContent = 'PDU ID phải là số hex, ví dụ 0x100.'; return; }
+    const d = enc($('#h-txt').value).slice(0, 256);
+    badTail = null; pdus.push({ id: id >>> 0, data: d }); draw();
+  };
+  $('#h-clr').onclick = () => { pdus = []; badTail = null; draw(); };
+  $('#h-bad').onclick = () => { badTail = [...be32(0x100), ...be32(50), ...enc('chi co 10 B')]; draw(); };
+  $('#h-dec').onclick = () => {
+    const parts = $('#h-hex').value.trim().split(/[\s,]+/).filter(Boolean);
+    const buf = parts.map(x => parseInt(x.replace(/^0x/i, ''), 16));
+    if (buf.some(b => isNaN(b) || b < 0 || b > 255)) { $('#h-cap').textContent = 'Mỗi byte phải là 2 chữ số hex (00..FF).'; return; }
+    decode(buf, false);
+  };
+  $('#h-known').onchange = () => $('#h-dec').onclick();
+  draw();
+})();
+
+/* =========================================================
+   4. TCP stream
+   ========================================================= */
+(() => {
+  const P1 = enc('gui tung byte'), P2 = enc('OK');
+  const stream = [...be32(0x300), ...be32(P1.length), ...P1, ...be32(0x300), ...be32(P2.length), ...P2];
+  const bounds = [0, 8, 8 + P1.length, 16 + P1.length, stream.length];
+  let sent = 0, buf = [], bufStart = 0, delivered = 0, segs = 0, playing = false;
+  const log = $('#k-log');
+  const clsAt = i => (i < 4 || (i >= bounds[2] && i < bounds[2] + 4)) ? 'id' : ((i < 8 || (i >= bounds[2] + 4 && i < bounds[3])) ? 'ln' : 'dt');
+  function draw() {
+    const st = $('#k-stream'); st.innerHTML = '';
+    stream.forEach((b, i) => { const s = document.createElement('span'); s.className = i < sent ? clsAt(i) : 'wait'; s.textContent = h2(b); st.appendChild(s); });
+    const bb = $('#k-buf'); bb.innerHTML = '';
+    if (!buf.length) bb.innerHTML = '<span class="sep">(trống)</span>';
+    buf.forEach((b, i) => { const s = document.createElement('span'); s.className = clsAt(bufStart + i); s.textContent = h2(b); bb.appendChild(s); });
+  }
+  function reset() { sent = 0; buf = []; bufStart = 0; delivered = 0; segs = 0; playing = false; log.innerHTML = ''; draw(); $('#k-cap').innerHTML = 'Mỗi đoạn tới là một lần <code>SoAd_RxIndication</code> (đếm ở <code>l12_soad_tcp_seg</code>).'; }
+  function step() {
+    if (sent >= stream.length) return false;
+    const n = Math.min(+$('#k-seg').value, stream.length - sent);
+    buf.push(...stream.slice(sent, sent + n)); sent += n; segs++;
+    let note = `đoạn ${segs}: +${n} B, rxBuf = ${buf.length} B`;
+    let cls = 'inf';
+    while (buf.length >= 8) {
+      const ln = (buf[4] << 24) | (buf[5] << 16) | (buf[6] << 8) | buf[7];
+      if (buf.length - 8 < ln) { note += ` · header đủ (ID ${hex((buf[0] << 24 | buf[1] << 16 | buf[2] << 8 | buf[3]) >>> 0, 3)}, Length ${ln}), dữ liệu mới có ${buf.length - 8} → chờ`; break; }
+      const txt = new TextDecoder().decode(new Uint8Array(buf.slice(8, 8 + ln)));
+      delivered++; note += ` · đủ PDU ${delivered}: "${txt}" → PduR Rx 2`; cls = 'ok';
+      buf = buf.slice(8 + ln); bufStart += 8 + ln;
+    }
+    if (buf.length > 0 && buf.length < 8) note += ` · còn ${buf.length} B, chưa đủ header → giữ`;
+    logTo(log, cls, note);
+    draw();
+    $('#k-cap').innerHTML = sent >= stream.length ? `Xong: ${segs} đoạn TCP, ${delivered} PDU giao cho PduR. Số đoạn không ảnh hưởng số PDU.` : `Đã nhận ${sent}/${stream.length} byte qua ${segs} đoạn; đã giao ${delivered} PDU.`;
+    return true;
+  }
+  $('#k-seg').oninput = () => { $('#k-segv').textContent = $('#k-seg').value; };
+  $('#k-next').onclick = () => step();
+  $('#k-reset').onclick = reset;
+  $('#k-play').onclick = async () => { if (playing) return; if (sent >= stream.length) reset(); playing = true; while (playing && step()) await sleep(450); playing = false; };
+  reset();
+})();
+
+/* =========================================================
+   5. PduR routing
+   ========================================================= */
+(() => {
+  const nodes = [...document.querySelectorAll('#r-grid .rn')];
+  const N = k => document.querySelector(`#r-grid .rn[data-n="${k}"]`);
+  let busy = false;
+  const clear = () => nodes.forEach(n => n.classList.remove('on', 'ok', 'bad'));
+  async function lit(keys, cap, cls = 'on') {
+    nodes.forEach(n => { if (n.classList.contains('on')) { n.classList.remove('on'); n.classList.add('ok'); } });
+    keys.forEach(k => N(k).classList.add(cls));
+    $('#r-cap').innerHTML = cap; await sleep(1100);
+  }
+  async function tx(k, isTcp, label) {
+    const up = isTcp ? $('#r-tcp').checked : $('#r-udp').checked;
+    if (up) await lit([k], `<code>SoAd_IfTransmit</code>: PDU route ${label}, SoCon ${isTcp ? 'TCP' : 'UDP'} ONLINE → dựng header, <code>TcpIp_${isTcp ? 'Tcp' : 'Udp'}Transmit</code> → E_OK.`);
+    else await lit([k], `<code>SoAd_IfTransmit</code>: SoCon ${isTcp ? 'TCP' : 'UDP'} không ONLINE → <b>E_NOT_OK</b>. PDU bị mất (không có bộ đệm).`, 'bad');
+    return up;
+  }
+  $('#r-go').onclick = async () => {
+    if (busy) return; busy = true; clear();
+    const v = $('#r-src').value;
+    const udpIn = v[0] === 'u';
+    try {
+      if (v === 'st') {
+        await lit(['c-st'], 'Bài học (Com) gọi <code>PduR_ComTransmit(UdpStatus, ...)</code>.');
+        await lit(['pc'], 'PduR tra bảng Com Tx → SoAd Tx 4.');
+        const ok = await tx('tx4', false, 'Tx 4 → (SoCon 0, ID 0x500)');
+        if (ok) await lit([], 'Lần <code>SoAd_MainFunction</code> sau: <code>PduR_SoAdIfTxConfirmation(4, E_OK)</code> → Com (<code>l12_txconf_status</code>). Với UDP nghĩa là "đã trao TcpIp".');
+        busy = false; return;
+      }
+      if ((udpIn && !$('#r-udp').checked && v !== 'u999') || (!udpIn && !$('#r-tcp').checked)) {
+        await lit([udpIn ? 'ti-u' : 'ti-t'], udpIn ? 'SoCon UDP không ONLINE với PC này. Nếu đang RECONNECT, datagram này sẽ làm SoAd học địa chỉ; để đơn giản, demo coi như có remote khác → bị filter bỏ.' : 'Không có kết nối TCP: PC không gửi được gì qua TCP.', 'bad');
+        busy = false; return;
+      }
+      await lit([udpIn ? 'ti-u' : 'ti-t'], `TcpIp gọi <code>SoAd_RxIndication</code> với dữ liệu ${udpIn ? 'của datagram' : 'của đoạn TCP'}. SoAd đọc header 8 byte.`);
+      if (v === 'u999') { await lit(['srx'], 'Header ID 0x999 không có socket route nào cho SoCon 0 → SoAd bỏ PDU (<code>l12_soad_unknown</code>). PduR không thấy gì.', 'bad'); busy = false; return; }
+      const sr = { u100: 'sr0', u200: 'sr1', t300: 'sr2', t400: 'sr3' }[v];
+      const rx = sr.slice(2);
+      await lit([sr], `Socket route khớp (SoCon, ID) → <code>PduR_SoAdIfRxIndication(${rx}, ...)</code>.`);
+      await lit(['p' + rx], `PduR tra đường của SoAd Rx ${rx}.`);
+      if (v === 'u100' || v === 't300') {
+        const tcp = v === 't300';
+        await lit([tcp ? 'c-tcp' : 'c-udp'], `Hook Com của bài học: đếm, chép dữ liệu, dựng "ECHO:..." và gọi <code>PduR_ComTransmit(${tcp ? 'TcpEcho' : 'UdpEcho'})</code>.`);
+        await lit(['pc'], `PduR: Com Tx ${tcp ? 'TcpEcho → SoAd Tx 1' : 'UdpEcho → SoAd Tx 0'}.`);
+        const ok = await tx(tcp ? 'tx1' : 'tx0', tcp, tcp ? 'Tx 1 → (SoCon 1, ID 0x301)' : 'Tx 0 → (SoCon 0, ID 0x101)');
+        if (ok) await lit([], tcp ? 'Khi PC ACK đủ byte của PDU, <code>SoAd_TxConfirmation</code> → <code>PduR_SoAdIfTxConfirmation(1, E_OK)</code> → Com (<code>l12_txconf_tcp</code>).' : 'Lần <code>SoAd_MainFunction</code> sau: TxConfirmation → Com (<code>l12_txconf_udp</code>).');
+      } else if (v === 'u200') {
+        await lit(['tx2', 'c-gw'], 'Đường 1:n: PduR gửi cùng PDU tới hai đích: <code>SoAd_IfTransmit(Tx 2)</code> (gateway) và hook Com <code>GwCopy</code>.');
+        const ok = await tx('tx2', true, 'Tx 2 → (SoCon 1, ID 0x201)');
+        $('#r-cap').innerHTML += ok ? ' <code>l12_pdur_gw_ok</code> tăng. TxConfirmation của Tx 2 bị PduR bỏ qua (không có Com phía trên).' : ' <code>l12_pdur_gw_fail</code> tăng. Bản sao cho Com vẫn tới.';
+      } else {
+        const ok = await tx('tx3', false, 'Tx 3 → (SoCon 0, ID 0x401)');
+        $('#r-cap').innerHTML += ok ? ' Gateway TCP → UDP xong; ứng dụng không chạm vào PDU.' : ' Board chưa biết địa chỉ UDP của PC: chạy lệnh udp trước (script gw tự làm việc này).';
+      }
+    } finally { busy = false; }
+  };
+})();
+
+initQuiz('#quiz', [
+  ['Ứng dụng muốn gửi dữ liệu qua Ethernet trong AUTOSAR. Nó cần biết gì?', ['IP, cổng và socket đích', 'Chỉ PDU ID (và dữ liệu); SoAd/PduR cấu hình đường đi', 'Địa chỉ MAC của đối tác'], 1,
+    'Tách ứng dụng khỏi đường truyền là lý do có PduR và SoAd.'],
+  ['SoCon UDP có remote wildcard đang RECONNECT. Điều gì làm nó lên ONLINE?', ['SoAd_OpenSoCon được gọi lần nữa', 'Nhận datagram đầu tiên: SoAd học IP:cổng bên gửi', 'Hết 30 s'], 1,
+    'Sau đó datagram từ địa chỉ khác bị filter bỏ, cho tới khi alive supervision hết giờ.'],
+  ['Header 8 byte "00 00 03 00 00 00 00 0A" nghĩa là gì?', ['PDU ID 0x300, 10 byte dữ liệu theo sau', 'PDU ID 0x0A, dài 0x300 byte', 'PDU ID 0x00000300, tổng 10 byte gồm header'], 0,
+    'Big endian: 4 byte đầu là ID, 4 byte sau là độ dài dữ liệu (không tính header).'],
+  ['Với TCP, header nói Length = 20 nhưng mới nhận 12 byte dữ liệu. SoAd làm gì?', ['Báo lỗi header và bỏ', 'Giữ trong bộ đệm gom, chờ đoạn TCP tiếp theo', 'Giao 12 byte cho PduR'], 1,
+    'TCP là dòng byte; ranh giới đoạn không có nghĩa. Với UDP thì trường hợp này là lỗi.'],
+  ['PDU UDP 0x200 tới khi chưa có client TCP. Kết quả?', ['PduR giữ PDU tới khi có client', 'SoAd_IfTransmit(Tx 2) trả E_NOT_OK, gateway thất bại; bản sao cho Com vẫn tới', 'SoAd tự gửi qua UDP'], 1,
+    'Gateway IF trực tiếp không có bộ đệm. PduR thật có thể cấu hình gateway có bộ đệm.'],
+  ['TxConfirmation của một PDU UDP trong dự án nghĩa là gì?', ['Bên kia đã nhận', 'PDU đã được trao cho TcpIp (báo ở SoAd_MainFunction kế tiếp)', 'Switch đã chuyển frame'], 1,
+    'UDP không có ACK. Với TCP, SoAd xác nhận khi đủ byte của PDU được ACK.'],
+  ['Vì sao bài học phải chép SduDataPtr ra trước khi dựng câu trả lời?', ['Vì PduR xóa dữ liệu ngay', 'Vì con trỏ trỏ vào bộ đệm của SoAd/lwIP, chỉ hợp lệ trong callback', 'Vì dữ liệu là big endian'], 1,
+    'Cùng nguyên tắc với DataPtr của EthIf ở bài 10.'],
+]);
+
+initTocSpy();
+initProgress(12);
+</script>
+</body>
+</html>

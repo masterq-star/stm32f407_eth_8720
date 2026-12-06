@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bài 2 · Auto-negotiation và trạng thái link</title>
+<link rel="stylesheet" href="assets/style.css?v=3">
+<style>
+  .lcw { display: grid; grid-template-columns: repeat(16, 1fr); gap: 3px; margin: 8px 0; }
+  .lcw .bit { cursor: pointer; user-select: none; }
+  .lcw .bit.fixed { cursor: default; opacity: .75; }
+  .sim { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 760px) { .sim { grid-template-columns: 1fr; } }
+  .side { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .side h4 { margin: 0 0 8px; font-size: 14.5px; }
+  .side label { display: flex; gap: 8px; align-items: center; font-size: 13.5px; margin: 4px 0; color: var(--text); }
+  .side select { width: 100%; }
+  .result { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 12px; }
+  .result .box { background: #0a0f18; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; text-align: center; }
+  .result .box b { display: block; font-size: 22px; font-family: var(--mono); margin: 2px 0; }
+  .prio { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 0; }
+  .prio span { padding: 4px 10px; border-radius: 7px; background: var(--panel2); border: 1px solid var(--line); font-size: 13px; font-family: var(--mono); transition: all .3s; }
+  .prio span.common { border-color: #2f5a46; color: var(--green); }
+  .prio span.win { background: #173a2c; border-color: var(--green); color: var(--green); box-shadow: 0 0 0 3px rgba(76, 214, 154, .2); }
+  .counters { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+  .counters div { background: var(--panel2); border-radius: 8px; padding: 6px 12px; font-size: 13px; }
+  .counters b { font-family: var(--mono); font-size: 16px; margin-left: 6px; }
+  .tl { position: relative; height: 70px; margin: 18px 6px 4px; }
+  .tl .bar { position: absolute; left: 0; right: 0; top: 30px; height: 6px; background: var(--panel2); border-radius: 99px; }
+  .tl .fill { position: absolute; left: 0; top: 30px; height: 6px; width: 0; background: linear-gradient(90deg, var(--accent), var(--green)); border-radius: 99px; transition: width .5s; }
+  .tl .mk { position: absolute; top: 0; transform: translateX(-50%); font-size: 11.5px; color: var(--muted); text-align: center; white-space: nowrap; transition: color .3s; }
+  .tl .mk::after { content: ''; display: block; width: 2px; height: 14px; background: var(--line); margin: 3px auto 0; }
+  .tl .mk.on { color: var(--amber); }
+  .tl .mk.on::after { background: var(--amber); }
+  .tl .ms { position: absolute; top: 44px; transform: translateX(-50%); font-size: 11px; color: var(--muted); font-family: var(--mono); }
+  /* --- Bai tap code --- */
+  .codeex h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 0; }
+  .codeex h3 .pill { font-weight: 400; }
+  .codeex table { font-size: 13.5px; }
+  .ex-status td:first-child { width: 120px; text-align: center; }
+  .tbl-scroll { overflow-x: auto; max-width: 100%; }
+  .kcalc { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  .kcalc > div { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; min-width: 0; }
+  .kcalc h4 { margin: 0 0 8px; font-size: 14px; }
+  .kcalc label { display: flex; justify-content: space-between; gap: 8px; align-items: center; font-size: 13.5px; margin: 4px 0; }
+  .kcalc input, .kcalc select { width: 130px; }
+  .kcalc .out { font-family: var(--mono); font-size: 13px; margin-top: 8px; color: var(--green); overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">Bài 02 · Auto-negotiation<small>Ethernet trong AUTOSAR</small></div>
+    <div class="progress"><div id="progress-bar"></div></div>
+    <small id="progress-label" style="color:var(--muted);font-size:12px"></small>
+    <nav>
+      <a href="#muc-tieu">Mục tiêu</a>
+      <a href="#xung">1. NLP và FLP</a>
+      <a href="#lcw">2. Link Code Word</a>
+      <a href="#quy-trinh">3. Quy trình bắt tay</a>
+      <a href="#uu-tien">4. Bảng ưu tiên và parallel detection</a>
+      <a href="#mismatch">5. Duplex mismatch</a>
+      <a href="#link">6. Phát hiện cắm/rút cáp</a>
+      <a href="#autosar">7. Liên hệ AUTOSAR</a>
+      <a href="#bai-tap-code">8. Bài tập code</a>
+      <a href="#bai-tap">9. Bài tập trên mạch</a>
+      <a href="#trac-nghiem">10. Tự kiểm tra</a>
+    </nav>
+    <a class="back" href="index.html">← Về lộ trình</a>
+  </aside>
+
+<main>
+  <span class="tag">Phần A · Nền tảng phần cứng</span><span class="tag">~2 giờ</span><span class="tag">cần bài 1</span>
+  <h1>Bài 2: Auto-negotiation và trạng thái link</h1>
+  <p class="lead">Khi cắm cáp, LAN8720A và switch "nói chuyện" với nhau khoảng một giây để chọn tốc độ và duplex. Bài này mổ xẻ cuộc nói chuyện đó, và chuyện gì xảy ra khi nó thất bại.</p>
+
+  <section id="muc-tieu" class="card note">
+    <b>Sau bài này bạn sẽ:</b>
+    <ul style="margin:6px 0 0">
+      <li>Phân biệt xung NLP của 10BASE-T và chùm xung FLP mang Link Code Word.</li>
+      <li>Đọc được ANAR, ANLPAR, ANER và tự suy ra kết quả thỏa thuận theo bảng ưu tiên.</li>
+      <li>Giải thích được parallel detection và vì sao nó gây ra <b>duplex mismatch</b>.</li>
+      <li>Hiểu chuỗi sự kiện từ lúc cắm cáp tới lúc có IP, và vì sao MAC phải được cấu hình lại theo PHY.</li>
+      <li>Biết các API <code>EthTrcv_*</code> tương ứng trong AUTOSAR.</li>
+      <li>Tự viết được các hàm tạo ANAR, giải bảng ưu tiên, đọc PHYSCSR, tính MACCR, phát hiện rớt link và duplex mismatch, có board tự chấm (mục 8).</li>
+    </ul>
+  </section>
+
+  <!-- ============ 1. NLP va FLP ============ -->
+  <h2 id="xung">1. NLP và FLP: tín hiệu khi chưa có dữ liệu</h2>
+  <p>Ngay cả khi không có frame nào, hai đầu cáp vẫn phải biết đầu kia còn sống. Mỗi chuẩn có cách riêng:</p>
+  <table>
+    <tr><th>Tín hiệu</th><th>Ai dùng</th><th>Hình dạng</th><th>Ý nghĩa</th></tr>
+    <tr><td><b>NLP</b> (Normal Link Pulse)</td><td>10BASE-T cũ, không có auto-negotiation</td><td>1 xung ~100 ns, cứ 16 ms ± 8 ms một xung</td><td>"Tôi còn sống". Không mang thông tin gì khác.</td></tr>
+    <tr><td><b>FLP burst</b> (Fast Link Pulse)</td><td>Thiết bị có auto-negotiation (Clause 28)</td><td>Chùm 17 đến 33 xung, dài ~2 ms, lặp lại mỗi 16 ms</td><td>Mang <b>16 bit Link Code Word</b>: tôi làm được những tốc độ nào.</td></tr>
+    <tr><td>Idle đã scramble</td><td>100BASE-TX sau khi link lên</td><td>Tín hiệu MLT-3 liên tục</td><td>Link 100M đang hoạt động.</td></tr>
+  </table>
+  <p>FLP được thiết kế để thiết bị 10BASE-T cũ vẫn hiểu nhầm nó là NLP. Nhờ vậy auto-negotiation <b>tương thích ngược</b>. Trong một chùm FLP, các xung lẻ là <b>xung clock</b> (luôn có, cách nhau 125 µs). Giữa hai xung clock là một vị trí dữ liệu: <b>có xung = bit 1</b>, không có xung = bit 0.</p>
+
+  <div class="demo">
+    <div class="demo-title">Minh họa: mã hóa Link Code Word thành chùm xung FLP</div>
+    <div class="controls">
+      <label>Kiểu tín hiệu <select id="f-kind"><option value="flp">FLP (có auto-negotiation)</option><option value="nlp">NLP (10BASE-T)</option></select></label>
+      <label>Word <input class="mono" id="f-word" value="0x01E1" size="7"></label>
+      <button id="f-board">ANAR của board (0x01E1)</button>
+      <button id="f-switch">Ví dụ từ switch (0x45E1)</button>
+      <button class="primary" id="f-play">▶ Phát chùm xung</button>
+    </div>
+    <div class="svg-scroll"><svg id="f-svg" viewBox="0 0 1000 150" width="100%" style="min-width:820px"></svg></div>
+    <div class="caption" id="f-cap">Nhấp vào ô bit ở mục 2 hoặc nhập Word, rồi bấm <b>Phát chùm xung</b>.</div>
+  </div>
+
+  <!-- ============ 2. Link Code Word ============ -->
+  <h2 id="lcw">2. Link Code Word: nội dung của chùm FLP</h2>
+  <p>16 bit trong chùm FLP chính là giá trị của thanh ghi <b>ANAR (reg 4)</b> mà PHY gửi đi. Những gì PHY nhận từ đầu kia được cất vào <b>ANLPAR (reg 5)</b>. Nhấp vào từng bit để bật/tắt, hình ở mục 1 sẽ đổi theo.</p>
+  <div class="demo">
+    <div class="demo-title">Bộ giải mã ANAR / ANLPAR</div>
+    <div class="lcw" id="lcw-bits"></div>
+    <table id="lcw-table"><thead><tr><th>Bit</th><th>Tên</th><th>Giá trị</th><th>Ý nghĩa</th></tr></thead><tbody></tbody></table>
+  </div>
+  <div class="card warn tight">Selector [4:0] = <code>00001</code> nghĩa là "IEEE 802.3". Bit <b>Ack (14)</b> không có trong ANAR bạn ghi: PHY tự bật nó lên khi đã nhận đủ 3 word giống nhau từ đầu kia. Vì vậy ANLPAR đọc từ switch thường có bit 14 = 1 (ví dụ <code>0x45E1</code>), còn ANAR của board là <code>0x01E1</code>.</div>
+
+  <!-- ============ 3. Quy trinh ============ -->
+  <h2 id="quy-trinh">3. Quy trình bắt tay</h2>
+  <p>Máy trạng thái Arbitration (IEEE 802.3 Clause 28) chạy độc lập trong mỗi PHY. CPU chỉ bật nó lên (BCR bit 12) hoặc yêu cầu chạy lại (BCR bit 9), rồi chờ kết quả.</p>
+  <div class="demo">
+    <div class="demo-title">Minh họa: board và switch trao đổi chùm FLP</div>
+    <div class="controls">
+      <button id="h-reset">↺ Làm lại</button>
+      <button id="h-next">Bước tiếp ›</button>
+      <button class="primary" id="h-play">▶ Chạy hết</button>
+    </div>
+    <div class="svg-scroll"><svg id="h-svg" viewBox="0 0 1000 200" width="100%" style="min-width:760px"></svg></div>
+    <div class="steps" id="h-steps" style="margin-top:10px"></div>
+  </div>
+
+  <!-- ============ 4. Uu tien ============ -->
+  <h2 id="uu-tien">4. Bảng ưu tiên và parallel detection</h2>
+  <p>Khi cả hai bên đều chạy auto-negotiation, mỗi PHY lấy <code>ANAR AND ANLPAR</code> để biết các chế độ chung, rồi chọn chế độ <b>cao nhất</b> theo bảng ưu tiên (Annex 28B):</p>
+  <p class="mono" style="font-size:14px">100BASE-TX full &gt; 100BASE-T4 &gt; 100BASE-TX half &gt; 10BASE-T full &gt; 10BASE-T half</p>
+  <p>Hai bên dùng cùng một bảng và cùng dữ liệu, nên luôn ra <b>cùng một kết quả</b> mà không cần thỏa thuận thêm.</p>
+  <p>Nếu một bên <b>tắt</b> auto-negotiation (ép tốc độ), nó không gửi FLP. Bên còn lại chỉ còn cách <b>parallel detection</b>: nhìn dạng tín hiệu để đoán tốc độ (thấy NLP thì là 10M, thấy idle MLT-3 thì là 100M). Dạng tín hiệu không cho biết duplex, nên chuẩn quy định bên đoán <b>phải chọn half-duplex</b>.</p>
+
+  <div class="demo">
+    <div class="demo-title">Bộ mô phỏng thỏa thuận: thử các cấu hình cho board và switch</div>
+    <div class="controls">
+      <span style="color:var(--muted);font-size:13px">Tình huống mẫu:</span>
+      <button data-preset="normal">Bình thường</button>
+      <button data-preset="only10">Board chỉ quảng bá 10M</button>
+      <button data-preset="force-fd">Board ép 100M full</button>
+      <button data-preset="both-forced">Cả hai ép, lệch duplex</button>
+      <button data-preset="nocommon">Không có chế độ chung</button>
+    </div>
+    <div class="sim">
+      <div class="side" id="side-a"><h4>Board (LAN8720A)</h4></div>
+      <div class="side" id="side-b"><h4>Switch</h4></div>
+    </div>
+    <div class="prio" id="prio"></div>
+    <div class="result">
+      <div class="box">Board chạy<b id="res-a">–</b><span id="res-a2" style="font-size:12.5px;color:var(--muted)"></span></div>
+      <div class="box">Switch chạy<b id="res-b">–</b><span id="res-b2" style="font-size:12.5px;color:var(--muted)"></span></div>
+    </div>
+    <div class="caption" id="sim-cap"></div>
+  </div>
+
+  <!-- ============ 5. Mismatch ============ -->
+  <h2 id="mismatch">5. Duplex mismatch: link vẫn lên nhưng mạng chập chờn</h2>
+  <p>Đây là lỗi khó chịu nhất vì <b>không có gì báo lỗi</b>. Đèn link sáng, ping nhỏ vẫn qua. Chỉ khi tải nặng thì mạng chậm và rớt gói.</p>
+  <ul>
+    <li>Bên <b>full-duplex</b> gửi bất cứ lúc nào, kể cả khi đang nhận.</li>
+    <li>Bên <b>half-duplex</b> coi việc vừa gửi vừa nhận là <b>collision</b>. Nó dừng gửi, phát tín hiệu jam, chờ ngẫu nhiên rồi gửi lại. Nếu collision xảy ra sau 64 byte đầu, nó gọi là <b>late collision</b> và bỏ luôn frame.</li>
+    <li>Bên full-duplex nhận được những frame bị cắt ngang, nên thấy <b>lỗi CRC</b> và frame quá ngắn (runt).</li>
+  </ul>
+  <div class="demo">
+    <div class="demo-title">Minh họa: hai hướng truyền trên cùng một cáp</div>
+    <div class="controls">
+      <label>Board <select id="m-a"><option value="FD">full-duplex</option><option value="HD">half-duplex</option></select></label>
+      <label>Switch <select id="m-b"><option value="HD">half-duplex</option><option value="FD">full-duplex</option></select></label>
+      <label>Tải <input type="range" id="m-load" min="1" max="10" value="5"></label>
+      <button class="primary" id="m-run">▶ Chạy</button>
+      <button id="m-stop">■ Dừng</button>
+    </div>
+    <div class="svg-scroll"><svg id="m-svg" viewBox="0 0 1000 170" width="100%" style="min-width:760px"></svg></div>
+    <div class="counters">
+      <div>Frame gửi thành công<b id="c-ok">0</b></div>
+      <div>Board thấy lỗi CRC<b id="c-crc" style="color:var(--red)">0</b></div>
+      <div>Switch thấy collision<b id="c-col" style="color:var(--amber)">0</b></div>
+      <div>Late collision (frame mất)<b id="c-late" style="color:var(--red)">0</b></div>
+    </div>
+    <div class="caption" id="m-cap">Mặc định là tình huống mismatch: board full, switch half. Bấm <b>Chạy</b>, rồi thử đổi cả hai thành full-duplex để so sánh.</div>
+  </div>
+
+  <!-- ============ 6. Link ============ -->
+  <h2 id="link">6. Phát hiện cắm/rút cáp: từ PHY lên tới lwIP</h2>
+  <p>PHY tự biết khi link lên hoặc xuống, nhưng dự án này <b>không dùng ngắt từ PHY</b>. Trên LAN8720A, chân nINT dùng chung với REFCLKO; module có thạch anh 25 MHz thường dùng chân này để xuất xung 50 MHz cho STM32, nên không còn làm chân ngắt được. Phần mềm phải hỏi định kỳ. Trong <code>LWIP/App/lwip.c</code>, <code>MX_LWIP_Process()</code> gọi <code>Ethernet_Link_Periodic_Handle()</code>, cứ 100 ms gọi <code>ethernet_link_check_state()</code> một lần.</p>
+  <div class="demo">
+    <div class="demo-title">Minh họa: chuỗi sự kiện khi cắm cáp (thời gian điển hình, tự đo ở bài tập 2.2)</div>
+    <div class="controls">
+      <button class="primary" id="t-plug">▶ Cắm cáp</button>
+      <button id="t-unplug">✂ Rút cáp</button>
+    </div>
+    <div class="tl" id="tl"></div>
+    <div class="steps" id="t-steps"></div>
+  </div>
+
+  <h3>Vì sao MAC phải được cấu hình lại?</h3>
+  <p>PHY và MAC là hai chip riêng. Auto-negotiation chỉ xảy ra trong PHY, còn MAC của STM32 có thanh ghi <code>MACCR</code> riêng với bit <b>FES</b> (bit 14: 100M) và <b>DM</b> (bit 11: full-duplex). Nếu PHY chạy 10M mà MAC vẫn để 100M, hoặc PHY half mà MAC full, thì frame bị hỏng ngay trong board. Vì vậy <code>ethernet_link_check_state()</code> đọc kết quả từ PHY rồi gọi <code>HAL_ETH_SetMACConfig()</code>.</p>
+  <div class="card warn">
+    <b>Lỗ hổng của cách hỏi định kỳ.</b> Hàm này chỉ cấu hình MAC khi thấy chuyển từ "link down" sang "link up". Nếu cáp bị rút rồi cắm lại <b>trong vòng dưới 100 ms</b> giữa hai lần hỏi, nó không bao giờ thấy "down". Nếu lần thỏa thuận mới ra kết quả khác (ví dụ chuyển sang cắm vào một thiết bị 10M), MAC sẽ <b>giữ cấu hình cũ</b>. Bit latched-low của BSR (bài 1) sinh ra để bắt đúng trường hợp này, nhưng <code>LAN8742_GetLinkState()</code> đọc BSR hai lần và bỏ qua lần đầu.
+  </div>
+
+  <!-- ============ 7. AUTOSAR ============ -->
+  <h2 id="autosar">7. Liên hệ AUTOSAR</h2>
+  <p>Mọi thứ trong bài này thuộc module <b>EthTrcv</b> (driver cho PHY). Các API tương ứng:</p>
+  <table>
+    <tr><th>API AUTOSAR (EthTrcv)</th><th>Thanh ghi LAN8720A</th><th>Trong dự án hiện tại</th></tr>
+    <tr><td><code>EthTrcv_SetTransceiverMode(Idx, ETHTRCV_MODE_ACTIVE / DOWN)</code></td><td>BCR bit 11 (power down)</td><td>–</td></tr>
+    <tr><td><code>EthTrcv_StartAutoNegotiation(Idx)</code></td><td>BCR bit 12 + bit 9</td><td><code>LAN8742_StartAutoNego()</code></td></tr>
+    <tr><td><code>EthTrcv_GetLinkState(Idx, &amp;state)</code><br><small>ETHTRCV_LINK_STATE_ACTIVE / DOWN</small></td><td>BSR bit 2</td><td><code>LAN8742_GetLinkState()</code></td></tr>
+    <tr><td><code>EthTrcv_GetBaudRate(Idx, &amp;rate)</code><br><small>ETHTRCV_BAUD_RATE_10MBIT / 100MBIT</small></td><td>PHYSCSR [4:2]</td><td>gộp trong <code>LAN8742_GetLinkState()</code></td></tr>
+    <tr><td><code>EthTrcv_GetDuplexMode(Idx, &amp;mode)</code><br><small>ETHTRCV_DUPLEX_MODE_HALF / FULL</small></td><td>PHYSCSR [4:2]</td><td>gộp trong <code>LAN8742_GetLinkState()</code></td></tr>
+  </table>
+  <p>Cấu hình tĩnh của EthTrcv có các tham số như <code>EthTrcvAutoNegotiationEnabled</code>, <code>EthTrcvBaudRate</code>, <code>EthTrcvDuplexMode</code>. Chúng tương đương việc ghi BCR/ANAR lúc khởi động.</p>
+  <p>Luồng báo link thay đổi trong AUTOSAR thay cho <code>ethernet_link_check_state()</code>:</p>
+<pre><code>EthIf_MainFunctionState()            <span style="color:#7f8ea8">/* chay dinh ky, giong Ethernet_Link_Periodic_Handle */</span>
+  └─ EthTrcv_GetLinkState()          <span style="color:#7f8ea8">/* EthTrcv doc BSR qua EthIf_ReadMii -> Eth_ReadMii */</span>
+  └─ neu doi trang thai:
+       EthSM_TrcvLinkStateChg(NetworkHandle, ETHTRCV_LINK_STATE_ACTIVE)
+         └─ EthSM chuyen trang thai, bao ComM va TcpIp (bai 11)</code></pre>
+  <div class="card note tight">Trên xe hơi, PHY thường là <b>100BASE-T1</b> (một đôi dây) thay vì 100BASE-TX. Ở đó tốc độ thường cố định và hai đầu được cấu hình sẵn vai trò master/slave, nên auto-negotiation kiểu Clause 28 trong bài này ít khi dùng. Tuy vậy, ý tưởng "PHY báo link, phần mềm phản ứng, MAC phải khớp với PHY" vẫn giữ nguyên.</div>
+
+    <!-- ============ 8. Bai tap code ============ -->
+  <h2 id="bai-tap-code">8. Bài tập code</h2>
+  <p>Các bài ở mục 9 cho bạn quan sát auto-negotiation. Mục này bắt bạn tự viết lại phần "bộ não" của nó: tạo ANAR, giải bảng ưu tiên, đọc PHYSCSR, cấu hình MACCR cho khớp, phát hiện rớt link và duplex mismatch. Board tự chấm từng hàm.</p>
+  <div class="card note tight">
+    <b>Cách làm</b>
+    <ol style="margin:6px 0 0">
+      <li>Mở <code>App/Lessons/L02_Autoneg/l02_autoneg.c</code>, tìm khu vực <code>BAI TAP CODE</code>. Mỗi hàm đang trả về <code>EX_UNIMPL_U32</code> ("chưa làm"). Xóa dòng đó rồi viết code của bạn. Không cần sửa phần <code>KHU VUC CHAM BAI</code>.</li>
+      <li>Đặt <code>LESSON_ID 2</code>, build, nạp và chạy.</li>
+      <li>Thêm <code>l02_ex</code> và <code>l02_ex_done</code> vào Live Expressions (Number Format → Decimal cho mảng <code>uint8_t</code>).</li>
+      <li>Muốn chấm lại mà không nạp, ghi <code>l02_cmd = 99</code>.</li>
+    </ol>
+  </div>
+  <div class="tbl-scroll"></div>
+  <p>Mã chế độ dùng chung trong bài (giống <code>dbg_link_state</code>): <code>MODE_NONE</code> = 1, <code>MODE_100FD</code> = 2, <code>MODE_100HD</code> = 3, <code>MODE_10FD</code> = 4, <code>MODE_10HD</code> = 5. Bài offline chấm ngay trong <code>L02_Init()</code>. Bài online chấm lại mỗi 500 ms trên giá trị thật vừa đọc từ PHY và MAC, so với code tham chiếu. Khi một bài ĐẠT, module dùng luôn hàm của bạn thay cho code tham chiếu (cột cuối). Khi còn TODO, module chạy y như trước.</p>
+  <div class="tbl-scroll"></div>
+
+  <div class="card codeex">
+    <h3>Bài code 2.1 · Tạo giá trị ANAR <span class="pill g">cơ bản</span><span class="pill">offline</span></h3>
+    <p><b>Mục tiêu:</b> nhớ vị trí các bit trong Link Code Word và vì sao selector luôn là <code>00001</code>.</p>
+<pre><code>static uint32_t Anar_Build(uint32_t maxSpeed, uint8_t fullDuplex, uint8_t pause);</code></pre>
+    <p>Quảng bá <b>mọi</b> chế độ có tốc độ không vượt <code>maxSpeed</code> (chọn 100 thì có cả 10). <code>fullDuplex</code> khác 0 thì thêm các chế độ full. <code>pause</code> khác 0 thì bật bit 10. <code>maxSpeed</code> khác 10 và 100 thì trả <code>0x0001</code>.</p>
+    <div class="tbl-scroll"></div>
+    <label class="check"><input type="checkbox" id="c021"><span><code>l02_ex[0]</code> = 1. Ghi <code>l02_cmd = 1</code> rồi <code>3</code>: <code>l02_anar</code> lần lượt là <code>0x0061</code> và <code>0x01E1</code>, lần này do hàm của bạn tạo ra</span></label>
+    <details><summary>Gợi ý</summary>
+      <ol>
+        <li>Bắt đầu từ <code>0x0001</code>, rồi OR dần các bit <code>AN_10HD</code>, <code>AN_10FD</code>, <code>AN_100HD</code>, <code>AN_100FD</code> đã định nghĩa ở đầu file.</li>
+        <li>Kiểm tra <code>maxSpeed</code> không hợp lệ trước tiên và trả về ngay.</li>
+      </ol>
+    </details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint32_t Anar_Build(uint32_t maxSpeed, uint8_t fullDuplex, uint8_t pause)
+{
+  uint32_t v = 0x0001U;                       /* selector 00001 = IEEE 802.3 */
+  if (maxSpeed != 10U &amp;&amp; maxSpeed != 100U) return 0x0001U;
+  v |= AN_10HD;
+  if (fullDuplex) v |= AN_10FD;
+  if (maxSpeed == 100U)
+  {
+    v |= AN_100HD;
+    if (fullDuplex) v |= AN_100FD;
+  }
+  if (pause) v |= (1U &lt;&lt; 10);
+  return v;
+}</code></pre>
+      <p>Selector [4:0] = <code>00001</code> báo đây là Link Code Word của IEEE 802.3. Không có selector đúng, đầu kia không hiểu các bit còn lại. Bit 14 (Ack) không được đặt vì PHY tự bật nó khi bắt tay.</p>
+    </details>
+  </div>
+
+  <div class="card codeex">
+    <h3>Bài code 2.2 · Giải bảng ưu tiên <span class="pill g">cơ bản</span><span class="pill">offline + online</span></h3>
+    <p><b>Mục tiêu:</b> tự làm đúng việc mà máy trạng thái AN trong PHY làm ở bước Priority Resolution (mục 3, mục 4).</p>
+<pre><code>static uint32_t An_Resolve(uint16_t anar, uint16_t anlpar);   /* tra ve MODE_xxx */</code></pre>
+    <div class="tbl-scroll"></div>
+    <label class="check"><input type="checkbox" id="c022"><span><code>l02_ex[1]</code> = 1, <code>l02_expected</code> = 2. Thử <code>l02_cmd = 1</code>: <code>l02_expected</code> thành 4</span></label>
+    <details><summary>Gợi ý</summary>
+      <ol>
+        <li>AND hai thanh ghi, rồi AND thêm <code>AN_TECH</code> để bỏ selector, Pause, Ack.</li>
+        <li>Kiểm tra từ chế độ cao nhất xuống, gặp bit nào bật thì trả về ngay.</li>
+      </ol>
+    </details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint32_t An_Resolve(uint16_t anar, uint16_t anlpar)
+{
+  uint16_t common = anar &amp; anlpar &amp; AN_TECH;   /* chi bit 5..8 */
+  if (common &amp; AN_100FD) return MODE_100FD;
+  if (common &amp; AN_100HD) return MODE_100HD;
+  if (common &amp; AN_10FD)  return MODE_10FD;
+  if (common &amp; AN_10HD)  return MODE_10HD;
+  return MODE_NONE;
+}</code></pre>
+      <p>Thứ tự các câu <code>if</code> chính là bảng ưu tiên. Xét sai thứ tự, ví dụ 10FD trước 100HD, thì vector <code>(0x00E1, 0x40E1)</code> sẽ báo SAI: chế độ chung là 100HD, 10FD, 10HD và đáp án đúng là 100HD. Biến <code>common</code> giống hệt <code>l02_common</code> trong Live Expressions. Bảng chuẩn (Annex 28B) còn 100BASE-T4 nằm giữa 100FD và 100HD; LAN8720A không hỗ trợ T4 nên bài bỏ qua.</p>
+    </details>
+  </div>
+
+  <div class="card codeex">
+    <h3>Bài code 2.3 · PHY đang chạy chế độ nào? <span class="pill g">cơ bản</span><span class="pill">offline + online</span></h3>
+    <p><b>Mục tiêu:</b> đọc kết quả thật từ thanh ghi riêng của hãng. BSR chỉ cho biết có link hay không; tốc độ và duplex thực tế của LAN8720A nằm ở PHYSCSR (reg 31), trường Speed Indication [4:2].</p>
+<pre><code>static uint32_t Physcsr_ToMode(uint16_t physcsr);</code></pre>
+    <div class="tbl-scroll"></div>
+    <label class="check"><input type="checkbox" id="c023"><span><code>l02_ex[2]</code> = 1, <code>l02_phy_mode</code> bằng <code>dbg_link_state</code></span></label>
+    <details><summary>Gợi ý</summary>
+      <ol>
+        <li>Lấy 3 bit: <code>(physcsr &gt;&gt; 2) &amp; 7</code>.</li>
+        <li>Chỉ 4 giá trị 1, 2, 5, 6 có nghĩa: bit 4 của thanh ghi là duplex (1 = full), bit 3..2 là tốc độ (01 = 10M, 10 = 100M).</li>
+      </ol>
+    </details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint32_t Physcsr_ToMode(uint16_t physcsr)
+{
+  switch ((physcsr &gt;&gt; 2) &amp; 0x7U)               /* Speed Indication [4:2] */
+  {
+    case 1:  return MODE_10HD;                 /* 001 */
+    case 5:  return MODE_10FD;                 /* 101 */
+    case 2:  return MODE_100HD;                /* 010 */
+    case 6:  return MODE_100FD;                /* 110 */
+    default: return MODE_NONE;
+  }
+}</code></pre>
+      <p>Đây cũng là cách <code>LAN8742_GetLinkState()</code> trong driver BSP biết tốc độ sau khi AN xong. Trong AUTOSAR, việc này nằm trong <code>EthTrcv_GetBaudRate()</code> và <code>EthTrcv_GetDuplexMode()</code>.</p>
+    </details>
+  </div>
+
+  <div class="card codeex">
+    <h3>Bài code 2.4 · MACCR phải bằng bao nhiêu? <span class="pill a">trung bình</span><span class="pill">offline + online</span></h3>
+    <p><b>Mục tiêu:</b> tự làm phần việc của <code>HAL_ETH_SetMACConfig()</code> sau khi link lên: đặt bit FES (bit 14, 100M) và DM (bit 11, full-duplex) của MAC theo kết quả của PHY, không đụng vào các bit khác.</p>
+<pre><code>static uint32_t Mac_ExpectedMaccr(uint32_t maccr, uint32_t mode);</code></pre>
+    <div class="tbl-scroll"></div>
+    <p>Phần online gọi hàm với <code>ETH-&gt;MACCR</code> thật và <code>l02_phy_mode</code>. Khi ĐẠT, <code>l02_mac_matches_phy</code> = 1 nghĩa là "hàm của bạn tính ra đúng giá trị MACCR đang có", tức lwIP đã cấu hình MAC khớp với PHY.</p>
+    <label class="check"><input type="checkbox" id="c024"><span><code>l02_ex[3]</code> = 1. Ghi <code>l02_cmd = 1</code>, đợi link lên lại: <code>l02_mac_matches_phy</code> vẫn là 1 (MAC đã chuyển sang 10M)</span></label>
+    <details><summary>Gợi ý</summary>
+      <ol>
+        <li>Xóa cả hai bit trước: <code>maccr &amp; ~(ETH_MACCR_FES | ETH_MACCR_DM)</code>, rồi OR lại các bit cần.</li>
+        <li>Chế độ không hợp lệ: trả nguyên <code>maccr</code>, không được xóa gì.</li>
+      </ol>
+    </details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint32_t Mac_ExpectedMaccr(uint32_t maccr, uint32_t mode)
+{
+  switch (mode)
+  {
+    case MODE_100FD: return maccr | ETH_MACCR_FES | ETH_MACCR_DM;
+    case MODE_100HD: return (maccr | ETH_MACCR_FES) &amp; ~ETH_MACCR_DM;
+    case MODE_10FD:  return (maccr &amp; ~ETH_MACCR_FES) | ETH_MACCR_DM;
+    case MODE_10HD:  return maccr &amp; ~(ETH_MACCR_FES | ETH_MACCR_DM);
+    default:         return maccr;              /* khong ro che do: khong dong vao */
+  }
+}</code></pre>
+      <p>Lỗi hay gặp là chỉ OR mà quên xóa, nên chuyển từ 100M xuống 10M thì FES vẫn còn. Vector <code>0xFFFFFFFF</code> bắt đúng lỗi này. Vector cuối bắt lỗi ngược lại: xóa FES/DM cả khi không biết chế độ.</p>
+    </details>
+  </div>
+
+  <div class="card codeex">
+    <h3>Bài code 2.5 · Phát hiện rớt link từ hai lần đọc BSR <span class="pill a">trung bình</span><span class="pill">offline</span></h3>
+    <p><b>Mục tiêu:</b> dùng đúng ngữ nghĩa latched-low (bài 1, mục 6). Lần đọc thứ nhất cho biết link <b>có từng rớt</b> kể từ lần đọc trước, lần đọc thứ hai cho biết <b>hiện tại</b>.</p>
+<pre><code>enum { LINK_EV_NONE = 0, LINK_EV_DOWN = 1, LINK_EV_UP = 2, LINK_EV_FLAP = 3 };
+static uint32_t Bsr_LinkEvent(uint16_t read1, uint16_t read2, uint8_t prevUp);</code></pre>
+    <div class="tbl-scroll"></div>
+    <p>Khi ĐẠT, vòng 20 ms của module dùng hàm này: DOWN và FLAP tăng <code>l02_link_down_cnt</code>, UP và FLAP tăng <code>l02_link_up_cnt</code>, FLAP tăng thêm <code>l02_flap_cnt</code>.</p>
+    <label class="check"><input type="checkbox" id="c025"><span><code>l02_ex[4]</code> = 1. Rút và cắm cáp vài lần: các bộ đếm vẫn tăng đúng</span></label>
+    <details><summary>Gợi ý</summary>
+      <ol>
+        <li>Chỉ quan tâm bit 2 (<code>BSR_LINK</code>) của mỗi lần đọc.</li>
+        <li>Tách hai trường hợp <code>prevUp</code>. Khi đang lên, xét <code>read2</code> trước: hiện tại xuống thì là DOWN, không cần biết <code>read1</code>.</li>
+      </ol>
+    </details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint32_t Bsr_LinkEvent(uint16_t read1, uint16_t read2, uint8_t prevUp)
+{
+  uint8_t l1 = (read1 &amp; BSR_LINK) ? 1U : 0U;   /* gia tri chot: 0 neu tung rot */
+  uint8_t l2 = (read2 &amp; BSR_LINK) ? 1U : 0U;   /* trang thai hien tai */
+  if (prevUp)
+  {
+    if (!l2) return LINK_EV_DOWN;
+    if (!l1) return LINK_EV_FLAP;
+    return LINK_EV_NONE;
+  }
+  return l2 ? LINK_EV_UP : LINK_EV_NONE;
+}</code></pre>
+      <p>FLAP là trường hợp mà <code>LAN8742_GetLinkState()</code> bỏ qua vì nó vứt kết quả lần đọc đầu. Đây cũng là lỗ hổng ở mục 6: MAC có thể không được cấu hình lại sau một lần rớt ngắn. Nếu lwIP đọc BSR ngay sau lần rớt và trước code của bạn, chốt đã bị xóa và bạn sẽ không thấy FLAP (xem bài 2.5 ở mục 9).</p>
+    </details>
+  </div>
+
+  <div class="card codeex">
+    <h3>Bài code 2.6 · Bộ phát hiện duplex mismatch <span class="pill r">nâng cao</span><span class="pill">offline + online</span></h3>
+    <p><b>Mục tiêu:</b> gộp kiến thức mục 4 và 5 thành một tính năng chẩn đoán chạy thật: nhìn cấu hình (BCR, ANER) để biết có <b>nguy cơ</b> mismatch, nhìn bộ đếm lỗi của MAC để biết nó <b>đang xảy ra</b>.</p>
+<pre><code>static uint32_t Duplex_Check(uint16_t bcr, uint16_t aner, uint32_t mode, uint32_t rxErrDelta);
+/* 0 = OK, 1 = co nguy co, 2 = co nguy co va dang co loi CRC/alignment */</code></pre>
+    <p>Không có link (mode không phải 2..5) thì trả 0. Có <b>nguy cơ</b> khi có một trong ba điều kiện: (a) AN tắt (BCR bit 12 = 0) và đang full-duplex, vì đầu kia sẽ parallel detect ra half; (b) AN bật nhưng ANER bit 0 = 0, tức đầu kia không chạy AN và chính ta đã phải parallel detect; (c) ANER bit 4 = 1 (parallel detection fault). <code>rxErrDelta</code> là số lỗi CRC + alignment MAC đếm thêm trong 500 ms vừa qua.</p>
+    <div class="tbl-scroll"></div>
+    <label class="check"><input type="checkbox" id="c026"><span><code>l02_ex[5]</code> = 1. Ghi <code>l02_cmd = 4</code>: <code>l02_duplex_warn</code> = 1, lên 2 khi chạy nhiều cửa sổ <code>ping -l 1400 -t 192.168.0.110</code>. Ghi <code>l02_cmd = 3</code>: về 0</span></label>
+    <details><summary>Gợi ý</summary>
+      <ol>
+        <li>Lọc trường hợp không có link trước tiên.</li>
+        <li>Tính hai cờ <code>fd</code> (mode là 100FD hoặc 10FD) và <code>an</code> (<code>BCR_AN_EN</code>), rồi ghép ba điều kiện bằng OR.</li>
+        <li>Đừng báo lỗi chỉ vì <code>rxErrDelta &gt; 0</code>: lỗi CRC cũng có thể do cáp xấu.</li>
+      </ol>
+    </details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint32_t Duplex_Check(uint16_t bcr, uint16_t aner, uint32_t mode, uint32_t rxErrDelta)
+{
+  uint8_t fd, an, risk;
+  if (mode != MODE_100FD &amp;&amp; mode != MODE_100HD &amp;&amp; mode != MODE_10FD &amp;&amp; mode != MODE_10HD) return 0U;
+  fd = (mode == MODE_100FD || mode == MODE_10FD) ? 1U : 0U;
+  an = (bcr &amp; BCR_AN_EN) ? 1U : 0U;
+  risk = 0U;
+  if (!an &amp;&amp; fd) risk = 1U;                    /* (a) ta ep full, doi phuong se doan half */
+  if (an &amp;&amp; !(aner &amp; 0x0001U)) risk = 1U;      /* (b) doi phuong khong chay AN */
+  if (aner &amp; 0x0010U) risk = 1U;               /* (c) parallel detection fault */
+  if (!risk) return 0U;
+  return (rxErrDelta &gt; 0U) ? 2U : 1U;
+}</code></pre>
+      <p>Bộ đếm MMC không tự xóa khi đọc, nên module tự lấy hiệu giữa hai lần đọc để có <code>rxErrDelta</code>. Vì tính theo từng cửa sổ 500 ms, khi tải ngắt quãng <code>l02_duplex_warn</code> sẽ nhảy qua lại giữa 1 và 2; đó là đúng thiết kế. Một bộ chẩn đoán thật có thể giữ mức 2 trong vài giây.</p>
+    </details>
+  </div>
+
+  <div class="demo">
+    <div class="demo-title">Máy tính tự kiểm: nhập giá trị đọc từ board, so với kết quả hàm của bạn</div>
+    <div class="kcalc">
+      <div>
+        <h4>Bài code 2.1</h4>
+        <label>maxSpeed <select id="k2-sp"><option>100</option><option>10</option><option>1000</option></select></label>
+        <label>fullDuplex <select id="k2-fd"><option value="1">1</option><option value="0">0</option></select></label>
+        <label>pause <select id="k2-pa"><option value="0">0</option><option value="1">1</option></select></label>
+        <div class="out" id="k2-out1"></div>
+      </div>
+      <div>
+        <h4>Bài code 2.2 và 2.3</h4>
+        <label>ANAR <input class="mono" id="k2-anar" value="0x01E1"></label>
+        <label>ANLPAR <input class="mono" id="k2-anlpar" value="0x45E1"></label>
+        <label>PHYSCSR <input class="mono" id="k2-physcsr" value="0x1058"></label>
+        <div class="out" id="k2-out2"></div>
+      </div>
+      <div>
+        <h4>Bài code 2.4</h4>
+        <label>MACCR <input class="mono" id="k2-maccr" value="0x0000C80C"></label>
+        <label>mode <select id="k2-mode"><option value="2">2 · 100FD</option><option value="3">3 · 100HD</option><option value="4">4 · 10FD</option><option value="5">5 · 10HD</option><option value="1">1 · không rõ</option></select></label>
+        <div class="out" id="k2-out3"></div>
+      </div>
+    </div>
+    <div class="caption">Dán <code>l02_anar</code>, <code>l02_anlpar</code>, <code>l02_physcsr</code> từ Live Expressions vào đây để xem đáp án đúng cho trạng thái hiện tại của board, rồi so với <code>l02_expected</code>, <code>l02_phy_mode</code>.</div>
+  </div>
+
+  <!-- ============ 9. Bai tap ============ -->
+  <h2 id="bai-tap">9. Bài tập trên mạch</h2>
+  <p>Đánh dấu các mục khi làm xong. Tiến độ được lưu trong trình duyệt và hiện trên trang lộ trình.</p>
+  <div class="card note tight">Đặt <code>LESSON_ID 2</code> trong <code>App/lesson_select.h</code>, build và nạp. Code nằm ở <code>App/Lessons/L02_Autoneg/l02_autoneg.c</code>. Từ bài này, đọc/ghi PHY dùng hàm chung <code>Phy_Read</code>/<code>Phy_Write</code> trong <code>App/Common/phy.c</code> (bọc HAL); bạn có thể thay bằng <code>Mii_Read</code> của mình. Ra lệnh bằng biến <code>l02_cmd</code> trong Live Expressions.</div>
+
+  <div class="card exercise">
+    <h3 data-num="2.1">Đọc kết quả thỏa thuận</h3>
+    <p>Xem <code>l02_anar</code>, <code>l02_anlpar</code>, <code>l02_aner</code> ở dạng Hex. Dán vào bộ giải mã ở mục 2, rồi nhập các chế độ vào bộ mô phỏng ở mục 4.</p>
+    <label class="check"><input type="checkbox" id="e21a"><span>Switch quảng bá những chế độ nào? Có bit Pause (10) không?</span></label>
+    <label class="check"><input type="checkbox" id="e21b"><span><code>l02_expected</code> (theo bảng ưu tiên) bằng <code>l02_phy_mode</code> (PHY thực sự chạy) và bằng <code>l02_mac_mode</code></span></label>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="2.2">Đo thời gian auto-negotiation</h3>
+    <p>Ghi <code>l02_cmd = 6</code> (restart AN) vài lần và ghi lại <code>l02_an_time_ms</code>. Sau đó rút cáp, đợi 2 giây, cắm lại và xem giá trị mới.</p>
+    <label class="check"><input type="checkbox" id="e22a"><span>Ghi lại thời gian khi restart AN và khi cắm cáp. Cái nào lâu hơn, vì sao?</span></label>
+    <details><summary>Gợi ý</summary><p>Khi cắm cáp, PHY còn phải phát hiện có tín hiệu (energy detect) trước khi bắt đầu gửi FLP, và switch cũng phải chạy lại AN ở cổng của nó. Phần lớn thời gian nằm ở bộ đếm <b>link_fail_inhibit</b> (750–1000 ms) chờ link 100M ổn định.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="2.3">Chỉ quảng bá 10M</h3>
+    <p>Ghi <code>l02_cmd = 1</code>. ANAR thành <code>0x0061</code> (chỉ 10HD và 10FD). Chạy <code>ping -t 192.168.0.110</code> trên PC trong lúc làm.</p>
+    <label class="check"><input type="checkbox" id="e23a"><span><code>dbg_link_state</code> = 4 (10M FD), và <code>l02_mac_mode</code> cũng thành 4: lwIP đã cấu hình lại MAC</span></label>
+    <label class="check"><input type="checkbox" id="e23b"><span>Ghi <code>l02_cmd = 3</code> để quay về 100M FD</span></label>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="2.4">Tạo duplex mismatch</h3>
+    <p>Ghi <code>l02_cmd = 4</code>: tắt AN, ép 100M full-duplex. Switch phải dùng parallel detection và sẽ chạy 100M <b>half</b>. Tạo tải lớn từ PC: <code>ping -l 1400 -t 192.168.0.110</code> trên vài cửa sổ cùng lúc.</p>
+    <label class="check"><input type="checkbox" id="e24a"><span><code>l02_partner_an_able</code> = 0 (PHY không thấy switch chạy AN nữa vì chính nó đã tắt AN)</span></label>
+    <label class="check"><input type="checkbox" id="e24b"><span><code>l02_rx_crc_err</code> hoặc <code>l02_rx_align_err</code> tăng dần khi có tải. Ghi lại tỷ lệ mất gói của ping</span></label>
+    <label class="check"><input type="checkbox" id="e24c"><span>Ghi <code>l02_cmd = 3</code> để sửa, bộ đếm lỗi ngừng tăng</span></label>
+    <details><summary>Nếu không thấy lỗi?</summary><p>Ping chỉ gửi một gói rồi chờ trả lời, nên hai bên ít khi gửi cùng lúc. Cần tải hai chiều đồng thời: chạy nhiều cửa sổ ping, hoặc dùng iperf (UDP) nếu có. Một số switch rẻ cũng ép full-duplex khi thấy 100M, khi đó sẽ không có mismatch. Thử thêm <code>l02_cmd = 5</code> (ép board half-duplex) để thấy <code>l02_tx_collision</code> tăng.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="2.5">Đếm số lần rớt link</h3>
+    <p>Rút và cắm cáp vài lần, có lần thật nhanh (dưới 0.1 giây).</p>
+    <label class="check"><input type="checkbox" id="e25a"><span><code>l02_link_down_cnt</code> tăng đúng số lần rút. Lần rút nhanh có bị bỏ sót không?</span></label>
+    <details><summary>Câu hỏi: code đọc BSR mỗi 20 ms mà vẫn có thể bỏ sót, vì sao?</summary><p>lwIP cũng đọc BSR mỗi 100 ms (qua <code>LAN8742_GetLinkState()</code>). Lần đọc đó xóa chốt latched-low. Nếu lwIP đọc ngay sau lần rớt link và trước code của bạn, bạn chỉ thấy bit 2 = 1. Muốn đếm chính xác, cần <b>một chỗ duy nhất</b> đọc BSR và chia sẻ kết quả cho mọi nơi khác. Đó chính là lý do AUTOSAR chỉ cho EthTrcv đọc PHY.</p></details>
+  </div>
+
+  <!-- ============ 10. Trac nghiem ============ -->
+  <h2 id="trac-nghiem">10. Tự kiểm tra</h2>
+  <div class="card quiz" id="quiz"></div>
+
+  <footer>Bài trước: <a href="lesson01-mac-phy-mdio.html">Bài 1 · MAC, PHY, RMII và MDIO</a> · Bài sau: <a href="lesson03-dma-descriptor.html">Bài 3 · DMA descriptor</a></footer>
+</main>
+</div>
+
+<script src="assets/common.js?v=3"></script>
+<script>
+const $ = s => document.querySelector(s);
+
+/* =========================================================
+   Dinh nghia bit cua Link Code Word (ANAR / ANLPAR)
+   ========================================================= */
+const LCW = [
+  [0, 'S0', 'Selector [4:0] = 00001: IEEE 802.3'], [1, 'S1', ''], [2, 'S2', ''], [3, 'S3', ''], [4, 'S4', ''],
+  [5, '10HD', '10BASE-T half-duplex'], [6, '10FD', '10BASE-T full-duplex'],
+  [7, '100HD', '100BASE-TX half-duplex'], [8, '100FD', '100BASE-TX full-duplex'],
+  [9, 'T4', '100BASE-T4 (LAN8720A không hỗ trợ)'], [10, 'Pause', 'Hỗ trợ khung PAUSE (điều khiển luồng)'],
+  [11, 'AsymP', 'Pause bất đối xứng'], [12, 'res', 'Dự trữ'], [13, 'RF', 'Remote Fault: báo đầu kia có lỗi'],
+  [14, 'Ack', 'Đã nhận được word của đối phương (PHY tự bật)'], [15, 'NP', 'Còn Next Page (gửi thêm word)'],
+];
+let word = 0x01E1;
+const wordListeners = [];
+function setWord(v) {
+  word = v & 0xFFFF;
+  $('#f-word').value = hex(word);
+  wordListeners.forEach(f => f());
+}
+
+/* =========================================================
+   2. Bo giai ma Link Code Word
+   ========================================================= */
+(() => {
+  const bitsEl = $('#lcw-bits'), tbody = $('#lcw-table tbody');
+  function render() {
+    bitsEl.innerHTML = '';
+    for (let b = 15; b >= 0; b--) {
+      const d = document.createElement('div');
+      const fixed = b <= 4;
+      d.className = 'bit' + ((word >> b) & 1 ? ' on' : '') + (fixed ? ' fixed' : '');
+      d.innerHTML = `${(word >> b) & 1}<small>${b}·${LCW[b][1]}</small>`;
+      if (!fixed) d.onclick = () => setWord(word ^ (1 << b));
+      bitsEl.appendChild(d);
+    }
+    const rows = [['4:0', 'Selector', bin(word & 31, 5), (word & 31) === 1 ? 'IEEE 802.3' : 'Không phải 802.3!']];
+    for (let b = 5; b <= 15; b++) rows.push([b, LCW[b][1], (word >> b) & 1, LCW[b][2]]);
+    tbody.innerHTML = rows.map(([b, n, v, m]) => `<tr style="${v == 1 && b !== '4:0' ? 'color:var(--green)' : ''}"><td class="mono">${b}</td><td>${n}</td><td class="mono">${v}</td><td>${m}</td></tr>`).join('');
+  }
+  wordListeners.push(render);
+})();
+
+/* =========================================================
+   1. Chum xung FLP / NLP
+   ========================================================= */
+(() => {
+  const svg = $('#f-svg'), cap = $('#f-cap');
+  const X0 = 40, W = 920, BASE = 110, H = 70;
+  let token = 0;
+  function draw(highlight = -1) {
+    svg.innerHTML = '';
+    svg.appendChild(svgEl('line', { x1: X0, y1: BASE, x2: X0 + W, y2: BASE, stroke: '#3a4a66' }));
+    const kind = $('#f-kind').value;
+    if (kind === 'nlp') {
+      [0.1, 0.55].forEach((p, i) => {
+        const x = X0 + W * p;
+        svg.appendChild(svgEl('rect', { x: x - 2, y: BASE - H, width: 4, height: H, fill: '#4fb3ff' }));
+        svg.appendChild(svgEl('text', { x, y: BASE + 22, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 12 }, `NLP ${i + 1}`));
+      });
+      svg.appendChild(svgEl('line', { x1: X0 + W * 0.1, y1: 22, x2: X0 + W * 0.55, y2: 22, stroke: '#ffb84d', 'marker-end': '' }));
+      svg.appendChild(svgEl('text', { x: X0 + W * 0.325, y: 16, 'text-anchor': 'middle', fill: '#ffb84d', 'font-size': 12 }, '16 ms ± 8 ms'));
+      svg.appendChild(svgEl('text', { x: X0 + W * 0.8, y: 70, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 13 }, 'Chỉ báo "còn sống", không mang dữ liệu'));
+      return;
+    }
+    const slot = W / 33;
+    for (let i = 0; i < 33; i++) {
+      const x = X0 + slot * (i + 0.5);
+      const isClock = i % 2 === 0;
+      const bitIdx = (i - 1) / 2;
+      const on = isClock || ((word >> bitIdx) & 1);
+      const hl = !isClock && bitIdx === highlight;
+      if (!isClock) {
+        svg.appendChild(svgEl('text', { x, y: BASE + 18, 'text-anchor': 'middle', fill: hl ? '#ffb84d' : '#95a1b8', 'font-size': 10.5, 'font-family': 'Consolas, monospace' }, `D${bitIdx}`));
+        svg.appendChild(svgEl('text', { x, y: BASE + 34, 'text-anchor': 'middle', fill: on ? '#4cd69a' : '#56607a', 'font-size': 12, 'font-family': 'Consolas, monospace', 'font-weight': 600 }, on ? '1' : '0'));
+      }
+      if (on) svg.appendChild(svgEl('rect', { x: x - 3, y: BASE - H, width: 6, height: H, rx: 1, fill: isClock ? '#3f78ad' : (hl ? '#ffb84d' : '#4cd69a') }));
+      else svg.appendChild(svgEl('rect', { x: x - 3, y: BASE - 6, width: 6, height: 6, fill: 'none', stroke: hl ? '#ffb84d' : '#3a4a66', 'stroke-dasharray': '2 2' }));
+    }
+    svg.appendChild(svgEl('text', { x: X0, y: 24, fill: '#3f78ad', 'font-size': 12 }, '■ xung clock (luôn có, cách 125 µs)'));
+    svg.appendChild(svgEl('text', { x: X0 + 260, y: 24, fill: '#4cd69a', 'font-size': 12 }, '■ xung dữ liệu = bit 1'));
+    svg.appendChild(svgEl('text', { x: X0 + W, y: 24, 'text-anchor': 'end', fill: '#95a1b8', 'font-size': 12 }, 'Một chùm ≈ 2 ms, lặp lại mỗi 16 ms'));
+  }
+  async function play() {
+    const my = ++token;
+    if ($('#f-kind').value === 'nlp') { draw(); cap.innerHTML = 'NLP: mỗi 16 ms một xung đơn. Thiết bị 10BASE-T cũ chỉ biết loại tín hiệu này.'; return; }
+    for (let b = 0; b < 16; b++) {
+      if (my !== token) return;
+      draw(b);
+      const v = (word >> b) & 1;
+      cap.innerHTML = `Vị trí dữ liệu <b>D${b}</b> (${LCW[b][1]}): ${v ? '<b>có xung</b> → bit 1' : 'không có xung → bit 0'}. ${LCW[b][2] && b > 4 ? LCW[b][2] + '.' : ''}`;
+      await sleep(420);
+    }
+    draw();
+    cap.innerHTML = `Xong một chùm: đầu kia ghép 16 bit thành <b>${hex(word)}</b> và cất vào ANLPAR. PHY gửi lại word này nhiều lần cho tới khi đối phương xác nhận (bit Ack).`;
+  }
+  $('#f-play').onclick = play;
+  $('#f-kind').onchange = () => { token++; draw(); };
+  $('#f-word').onchange = () => setWord(parseInt($('#f-word').value, 16) || 0);
+  $('#f-board').onclick = () => setWord(0x01E1);
+  $('#f-switch').onclick = () => setWord(0x45E1);
+  wordListeners.push(() => { token++; draw(); });
+})();
+
+/* =========================================================
+   3. Quy trinh bat tay
+   ========================================================= */
+(() => {
+  const svg = $('#h-svg'), stepsEl = $('#h-steps');
+  const STEPS = [
+    ['Cắm cáp, cả hai PHY bật AN', 'Mỗi bên bắt đầu gửi chùm FLP chứa word của mình với <b>Ack = 0</b>. BSR bit 5 (AN complete) = 0, bit 2 (link) = 0.', 0, false, false],
+    ['Ability Detect', 'Mỗi bên nhận word của đối phương. Phải nhận được <b>3 word giống hệt nhau liên tiếp</b> mới tin, để chống nhiễu.', 0, true, false],
+    ['Acknowledge Detect', 'Đã tin word của đối phương: bật <b>Ack = 1</b> trong các chùm gửi đi (word thành 0x41E1). Cất word nhận được vào ANLPAR.', 1, true, false],
+    ['Complete Acknowledge', 'Nhận được word có Ack = 1 từ đối phương: hai bên đã hiểu nhau. Gửi thêm 6–8 chùm có Ack để chắc chắn bên kia cũng thấy.', 1, true, true],
+    ['Chọn chế độ (Priority Resolution)', 'Mỗi bên tính ANAR AND ANLPAR rồi chọn chế độ cao nhất. Cả hai ra cùng kết quả: <b>100BASE-TX full-duplex</b>. Ngừng gửi FLP.', 2, false, false],
+    ['Link Status Check', 'Bật bộ phát 100BASE-TX, gửi idle đã scramble. Bộ đếm <b>link_fail_inhibit</b> (750–1000 ms) chờ bộ thu khóa được tín hiệu. Quá thời gian mà chưa ổn định thì làm lại từ đầu.', 3, false, false],
+    ['Link OK', 'BSR bit 2 = 1, bit 5 = 1. PHYSCSR [4:2] = 110 (100M full). Từ đây PHY chờ phần mềm hỏi; trong dự án này là lần gọi <code>ethernet_link_check_state()</code> tiếp theo.', 4, false, false],
+  ];
+  stepsEl.innerHTML = STEPS.map(([t, d], i) => `<div class="st" data-i="${i}"><b>${i + 1}. ${t}</b> · ${d}</div>`).join('');
+  let cur = -1, token = 0, anim = null;
+
+  function base(mode) {
+    svg.innerHTML = '';
+    const box = (x, label, sub) => {
+      svg.appendChild(svgEl('rect', { x, y: 50, width: 150, height: 100, rx: 10, fill: '#1d2638', stroke: '#2b3750', 'stroke-width': 1.5 }));
+      svg.appendChild(svgEl('text', { x: x + 75, y: 90, 'text-anchor': 'middle', fill: '#e4e9f3', 'font-size': 15, 'font-weight': 600 }, label));
+      svg.appendChild(svgEl('text', { x: x + 75, y: 112, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 12 }, sub));
+    };
+    box(20, 'Board', 'LAN8720A');
+    box(830, 'Switch', 'cổng RJ45');
+    const color = mode >= 3 ? '#4cd69a' : '#3a4a66';
+    svg.appendChild(svgEl('line', { x1: 170, y1: 80, x2: 830, y2: 80, stroke: color, 'stroke-width': mode >= 3 ? 4 : 2 }));
+    svg.appendChild(svgEl('line', { x1: 170, y1: 120, x2: 830, y2: 120, stroke: color, 'stroke-width': mode >= 3 ? 4 : 2 }));
+    svg.appendChild(svgEl('text', { x: 500, y: 70, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 11.5 }, 'đôi TX của board → RX của switch'));
+    svg.appendChild(svgEl('text', { x: 500, y: 142, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 11.5 }, 'đôi RX của board ← TX của switch'));
+    const label = ['FLP · Ack=0', 'FLP · Ack=1', 'chọn chế độ…', 'idle 100BASE-TX (MLT-3)', 'LINK UP · 100M full-duplex'][mode];
+    svg.appendChild(svgEl('text', { x: 500, y: 30, 'text-anchor': 'middle', fill: mode === 4 ? '#4cd69a' : '#ffb84d', 'font-size': 15, 'font-weight': 600 }, label));
+  }
+  function startAnim(mode) {
+    const my = ++token;
+    if (mode > 1 && mode !== 3) return;
+    const pulses = [];
+    const spawn = (dir) => {
+      const g = svgEl('g');
+      const y = dir > 0 ? 80 : 120;
+      const n = mode === 3 ? 1 : 5;
+      for (let i = 0; i < n; i++) g.appendChild(svgEl('rect', { x: i * 7, y: y - 9, width: mode === 3 ? 40 : 3, height: 18, rx: 1, fill: mode === 3 ? '#4cd69a' : (mode === 1 ? '#ffb84d' : '#4fb3ff'), opacity: mode === 3 ? .5 : 1 }));
+      svg.appendChild(g);
+      pulses.push({ g, x: dir > 0 ? 175 : 790, dir });
+    };
+    let last = 0;
+    const tick = (t) => {
+      if (my !== token) { pulses.forEach(p => p.g.remove()); return; }
+      if (t - last > (mode === 3 ? 260 : 700)) { spawn(1); spawn(-1); last = t; }
+      for (const p of pulses) { p.x += p.dir * 4.5; p.g.setAttribute('transform', `translate(${p.x},0)`); }
+      for (let i = pulses.length - 1; i >= 0; i--) if (pulses[i].x > 800 || pulses[i].x < 165) { pulses[i].g.remove(); pulses.splice(i, 1); }
+      anim = requestAnimationFrame(tick);
+    };
+    anim = requestAnimationFrame(tick);
+  }
+  function show(i) {
+    cur = i;
+    stepsEl.querySelectorAll('.st').forEach((el, k) => { el.classList.toggle('active', k === i); el.classList.toggle('done', k < i); });
+    const mode = i < 0 ? 0 : STEPS[i][2];
+    base(mode);
+    if (i >= 0) startAnim(mode); else token++;
+    $('#h-next').disabled = i >= STEPS.length - 1;
+  }
+  let playing = false;
+  $('#h-next').onclick = () => { if (cur < STEPS.length - 1) show(cur + 1); };
+  $('#h-reset').onclick = () => { playing = false; show(-1); };
+  $('#h-play').onclick = async () => {
+    if (playing) return; playing = true; show(-1);
+    for (let i = 0; i < STEPS.length && playing; i++) { show(i); await sleep(2600); }
+    playing = false;
+  };
+  show(-1);
+})();
+
+/* =========================================================
+   4. Bo mo phong thoa thuan
+   ========================================================= */
+(() => {
+  const MODES = ['100FD', '100HD', '10FD', '10HD'];
+  const NAME = { '100FD': '100 full', '100HD': '100 half', '10FD': '10 full', '10HD': '10 half' };
+  const PRIO = ['100FD', 'T4', '100HD', '10FD', '10HD'];
+  function sideUI(id, title) {
+    const el = $('#' + id);
+    el.innerHTML = `<h4>${title}</h4>
+      <label><input type="radio" name="${id}-m" value="an" checked> Bật auto-negotiation, quảng bá:</label>
+      <div style="padding-left:24px">${MODES.map(m => `<label><input type="checkbox" class="cap" value="${m}" checked> ${NAME[m]}</label>`).join('')}</div>
+      <label><input type="radio" name="${id}-m" value="force"> Tắt AN, ép cố định:</label>
+      <div style="padding-left:24px"><select class="force">${MODES.map(m => `<option value="${m}">${NAME[m]}</option>`).join('')}</select></div>`;
+    el.addEventListener('change', compute);
+  }
+  function read(id) {
+    const el = $('#' + id);
+    return {
+      an: el.querySelector(`input[name="${id}-m"]:checked`).value === 'an',
+      caps: [...el.querySelectorAll('.cap:checked')].map(c => c.value),
+      force: el.querySelector('.force').value,
+    };
+  }
+  function set(id, an, caps, force) {
+    const el = $('#' + id);
+    el.querySelector(`input[name="${id}-m"][value="${an ? 'an' : 'force'}"]`).checked = true;
+    el.querySelectorAll('.cap').forEach(c => c.checked = caps.includes(c.value));
+    el.querySelector('.force').value = force;
+  }
+  const speedOf = m => m.startsWith('100') ? '100' : '10';
+
+  function compute() {
+    const A = read('side-a'), B = read('side-b');
+    let ra = null, rb = null, why = '', common = [];
+    if (A.an && B.an) {
+      common = A.caps.filter(m => B.caps.includes(m));
+      const win = PRIO.find(m => common.includes(m));
+      if (win) { ra = rb = win; why = `Cả hai chạy AN. Chế độ chung: <b>${common.map(m => NAME[m]).join(', ')}</b>. Chọn cao nhất theo bảng: <b>${NAME[win]}</b>.`; }
+      else why = 'Cả hai chạy AN nhưng <b>không có chế độ chung</b>: không có link. BSR bit 2 mãi bằng 0.';
+    } else if (A.an !== B.an) {
+      const forced = A.an ? B : A, auto = A.an ? A : B;
+      const sp = speedOf(forced.force);
+      const ok = auto.caps.some(m => speedOf(m) === sp);
+      const autoMode = ok ? sp + 'HD' : null;
+      if (A.an) { ra = autoMode; rb = forced.force; } else { ra = forced.force; rb = autoMode; }
+      why = ok ? `Bên ép không gửi FLP. Bên chạy AN dùng <b>parallel detection</b>: nhận ra tốc độ ${sp}M từ dạng tín hiệu, nhưng không biết duplex nên <b>buộc chọn half-duplex</b>.`
+               : `Bên chạy AN không quảng bá tốc độ ${sp}M nên parallel detection không nhận link. Không có link.`;
+    } else {
+      if (speedOf(A.force) === speedOf(B.force)) { ra = A.force; rb = B.force; why = 'Cả hai ép cố định: link lên nếu cùng tốc độ. Không ai kiểm tra duplex của ai.'; }
+      else why = 'Cả hai ép cố định nhưng khác tốc độ: không có link.';
+    }
+    $('#prio').innerHTML = PRIO.map(m => `<span class="${common.includes(m) ? 'common' : ''} ${(A.an && B.an && ra === m) ? 'win' : ''}">${m === 'T4' ? '100BASE-T4' : NAME[m]}</span>`).join('<span style="border:0;background:none;padding:4px 0">›</span>');
+    const show = (el, el2, r) => { $(el).textContent = r ? NAME[r] : 'không link'; $(el).style.color = r ? 'var(--text)' : 'var(--red)'; $(el2).textContent = r ? (r.endsWith('FD') ? 'gửi bất cứ lúc nào' : 'nghe trước khi gửi, có collision') : ''; };
+    show('#res-a', '#res-a2', ra); show('#res-b', '#res-b2', rb);
+    let verdict = '';
+    if (ra && rb) {
+      if (ra.slice(-2) !== rb.slice(-2)) verdict = ' <span class="pill r">DUPLEX MISMATCH</span> Link vẫn lên, nhưng sẽ có collision và lỗi CRC khi tải nặng (mục 5).';
+      else verdict = ' <span class="pill g">OK</span> Hai bên khớp nhau.';
+    }
+    $('#sim-cap').innerHTML = why + verdict;
+  }
+  sideUI('side-a', 'Board (LAN8720A)');
+  sideUI('side-b', 'Switch');
+  const ALL = MODES;
+  const PRESETS = {
+    'normal': [[true, ALL, '100FD'], [true, ALL, '100FD']],
+    'only10': [[true, ['10FD', '10HD'], '100FD'], [true, ALL, '100FD']],
+    'force-fd': [[false, ALL, '100FD'], [true, ALL, '100FD']],
+    'both-forced': [[false, ALL, '100FD'], [false, ALL, '100HD']],
+    'nocommon': [[true, ['100FD'], '100FD'], [true, ['10FD', '10HD'], '100FD']],
+  };
+  document.querySelectorAll('[data-preset]').forEach(b => b.onclick = () => {
+    const [a, s] = PRESETS[b.dataset.preset];
+    set('side-a', ...a); set('side-b', ...s); compute();
+  });
+  compute();
+})();
+
+/* =========================================================
+   5. Mo phong duplex mismatch
+   ========================================================= */
+(() => {
+  const svg = $('#m-svg'), cap = $('#m-cap');
+  const L = 120, R = 880, Y1 = 60, Y2 = 120, SPEED = 7, LEN = 260, GAP = 30;
+  let frames = [], running = false, raf = null;
+  const cnt = { ok: 0, crc: 0, col: 0, late: 0 };
+  const modeOf = dir => (dir > 0 ? $('#m-a') : $('#m-b')).value;   /* che do cua ben gui theo huong dir */
+  function base() {
+    svg.innerHTML = '';
+    const dev = (x, name, mode) => {
+      svg.appendChild(svgEl('rect', { x, y: 40, width: 100, height: 100, rx: 10, fill: '#1d2638', stroke: '#2b3750' }));
+      svg.appendChild(svgEl('text', { x: x + 50, y: 86, 'text-anchor': 'middle', fill: '#e4e9f3', 'font-size': 14, 'font-weight': 600 }, name));
+      svg.appendChild(svgEl('text', { x: x + 50, y: 106, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 12 }, mode === 'FD' ? 'full' : 'half'));
+    };
+    dev(10, 'Board', $('#m-a').value); dev(890, 'Switch', $('#m-b').value);
+    [Y1, Y2].forEach(y => svg.appendChild(svgEl('line', { x1: L, y1: y, x2: R, y2: y, stroke: '#2b3750', 'stroke-width': 2 })));
+    svg.appendChild(svgEl('text', { x: 500, y: Y1 - 22, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 11.5 }, 'Board → Switch'));
+    svg.appendChild(svgEl('text', { x: 500, y: Y2 + 34, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 11.5 }, 'Switch → Board'));
+    svg.flashLayer = svgEl('g'); svg.appendChild(svg.flashLayer);
+  }
+  function flash(x, y, text, color) {
+    const g = svgEl('text', { x, y, 'text-anchor': 'middle', fill: color, 'font-size': 12, 'font-weight': 700 }, text);
+    svg.flashLayer.appendChild(g);
+    setTimeout(() => g.remove(), 900);
+  }
+  /* frame dang toi dau cua ben gui theo huong dir (song dang chay tren duong nhan cua no) */
+  const arriving = dir => frames.find(o => o.alive && o.dir === -dir && (dir > 0 ? o.head <= L : o.head >= R));
+  function spawn(dir) {
+    if (frames.some(f => f.alive && f.dir === dir && f.sent < LEN + GAP)) return;  /* dang gui frame truoc */
+    if (modeOf(dir) === 'HD' && arriving(dir)) return;                            /* HD: nghe thay song thi hoan */
+    const el = svgEl('rect', { y: (dir > 0 ? Y1 : Y2) - 10, height: 20, rx: 4, fill: dir > 0 ? '#4fb3ff' : '#b48cff', opacity: .9 });
+    svg.insertBefore(el, svg.flashLayer);
+    frames.push({ dir, head: dir > 0 ? L : R, el, sent: 0, len: LEN, alive: true, cut: false });
+  }
+  function draw(f) {
+    const tail = f.head - f.dir * Math.min(f.sent, f.len);
+    const x1 = Math.max(L, Math.min(f.head, tail)), x2 = Math.min(R, Math.max(f.head, tail));
+    f.el.setAttribute('x', x1); f.el.setAttribute('width', Math.max(0, x2 - x1));
+  }
+  function update() {
+    for (const f of frames) {
+      if (!f.alive) continue;
+      f.sent += SPEED;
+      f.head += f.dir * SPEED;
+      draw(f);
+      if (f.sent >= (R - L) + f.len) {          /* duoi frame da toi dich */
+        f.alive = false; f.el.remove();
+        if (f.cut) {
+          if (modeOf(-f.dir) === 'FD') { cnt.crc++; flash(f.dir > 0 ? R - 60 : L + 60, (f.dir > 0 ? Y1 : Y2) + 32, 'CRC error', '#ff6b7a'); }
+        } else cnt.ok++;
+      }
+    }
+    /* Ben HD dang phat ma thay song tren duong nhan: collision */
+    for (const f of frames) {
+      if (!f.alive || f.cut || f.sent >= LEN || modeOf(f.dir) !== 'HD') continue;
+      if (!arriving(f.dir)) continue;
+      f.cut = true; f.el.setAttribute('fill', '#ff6b7a');
+      f.len = f.sent;   /* ngung phat: phan da phat van chay tiep tren day */
+      const late = f.len > LEN * 0.15;
+      const x = f.dir > 0 ? L + 70 : R - 70, y = (f.dir > 0 ? Y1 : Y2) - 16;
+      cnt.col++;
+      if (late) { cnt.late++; flash(x, y, 'LATE COLLISION', '#ff6b7a'); } else flash(x, y, 'collision → jam', '#ffb84d');
+    }
+    frames = frames.filter(f => f.alive);
+    $('#c-ok').textContent = cnt.ok; $('#c-crc').textContent = cnt.crc; $('#c-col').textContent = cnt.col; $('#c-late').textContent = cnt.late;
+  }
+  function loop() {
+    if (!running) return;
+    const p = +$('#m-load').value * 0.012;
+    if (Math.random() < p) spawn(1);
+    if (Math.random() < p) spawn(-1);
+    update();
+    raf = requestAnimationFrame(loop);
+  }
+  function explain() {
+    const a = $('#m-a').value, b = $('#m-b').value;
+    if (a !== b) cap.innerHTML = `<b>Mismatch</b>: bên ${a === 'HD' ? 'board' : 'switch'} chạy half nên coi tín hiệu đi ngược chiều là collision và bỏ dở frame đang gửi (đỏ); bên full nhận phần frame bị cắt và đếm lỗi CRC. Phần lớn là <b>late collision</b> vì bên full gửi bất chấp. Tăng tải để thấy lỗi tăng nhanh.`;
+    else if (a === 'FD') cap.innerHTML = '<b>Cả hai full-duplex</b>: hai hướng chạy độc lập trên hai đôi dây, không bao giờ có collision.';
+    else cap.innerHTML = '<b>Cả hai half-duplex</b>: mỗi bên nghe trước khi gửi nên hiếm collision, nhưng hai hướng phải chia nhau thời gian, băng thông tổng chỉ còn 100 Mbps.';
+  }
+  function resetSim() { frames.forEach(f => f.el.remove()); frames = []; Object.keys(cnt).forEach(k => cnt[k] = 0); base(); explain(); update(); }
+  $('#m-run').onclick = () => { if (running) return; running = true; loop(); };
+  $('#m-stop').onclick = () => { running = false; cancelAnimationFrame(raf); };
+  ['#m-a', '#m-b'].forEach(s => $(s).onchange = resetSim);
+  resetSim();
+})();
+
+/* =========================================================
+   6. Dong thoi gian cam / rut cap
+   ========================================================= */
+(() => {
+  const tl = $('#tl'), stepsEl = $('#t-steps');
+  const PLUG = [
+    [0, 'Cắm cáp', 'Hai PHY phát hiện có tín hiệu trên dây (energy detect) và bắt đầu gửi FLP.'],
+    [300, 'AN xong', 'Trao đổi FLP và Ack xong (mục 3), chọn được 100M full-duplex.'],
+    [1500, 'Link OK', 'Hết bộ đếm link_fail_inhibit, BSR bit 2 = 1. Phần mềm chưa biết gì.'],
+    [1580, 'Phần mềm thấy', '<code>ethernet_link_check_state()</code> (gọi mỗi 100 ms) đọc <code>LAN8742_GetLinkState()</code> = 2 (100M FD). Trễ thêm tối đa 100 ms.'],
+    [1581, 'Cấu hình MAC', '<code>HAL_ETH_SetMACConfig()</code> đặt MACCR FES=1, DM=1 cho khớp với PHY, rồi <code>HAL_ETH_Start()</code>.'],
+    [1582, 'netif up', '<code>netif_set_up()</code> + <code>netif_set_link_up()</code>. lwIP được báo link lên và tự khởi động DHCP.'],
+    [3500, 'Có IP', 'DHCP DISCOVER → OFFER → REQUEST → ACK (bài 7). <code>dbg_has_ip</code> = 1.'],
+  ];
+  const UNPLUG = [
+    [0, 'Rút cáp', 'PHY mất tín hiệu, BSR bit 2 về 0 và được chốt (latched-low).'],
+    [60, 'Phần mềm thấy', 'Lần gọi <code>ethernet_link_check_state()</code> tiếp theo thấy LINK_DOWN (trễ 0–100 ms).'],
+    [61, 'Dừng MAC', '<code>HAL_ETH_Stop()</code>, <code>netif_set_down()</code>, <code>netif_set_link_down()</code>. Gói mới gửi đi sẽ bị lwIP bỏ.'],
+  ];
+  let token = 0;
+  async function run(seq, total) {
+    const my = ++token;
+    tl.innerHTML = '<div class="bar"></div><div class="fill"></div>';
+    const pos = ms => Math.min(100, ms / total * 100);
+    let lastPos = -10;
+    seq.forEach(([ms, name], i) => {
+      let p = pos(ms);
+      if (p - lastPos < 9) p = lastPos + 9;
+      lastPos = p;
+      tl.insertAdjacentHTML('beforeend', `<div class="mk" data-i="${i}" style="left:${Math.min(p, 96)}%">${name}</div><div class="ms" style="left:${Math.min(p, 96)}%">${ms >= 1000 ? (ms / 1000).toFixed(1) + ' s' : ms + ' ms'}</div>`);
+    });
+    stepsEl.innerHTML = seq.map(([ms, n, d], i) => `<div class="st" data-i="${i}"><b>${n}</b> · ${d}</div>`).join('');
+    const fill = tl.querySelector('.fill');
+    for (let i = 0; i < seq.length; i++) {
+      if (my !== token) return;
+      fill.style.width = tl.querySelector(`.mk[data-i="${i}"]`).style.left;
+      tl.querySelectorAll('.mk').forEach((m, k) => m.classList.toggle('on', k <= i));
+      stepsEl.querySelectorAll('.st').forEach((s, k) => { s.classList.toggle('active', k === i); s.classList.toggle('done', k < i); });
+      await sleep(1500);
+    }
+  }
+  $('#t-plug').onclick = () => run(PLUG, 3600);
+  $('#t-unplug').onclick = () => run(UNPLUG, 200);
+  run(PLUG, 3600);
+})();
+
+/* =========================================================
+   9. Trac nghiem
+   ========================================================= */
+setWord(0x01E1);
+initQuiz('#quiz', [
+  ['Trong chùm FLP, làm sao bên nhận phân biệt bit 0 và bit 1?', ['Bằng độ cao của xung', 'Có xung ở vị trí dữ liệu giữa hai xung clock là 1, không có là 0', 'Bằng tần số MLT-3'], 1,
+    'Xung clock luôn có, cách nhau 125 µs. Vị trí giữa hai xung clock là vị trí dữ liệu.'],
+  ['ANAR = 0x01E1, ANLPAR = 0x4061. Link sẽ chạy chế độ nào?', ['100M full', '10M full', '10M half'], 1,
+    'ANLPAR chỉ có bit 5 và 6 (10HD, 10FD). Chế độ chung: 10HD, 10FD. Cao nhất là 10M full.'],
+  ['Board tắt AN và ép 100M full, switch để AN. Switch sẽ chạy chế độ nào?', ['100M full', '100M half', 'Không có link'], 1,
+    'Switch không nhận được FLP, dùng parallel detection: biết 100M nhưng không biết duplex, nên theo chuẩn chọn half. Kết quả là duplex mismatch.'],
+  ['Triệu chứng điển hình của duplex mismatch là gì?', ['Đèn link tắt hẳn', 'Link lên, ping nhỏ được, tải nặng thì chậm và có lỗi CRC / late collision', 'PHY không đọc được qua MDIO'], 1,
+    'Không có gì báo lỗi rõ ràng. Phải nhìn bộ đếm lỗi của MAC hoặc switch mới thấy.'],
+  ['Vì sao sau khi link lên, phần mềm phải gọi HAL_ETH_SetMACConfig()?', ['Để bật xung REF_CLK 50 MHz', 'Vì MAC có thanh ghi tốc độ/duplex riêng (MACCR), phải đặt khớp với kết quả AN của PHY', 'Để gửi gói DHCP'], 1,
+    'AN chỉ diễn ra trong PHY. MAC không tự biết, phải được báo qua bit FES và DM của MACCR.'],
+  ['Trong AUTOSAR, API nào trả về tốc độ mà PHY đang chạy?', ['Eth_GetBaudRate()', 'EthTrcv_GetBaudRate()', 'EthIf_GetLinkState()'], 1,
+    'Mọi thông tin về PHY (link, tốc độ, duplex) do EthTrcv cung cấp.'],
+]);
+
+/* =========================================================
+   8. May tinh tu kiem cho bai tap code
+   ========================================================= */
+(() => {
+  const num = id => { const s = $(id).value.trim(); const v = s.toLowerCase().startsWith('0x') ? parseInt(s, 16) : parseInt(s, 10); return isNaN(v) ? 0 : v; };
+  const MN = { 1: '1 · không có', 2: '2 · 100FD', 3: '3 · 100HD', 4: '4 · 10FD', 5: '5 · 10HD' };
+  function calc() {
+    const sp = +$('#k2-sp').value, fd = +$('#k2-fd').value, pa = +$('#k2-pa').value;
+    let a = 1;
+    if (sp === 10 || sp === 100) {
+      a |= 0x20 | (fd ? 0x40 : 0);
+      if (sp === 100) a |= 0x80 | (fd ? 0x100 : 0);
+      if (pa) a |= 0x400;
+    }
+    $('#k2-out1').innerHTML = `Anar_Build = ${hex(a)}`;
+    const c = num('#k2-anar') & num('#k2-anlpar') & 0x1E0;
+    const res = c & 0x100 ? 2 : c & 0x80 ? 3 : c & 0x40 ? 4 : c & 0x20 ? 5 : 1;
+    const sc = (num('#k2-physcsr') >> 2) & 7;
+    const pm = { 1: 5, 5: 4, 2: 3, 6: 2 }[sc] || 1;
+    $('#k2-out2').innerHTML = `common = ${hex(c)}<br>An_Resolve = ${MN[res]}<br>[4:2] = ${bin(sc, 3)} → Physcsr_ToMode = ${MN[pm]}`;
+    const m = +$('#k2-mode').value;
+    let r = num('#k2-maccr') >>> 0;
+    if (m >= 2 && m <= 5) {
+      r = (r & ~0x4800) >>> 0;
+      if (m === 2 || m === 3) r = (r | 0x4000) >>> 0;
+      if (m === 2 || m === 4) r = (r | 0x0800) >>> 0;
+    }
+    $('#k2-out3').innerHTML = `Mac_ExpectedMaccr = ${hex(r, 8)}<br>FES=${(r >> 14) & 1} DM=${(r >> 11) & 1}`;
+  }
+  document.querySelectorAll('.kcalc input, .kcalc select').forEach(el => el.addEventListener('input', calc));
+  calc();
+})();
+
+initTocSpy();
+initProgress(2);
+</script>
+</body>
+</html>

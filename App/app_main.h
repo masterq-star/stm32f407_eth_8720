@@ -13,10 +13,11 @@ void App_Init(void);
 void App_MainFunction(void);
 
 /*
- * Tam dung moi thu dang doc PHY o nen (lwIP link check moi 100 ms va EthDiag moi 500 ms).
- * Can cho cac thi nghiem ma mot lan doc la lam mat thong tin, vi du bit latched-low cua BSR.
- * Trong luc tam dung, lwIP cung khong chay: ping se mat goi.
+ * Bat/tat phan chay nen: MX_LWIP_Process (nhan goi, timer, kiem tra link moi 100 ms) va EthDiag.
+ * Bai 1: tat de bit latched-low cua BSR khong bi doc mat.
+ * Bai 3: tat de khong ai lay goi ra khoi vong descriptor Rx -> thay DMA bi "het cho".
+ * Trong luc tat, ping se mat goi.
  */
-void App_SetBackgroundPhyPolling(bool enable);
+void App_SetNetworkStackRunning(bool enable);
 
 #endif /* APP_MAIN_H */

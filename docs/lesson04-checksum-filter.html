@@ -1,0 +1,1237 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bài 4 · Offload checksum và bộ lọc MAC</title>
+<link rel="stylesheet" href="assets/style.css?v=3">
+<style>
+  .grid2 > * { min-width: 0; }
+  textarea.hexin { width: 100%; min-height: 64px; font-family: var(--mono); font-size: 13px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px; box-sizing: border-box; resize: vertical; }
+  /* --- may tinh checksum --- */
+  .words16 { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 0; }
+  .words16 span { font-family: var(--mono); font-size: 13px; padding: 4px 7px; border-radius: 6px; background: var(--panel2); border: 1px solid var(--line); transition: all .25s; }
+  .words16 span small { display: block; font-size: 10px; color: var(--muted); text-align: center; }
+  .words16 span.ck { border-color: var(--violet); color: #d9c6ff; }
+  .words16 span.cur { border-color: var(--amber); box-shadow: 0 0 0 3px rgba(255, 184, 77, .25); }
+  .words16 span.used { opacity: .55; }
+  .sumtab td, .sumtab th { font-family: var(--mono); font-size: 13px; padding: 4px 8px; }
+  .sumtab .cy { color: var(--amber); font-weight: 700; }
+  .sumtab tr.fold td { color: #9fd8ff; }
+  .sumtab tr.fin td { color: var(--green); font-weight: 700; }
+  .sumtab tr.bad td { color: var(--red); font-weight: 700; }
+  .sumwrap { max-height: 320px; overflow-y: auto; }
+  /* --- duong Rx checksum --- */
+  .pipe { display: flex; gap: 6px; min-width: 860px; }
+  .pipe .stg { flex: 1; background: var(--panel2); border: 1px solid var(--line); border-radius: 9px; padding: 8px 6px; font-size: 12px; text-align: center; transition: all .3s; min-height: 92px; }
+  .pipe .stg b { display: block; font-size: 12.5px; margin-bottom: 3px; }
+  .pipe .stg .v { color: var(--muted); font-size: 11.5px; }
+  .pipe .stg.on { border-color: var(--amber); box-shadow: 0 0 0 3px rgba(255, 184, 77, .2); }
+  .pipe .stg.pass { border-color: #2f8a62; }
+  .pipe .stg.drop { border-color: var(--red); background: #2a1419; }
+  .pipe .stg.harm { border-color: var(--red); background: #3a1219; }
+  .pipe .stg.skip { opacity: .4; }
+  .verdict { margin-top: 10px; padding: 8px 12px; border-radius: 8px; font-weight: 700; background: var(--panel2); border: 1px solid var(--line); }
+  .verdict.g { color: var(--green); border-color: #2f5a46; }
+  .verdict.r { color: var(--red); border-color: #6a2a36; }
+  .verdict.a { color: var(--amber); border-color: #6a5326; }
+  /* --- bo loc MAC --- */
+  .cfg { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
+  .cfg label { background: var(--panel2); border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; font-size: 12.5px; display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  .cfg label small { color: var(--muted); font-size: 11px; }
+  .maca { display: grid; grid-template-columns: 70px minmax(0, 1fr) 46px 46px 70px; gap: 6px; align-items: center; font-size: 12.5px; margin: 4px 0; }
+  .maca input[type=text] { width: 100%; box-sizing: border-box; }
+  .maca .hd { color: var(--muted); font-size: 11.5px; }
+  .fsteps .st { display: flex; gap: 10px; align-items: baseline; }
+  .fsteps .st .tg { min-width: 62px; font-family: var(--mono); font-size: 12px; }
+  .fsteps .st.pass { border-color: #2f8a62; opacity: 1; }
+  .fsteps .st.drop { border-color: var(--red); opacity: 1; background: #2a1419; }
+  .scan td { font-size: 13px; padding: 5px 8px; }
+  /* --- bang hash --- */
+  .hgrid { display: grid; grid-template-columns: 54px repeat(32, minmax(14px, 1fr)); gap: 2px; min-width: 640px; font-family: var(--mono); font-size: 10px; }
+  .hgrid .lab { color: var(--muted); font-size: 11px; display: flex; align-items: center; }
+  .hgrid .c { height: 22px; border-radius: 3px; background: var(--panel2); border: 1px solid var(--line); text-align: center; line-height: 21px; color: var(--muted); cursor: pointer; transition: all .2s; }
+  .hgrid .c.on { background: #173a2c; border-color: var(--green); color: var(--green); }
+  .hgrid .c.hit { outline: 2px solid var(--amber); color: var(--amber); }
+  .bitrow { display: grid; grid-template-columns: repeat(32, minmax(12px, 1fr)); gap: 1px; min-width: 560px; font-family: var(--mono); font-size: 11px; margin: 4px 0; }
+  .bitrow span { text-align: center; background: var(--panel2); border-radius: 2px; padding: 2px 0; }
+  .bitrow span.t6 { background: #3a2d12; color: var(--amber); font-weight: 700; }
+  .hstep { margin: 8px 0; font-size: 13.5px; }
+  .hstep .k { color: var(--muted); display: inline-block; min-width: 150px; }
+  .crcrows td { font-family: var(--mono); font-size: 12.5px; padding: 3px 8px; }
+  /* --- MMC --- */
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin-top: 12px; }
+  .stats div { background: var(--panel2); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; color: var(--muted); }
+  .stats b { display: block; color: var(--text); font-family: var(--mono); font-size: 15px; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">Bài 04 · Checksum và bộ lọc MAC<small>Ethernet trong AUTOSAR</small></div>
+    <div class="progress"><div id="progress-bar"></div></div>
+    <small id="progress-label" style="color:var(--muted);font-size:12px"></small>
+    <nav>
+      <a href="#muc-tieu">Mục tiêu</a>
+      <a href="#checksum">1. Checksum Internet</a>
+      <a href="#tx-offload">2. Offload phía gửi</a>
+      <a href="#rx-offload">3. Offload phía nhận</a>
+      <a href="#bo-loc">4. Bộ lọc địa chỉ MAC</a>
+      <a href="#hash">5. Bộ lọc hash</a>
+      <a href="#mmc">6. Bộ đếm MMC</a>
+      <a href="#autosar">7. Liên hệ AUTOSAR</a>
+      <a href="#bai-tap-code">8. Bài tập code</a>
+      <a href="#bai-tap">9. Bài tập trên mạch</a>
+      <a href="#trac-nghiem">10. Tự kiểm tra</a>
+    </nav>
+    <a class="back" href="index.html">← Về lộ trình</a>
+  </aside>
+
+<main>
+  <span class="tag">Phần A · Nền tảng phần cứng</span><span class="tag">~3 giờ</span><span class="tag">cần bài 3</span>
+  <h1>Bài 4: Offload checksum và bộ lọc MAC</h1>
+  <p class="lead">Khối ETH của STM32 không chỉ chuyển byte. Nó còn tự tính và kiểm checksum IP/TCP/UDP/ICMP, tự quyết định frame nào được vào RAM, và đếm frame tốt/lỗi. Bài này mổ xẻ ba phần cứng đó, và chỉ ra một cái bẫy có thật trong cấu hình CubeMX của dự án.</p>
+
+  <section id="muc-tieu" class="card note">
+    <b>Sau bài này bạn sẽ:</b>
+    <ul style="margin:6px 0 0">
+      <li>Tự tính được checksum kiểu Internet (cộng bù một) và biết nó bắt được lỗi gì, bỏ sót lỗi gì.</li>
+      <li>Hiểu vì sao lwIP trong dự án để <code>CHECKSUM_GEN_*</code> = <code>CHECKSUM_CHECK_*</code> = 0, và ai làm thay: bit <b>CIC</b> trong descriptor Tx, bit <b>IPCO</b> trong MACCR.</li>
+      <li>Giải thích được chuyện gì xảy ra khi tắt IPCO mà lwIP vẫn không tự kiểm checksum.</li>
+      <li>Đọc được thanh ghi <b>MACFFR</b>, cấu hình perfect filter <b>MACA1..3</b> và bảng hash 64 bit để nhận đúng nhóm multicast cần thiết.</li>
+      <li>Dùng bộ đếm <b>MMC</b> đúng cách (đọc không xóa, quay vòng) và nối được tất cả với <code>Eth_UpdatePhysAddrFilter</code> của AUTOSAR.</li>
+      <li>Tự viết được checksum IPv4/UDP, giá trị MACFFR, bit hash cho một nhóm multicast và hàm dự đoán frame nào qua bộ lọc, có board tự chấm trên frame thật.</li>
+    </ul>
+  </section>
+
+  <!-- ============ 1. Checksum ============ -->
+  <h2 id="checksum">1. Checksum Internet: cộng bù một</h2>
+  <p>Ethernet đã có CRC-32 ở cuối frame (bài 1), nhưng CRC chỉ bảo vệ <b>một chặng dây</b>: router hay switch tầng 3 tháo frame ra, sửa header (TTL, MAC) rồi tính CRC mới. Muốn kiểm tra dữ liệu <b>từ đầu đến cuối</b>, IP/TCP/UDP/ICMP dùng thêm một checksum 16 bit đơn giản hơn nhiều (RFC 1071):</p>
+  <ol>
+    <li>Chia vùng dữ liệu thành các word 16 bit (big-endian). Số byte lẻ thì thêm một byte 0 ở cuối.</li>
+    <li>Cộng tất cả lại. Phần tràn ra khỏi 16 bit (carry) được <b>cộng vòng</b> trở lại vào 16 bit thấp. Đây là phép cộng bù một (one's complement).</li>
+    <li>Checksum = đảo tất cả các bit của tổng (<code>~sum</code>). Lúc tính, trường checksum được coi là 0.</li>
+    <li>Bên nhận cộng <b>tất cả</b>, kể cả trường checksum. Đúng thì tổng là <code>0xFFFF</code> (đảo lại là 0).</li>
+  </ol>
+  <table>
+    <tr><th>Giao thức</th><th>Checksum phủ vùng nào</th><th>Ghi chú</th></tr>
+    <tr><td>IPv4</td><td>Chỉ IPv4 header (20 byte nếu không có option)</td><td>Router phải tính lại mỗi khi giảm TTL</td></tr>
+    <tr><td>ICMP</td><td>Toàn bộ thông điệp ICMP</td><td>Không có pseudo-header</td></tr>
+    <tr><td>UDP</td><td><b>Pseudo-header</b> (IP nguồn, IP đích, 0x00, protocol 17, độ dài UDP) + UDP header + dữ liệu</td><td>Trên IPv4, checksum = 0 nghĩa là "không tính". Nếu tính ra 0 thì gửi <code>0xFFFF</code> (lwIP làm vậy trong <code>udp.c</code>)</td></tr>
+    <tr><td>TCP</td><td>Pseudo-header (protocol 6) + TCP header + dữ liệu</td><td>Bắt buộc phải có</td></tr>
+  </table>
+  <p>Pseudo-header không được gửi đi. Nó được đưa vào phép cộng để gói đến nhầm địa chỉ IP cũng bị coi là sai checksum.</p>
+
+  <div class="demo">
+    <div class="demo-title">Máy tính checksum từng bước</div>
+    <div class="controls">
+      <button data-ck="tx">IPv4 header board gửi (checksum = 0)</button>
+      <button data-ck="rx">Cùng header, đã có checksum</button>
+      <button data-ck="flip">Lật 1 bit</button>
+      <button data-ck="swap">Đổi chỗ IP nguồn ↔ đích</button>
+      <button data-ck="odd">Số byte lẻ</button>
+    </div>
+    <textarea class="hexin" id="ck-in" spellcheck="false"></textarea>
+    <div class="controls">
+      <label><input type="checkbox" id="ck-ipv4" checked> Là IPv4 header (trường checksum ở byte 10–11)</label>
+      <button id="ck-reset">↺ Làm lại</button>
+      <button id="ck-next">Bước tiếp ›</button>
+      <button class="primary" id="ck-all">▶ Chạy hết</button>
+    </div>
+    <div class="words16" id="ck-words"></div>
+    <div class="sumwrap"><table class="sumtab" id="ck-tab"><thead><tr><th>Bước</th><th>Thao tác</th><th>Tổng tạm (32 bit)</th></tr></thead><tbody></tbody></table></div>
+    <div class="caption" id="ck-cap">Chọn một mẫu ở trên, hoặc dán byte của bạn (ví dụ <code>l04_last_iphdr</code> từ Live Expressions ở bài tập 4.7, chọn hiển thị Hex). Rồi bấm <b>Bước tiếp</b>.</div>
+  </div>
+  <div class="grid2">
+    <div class="card tight ok"><b>Bắt được:</b> mọi lỗi lật một bit, mọi chuỗi lỗi ngắn hơn 16 bit liền nhau, phần lớn lỗi ngẫu nhiên.</div>
+    <div class="card tight warn"><b>Bỏ sót:</b> đổi chỗ hai word (phép cộng giao hoán, thử nút "Đổi chỗ IP nguồn ↔ đích"), hai lỗi bù trừ nhau, đổi <code>0x0000</code> thành <code>0xFFFF</code>. Vì vậy nó chỉ là lớp bảo vệ thêm, không thay được CRC.</div>
+  </div>
+
+  <!-- ============ 2. Tx offload ============ -->
+  <h2 id="tx-offload">2. Offload phía gửi: bit CIC trong descriptor</h2>
+  <p>Tính checksum cho một gói 1460 byte nghĩa là CPU phải đọc lại cả 1460 byte. Khối ETH của STM32F407 có <b>checksum offload engine</b> làm việc đó trong lúc dữ liệu đi qua Tx FIFO. Dự án dùng nó, nên lwIP được cấu hình để <b>không</b> tự tính:</p>
+<pre><code><span style="color:#7f8ea8">/* LWIP/Target/lwipopts.h (CubeMX sinh ra) */</span>
+#define CHECKSUM_BY_HARDWARE 1   <span style="color:#7f8ea8">/* macro cua CubeMX, lwIP khong dung truc tiep */</span>
+#define CHECKSUM_GEN_IP      0   <span style="color:#7f8ea8">/* lwIP de truong checksum = 0 khi gui */</span>
+#define CHECKSUM_GEN_UDP     0
+#define CHECKSUM_GEN_TCP     0
+#define CHECKSUM_GEN_ICMP    0
+#define CHECKSUM_CHECK_IP    0   <span style="color:#7f8ea8">/* lwIP KHONG kiem checksum khi nhan */</span>
+#define CHECKSUM_CHECK_UDP   0
+#define CHECKSUM_CHECK_TCP   0
+#define CHECKSUM_CHECK_ICMP  0
+
+<span style="color:#7f8ea8">/* LWIP/Target/ethernetif.c, low_level_init() */</span>
+TxConfig.Attributes   = ETH_TX_PACKETS_FEATURES_CSUM | ETH_TX_PACKETS_FEATURES_CRCPAD;
+TxConfig.ChecksumCtrl = ETH_CHECKSUM_IPHDR_PAYLOAD_INSERT_PHDR_CALC;   <span style="color:#7f8ea8">/* = CIC 11 */</span></code></pre>
+  <p>Khi gửi, <code>HAL_ETH_Transmit()</code> chép <code>ChecksumCtrl</code> vào trường <b>CIC [23:22]</b> của TDES0 (bài 3 đã thấy hai bit này trong bộ giải mã DESC0):</p>
+  <table>
+    <tr><th>CIC</th><th>Macro HAL</th><th>Phần cứng làm gì</th></tr>
+    <tr><td class="mono">00</td><td><code>ETH_CHECKSUM_DISABLE</code></td><td>Không đụng vào gói</td></tr>
+    <tr><td class="mono">01</td><td><code>ETH_CHECKSUM_IPHDR_INSERT</code></td><td>Chỉ chèn checksum IPv4 header</td></tr>
+    <tr><td class="mono">10</td><td><code>ETH_CHECKSUM_IPHDR_PAYLOAD_INSERT</code></td><td>IPv4 header + TCP/UDP/ICMP, nhưng phần pseudo-header phải do phần mềm điền sẵn vào trường checksum</td></tr>
+    <tr><td class="mono">11</td><td><code>..._INSERT_PHDR_CALC</code></td><td>IPv4 header + TCP/UDP/ICMP, pseudo-header cũng do phần cứng tính. <b>Dự án dùng mức này.</b></td></tr>
+  </table>
+  <div class="card note tight">
+    Ba điều kiện để mức 11 cho kết quả đúng, và dự án đều đáp ứng:
+    <ul style="margin:6px 0 0">
+      <li>Trường checksum trong gói phải là 0. lwIP với <code>CHECKSUM_GEN_*</code> = 0 làm đúng việc này: <code>IPH_CHKSUM_SET(iphdr, 0)</code> trong <code>ip4.c</code>, <code>udphdr-&gt;chksum = 0x0000</code> trong <code>udp.c</code>, <code>iecho-&gt;chksum = 0</code> khi trả lời ping trong <code>icmp.c</code>. RM0090 nhấn mạnh riêng ICMP: trường checksum phải là <code>0x0000</code>, nếu không phần cứng chèn giá trị sai.</li>
+      <li>Tx FIFO chạy chế độ <b>store-and-forward</b> (DMAOMR.TSF = 1, HAL bật mặc định). Checksum TCP/UDP phủ cả gói, nên phần cứng phải có đủ gói trong FIFO rồi mới chèn được vào header ở đầu.</li>
+      <li>Gói là IPv4/IPv6. Frame khác (ARP...) đi qua nguyên vẹn. Theo RM0090, gói IP bị phân mảnh không được chèn checksum payload.</li>
+    </ul>
+  </div>
+  <p>Sau khi gửi, DMA báo lại trong TDES0: <b>IHE</b> (bit 16, header IP có vấn đề, ví dụ độ dài không khớp) và <b>PCE</b> (bit 12, không chèn được checksum payload). HAL trong dự án không đọc hai bit này.</p>
+
+  <!-- ============ 3. Rx offload ============ -->
+  <h2 id="rx-offload">3. Offload phía nhận: IPCO, DTCEFD và một cái bẫy</h2>
+  <p>Phía nhận do bit <b>IPCO</b> (bit 10 của <code>MACCR</code>) bật. HAL bật sẵn trong <code>ETH_MACDMAConfig()</code> (<code>macDefaultConf.ChecksumOffload = ENABLE</code>). Khi IPCO = 1, MAC tự kiểm checksum IPv4 header và checksum TCP/UDP/ICMP của mọi gói nhận, rồi báo kết quả qua descriptor.</p>
+  <p>Gói sai checksum có hai số phận, tùy bit <b>DTCEFD</b> (bit 26 của <code>DMAOMR</code>):</p>
+  <ul>
+    <li><b>DTCEFD = 0</b> (HAL mặc định: <code>DropTCPIPChecksumErrorFrame = ENABLE</code>): gói bị bỏ ngay trong Rx FIFO. Điều kiện là FIFO nhận chạy store-and-forward (<code>RSF = 1</code>) và <code>FEF = 0</code>, cả hai đều là mặc định của HAL. CPU không bao giờ thấy gói đó.</li>
+    <li><b>DTCEFD = 1</b>: gói vẫn được DMA chép vào RAM, kèm cờ lỗi trong descriptor. Phần mềm phải tự đọc cờ để quyết định.</li>
+  </ul>
+  <div class="grid2">
+    <div class="card tight">
+      <div class="demo-title">RDES0, định dạng thường (khi IPCO = 1)</div>
+      <table>
+        <tr><th>FT (5)</th><th>IPHCE (7)</th><th>PCE (0)</th><th>Ý nghĩa</th></tr>
+        <tr><td>1</td><td>0</td><td>0</td><td>Gói IPv4/IPv6, không lỗi</td></tr>
+        <tr><td>1</td><td>1</td><td>0</td><td>Lỗi checksum IP header</td></tr>
+        <tr><td>1</td><td>0</td><td>1</td><td>Lỗi checksum payload (TCP/UDP/ICMP)</td></tr>
+        <tr><td>0</td><td>0</td><td>0</td><td>Frame IEEE 802.3 (trường Length &lt; 0x0600)</td></tr>
+      </table>
+      <p style="font-size:13px;color:var(--muted)">Tóm tắt một phần bảng tổ hợp trong RM0090. Đối chiếu bản RM bạn có.</p>
+    </div>
+    <div class="card tight">
+      <div class="demo-title">RDES4, định dạng mở rộng (dự án đang dùng)</div>
+      <table>
+        <tr><th>Bit</th><th>Macro HAL</th><th>Ý nghĩa</th></tr>
+        <tr><td class="mono">6 / 7</td><td><code>IPV4PR</code> / <code>IPV6PR</code></td><td>Nhận được gói IPv4 / IPv6</td></tr>
+        <tr><td class="mono">5</td><td><code>IPCB</code></td><td>Bộ kiểm checksum bỏ qua gói này</td></tr>
+        <tr><td class="mono">4</td><td><code>IPPE</code></td><td>Lỗi checksum payload</td></tr>
+        <tr><td class="mono">3</td><td><code>IPHE</code></td><td>Lỗi IP header</td></tr>
+        <tr><td class="mono">2:0</td><td><code>IPPT</code></td><td>1 = UDP, 2 = TCP, 3 = ICMP</td></tr>
+      </table>
+      <p style="font-size:13px;color:var(--muted)">HAL bật descriptor mở rộng (<code>DMABMR.EDE = 1</code>). Khi đó RM0090 mô tả bit 0 của RDES0 là "có trạng thái mở rộng ở RDES4", nên đọc RDES4 là chắc chắn nhất. Tên macro lấy từ <code>stm32f4xx_hal_eth.h</code> (tiền tố <code>ETH_DMAPTPRXDESC_</code>).</p>
+    </div>
+  </div>
+  <div class="card warn">
+    <b>Cái bẫy.</b> <code>HAL_ETH_ReadData()</code> trong dự án <b>không đọc bất kỳ bit lỗi nào</b> của descriptor (không ES, không IPHCE, không RDES4). Nó chỉ xem OWN, FS, LS, FL rồi đưa buffer lên lwIP. Còn lwIP thì đã được dặn <code>CHECKSUM_CHECK_* = 0</code>. Vậy chỉ có <b>một</b> lớp bảo vệ: phần cứng bỏ gói hỏng trong FIFO (IPCO = 1 và DTCEFD = 0). Nếu ai đó tắt IPCO (sửa CubeMX, viết lại MACCR ở driver tự viết, hoặc gọi <code>HAL_ETH_SetMACConfig()</code> với struct chưa điền đủ) hoặc bật DTCEFD, gói sai checksum sẽ đi thẳng tới ứng dụng mà không ai báo lỗi gì. Mô phỏng dưới đây cho bạn thử mọi tổ hợp.
+  </div>
+
+  <div class="demo">
+    <div class="demo-title">Mô phỏng: ai chặn được gói hỏng?</div>
+    <div class="controls">
+      <label>Gói tới <select id="rx-pkt">
+        <option value="good">Gói UDP tốt</option>
+        <option value="iph">Sai checksum IPv4 header</option>
+        <option value="pay">Sai checksum UDP</option>
+        <option value="crc">Sai CRC Ethernet (nhiễu đường dây)</option>
+      </select></label>
+      <label><input type="checkbox" id="rx-ipco" checked> MACCR.IPCO</label>
+      <label><input type="checkbox" id="rx-dtc"> DMAOMR.DTCEFD</label>
+      <label><input type="checkbox" id="rx-lwip"> lwIP <code>CHECKSUM_CHECK_IP/UDP = 1</code></label>
+      <button class="primary" id="rx-run">▶ Gửi gói</button>
+    </div>
+    <div class="svg-scroll"><div class="pipe" id="rx-pipe"></div></div>
+    <div class="verdict" id="rx-verdict">Chọn cấu hình rồi bấm Gửi gói. Mặc định là cấu hình thật của dự án.</div>
+    <div class="caption" id="rx-cap">Thử: gói "Sai checksum UDP" với cấu hình mặc định, rồi bỏ dấu IPCO và gửi lại.</div>
+  </div>
+  <p>Lưu ý: tắt IPCO <b>không</b> tắt phần chèn checksum khi gửi. Theo RM0090, phía gửi được điều khiển riêng bằng CIC trong từng descriptor. Bài tập 4.6 cho bạn kiểm chứng: ping vẫn trả lời bình thường khi IPCO = 0.</p>
+
+  <!-- ============ 4. Bo loc MAC ============ -->
+  <h2 id="bo-loc">4. Bộ lọc địa chỉ MAC</h2>
+  <p>Trên cùng một switch, card mạng nhận được nhiều frame không dành cho mình: broadcast ARP, mDNS, SSDP của các PC, IPv6 Neighbor Discovery... Bộ lọc địa chỉ trong MAC quyết định frame nào được ghi vào Rx FIFO. Frame bị loại ở đây không tốn descriptor, không tốn buffer, không tốn CPU.</p>
+  <p>Byte đầu tiên của MAC đích có bit thấp nhất là bit <b>I/G</b> (Individual/Group), cũng là bit đầu tiên đi trên dây:</p>
+  <table>
+    <tr><th>Loại</th><th>Nhận biết</th><th>Ví dụ trên mạng của bạn</th></tr>
+    <tr><td>Unicast</td><td>bit 0 của byte đầu = 0</td><td><code>00:80:E1:00:00:00</code> (board, đặt trong <code>ethernetif.c</code>)</td></tr>
+    <tr><td>Multicast</td><td>bit 0 của byte đầu = 1</td><td><code>01:00:5E:xx:xx:xx</code> (IPv4 multicast), <code>33:33:xx:xx:xx:xx</code> (IPv6), <code>01:80:C2:00:00:01</code> (pause frame)</td></tr>
+    <tr><td>Broadcast</td><td>cả 48 bit = 1</td><td><code>FF:FF:FF:FF:FF:FF</code> (ARP request, DHCP Discover)</td></tr>
+  </table>
+
+  <h3>Thanh ghi MACFFR (Frame Filter Register)</h3>
+  <table>
+    <tr><th>Bit</th><th>Tên</th><th>Khi = 1</th></tr>
+    <tr><td class="mono">31</td><td><b>RA</b> Receive All</td><td>Chuyển <b>mọi</b> frame lên, kể cả frame trượt bộ lọc. Kết quả lọc vẫn được ghi vào bit AFM/SAF của RDES0 để phần mềm tự xử lý.</td></tr>
+    <tr><td class="mono">10</td><td><b>HPF</b> Hash or Perfect</td><td>Khi HU/HM bật: frame qua nếu khớp hash <b>hoặc</b> khớp perfect filter. Khi = 0: chỉ xét hash.</td></tr>
+    <tr><td class="mono">9</td><td><b>SAF</b> Source Address Filter</td><td>So MAC nguồn với các khe MACA1..3 có bit SA = 1. Không khớp thì bỏ frame.</td></tr>
+    <tr><td class="mono">8</td><td><b>SAIF</b> SA Inverse</td><td>Đảo kết quả so MAC nguồn (chặn danh sách đen).</td></tr>
+    <tr><td class="mono">7:6</td><td><b>PCF</b> Pass Control Frames</td><td>00/01: chặn mọi control frame (ví dụ pause frame). 10: chuyển hết, kể cả trượt bộ lọc. 11: chuyển nếu qua bộ lọc địa chỉ.</td></tr>
+    <tr><td class="mono">5</td><td><b>BFD</b> Broadcast Frames Disable</td><td><b>Chặn</b> broadcast. Lưu ý chiều ngược: = 0 mới là nhận broadcast. Trong HAL, trường <code>BroadcastFilter = ENABLE</code> đặt BFD = 1.</td></tr>
+    <tr><td class="mono">4</td><td><b>PAM</b> Pass All Multicast</td><td>Nhận mọi frame multicast.</td></tr>
+    <tr><td class="mono">3</td><td><b>DAIF</b> DA Inverse</td><td>Đảo kết quả so MAC đích cho unicast và multicast.</td></tr>
+    <tr><td class="mono">2</td><td><b>HM</b> Hash Multicast</td><td>Lọc multicast bằng bảng hash thay vì perfect filter.</td></tr>
+    <tr><td class="mono">1</td><td><b>HU</b> Hash Unicast</td><td>Lọc unicast bằng bảng hash. Cẩn thận: nếu HPF = 0, chính MAC của board (MACA0) cũng phải nằm trong bảng hash.</td></tr>
+    <tr><td class="mono">0</td><td><b>PM</b> Promiscuous</td><td>Nhận mọi frame, bất kể địa chỉ. Bit AFM/SAF luôn bị xóa.</td></tr>
+  </table>
+  <p>Sau reset và trong suốt dự án, <code>MACFFR = 0</code>: chỉ nhận unicast khớp perfect filter và mọi broadcast. <b>Multicast bị chặn hết</b>, vì không khe MACA1..3 nào được bật. Đó là lý do bài 14 (SOME/IP-SD dùng multicast) sẽ cần mở bộ lọc.</p>
+
+  <h3>Perfect filter: MACA0..MACA3</h3>
+  <p>Có 4 cặp thanh ghi địa chỉ. <b>MACA0</b> là MAC của chính board, luôn bật. <b>MACA1..3</b> có thêm: bit <b>AE</b> (31, bật khe), bit <b>SA</b> (30, khe dùng để so MAC <b>nguồn</b> thay vì đích), và 6 bit <b>MBC</b> [29:24] để bỏ qua từng byte khi so (bit 24 ứng với byte đầu tiên trên dây). Byte đầu tiên trên dây nằm ở bit [7:0] của thanh ghi Low:</p>
+<pre><code>MAC 01:00:5E:01:02:03  -&gt;  MACA1HR = AE | 0x0302   (byte 5, byte 4)
+                           MACA1LR = 0x015E0001     (byte 3, 2, 1, 0)</code></pre>
+  <p>Unicast được so với MACA0..3. Theo RM0090, multicast ở chế độ perfect được so với MACA1..3. HAL ghi thanh ghi High trước rồi mới tới Low; module bài này làm giống vậy.</p>
+
+  <div class="demo">
+    <div class="demo-title">Mô phỏng đường lọc của MAC</div>
+    <div class="controls">
+      <span style="color:var(--muted);font-size:13px">Cấu hình nhanh:</span>
+      <button data-fp="def">Mặc định dự án</button>
+      <button data-fp="pm">Promiscuous</button>
+      <button data-fp="pam">Pass all multicast</button>
+      <button data-fp="perfect">MACA1 = 239.1.2.3</button>
+      <button data-fp="hash">Hash 239.1.2.3</button>
+      <button data-fp="sa">Chặn MAC nguồn</button>
+    </div>
+    <div class="cfg" id="f-cfg"></div>
+    <div class="controls"><label>PCF <select id="f-pcf"><option value="0">00 chặn</option><option value="1">01 chặn</option><option value="2">10 chuyển hết</option><option value="3">11 nếu qua lọc</option></select></label>
+      <span class="mono" id="f-ffr" style="color:var(--amber)"></span><span class="mono" id="f-ht" style="color:var(--muted);font-size:12.5px"></span></div>
+    <div class="maca"><span class="hd">Khe</span><span class="hd">Địa chỉ</span><span class="hd">AE</span><span class="hd">SA</span><span class="hd">MBC (hex)</span></div>
+    <div id="f-maca"></div>
+    <hr style="border:0;border-top:1px solid var(--line);margin:12px 0">
+    <div class="controls">
+      <span style="color:var(--muted);font-size:13px">Frame tới:</span>
+      <button data-ff="0">Unicast tới board</button>
+      <button data-ff="1">Unicast tới máy khác</button>
+      <button data-ff="2">Broadcast ARP</button>
+      <button data-ff="3">mDNS 224.0.0.251</button>
+      <button data-ff="4">Nhóm 239.1.2.3</button>
+      <button data-ff="5">IPv6 all-nodes</button>
+      <button data-ff="6">Pause frame</button>
+    </div>
+    <div class="controls">
+      <label>MAC đích <input class="mono" id="f-da" size="18"></label>
+      <label>MAC nguồn <input class="mono" id="f-sa" size="18"></label>
+      <label>EtherType <input class="mono" id="f-type" size="7"></label>
+      <button class="primary" id="f-run">▶ Cho frame đi qua</button>
+    </div>
+    <div class="steps fsteps" id="f-steps"></div>
+    <div class="caption" id="f-cap">Bấm một frame mẫu rồi <b>Cho frame đi qua</b>. Bảng dưới chạy tất cả frame mẫu qua cấu hình hiện tại.</div>
+    <table class="scan" id="f-scan"><thead><tr><th>Frame mẫu</th><th>MAC đích</th><th>Kết quả</th><th>Quyết định bởi</th></tr></thead><tbody></tbody></table>
+  </div>
+  <div class="card note tight">Mô phỏng theo mô tả bit trong RM0090. Hai chỗ chưa được mô tả rõ trong tài liệu nên được đơn giản hóa: DAIF đảo kết quả so MAC đích (perfect hoặc hash) nhưng không áp dụng cho broadcast, và PCF được xét trước PM/RA với frame có EtherType 0x8808. Muốn chắc, đo trên mạch.</div>
+
+  <!-- ============ 5. Hash ============ -->
+  <h2 id="hash">5. Bộ lọc hash 64 bit</h2>
+  <p>Perfect filter chỉ có 3 khe cho multicast. Một ECU AUTOSAR có thể cần nhiều nhóm hơn (SOME/IP-SD, PTP, nhiều nhóm sự kiện). Bảng hash cho số nhóm không giới hạn, đổi lại có thể nhận nhầm. Cách MAC dùng bảng:</p>
+  <ol>
+    <li>Tính CRC-32 của 6 byte MAC đích, đúng thuật toán của FCS Ethernet.</li>
+    <li>Đảo ngược thứ tự 32 bit của CRC rồi lấy <b>6 bit cao nhất</b>. Được chỉ số 0..63.</li>
+    <li>Bit 5 của chỉ số chọn thanh ghi: 1 → <code>MACHTHR</code>, 0 → <code>MACHTLR</code>. 5 bit còn lại chọn bit trong thanh ghi.</li>
+    <li>Bit đó = 1 thì frame được coi là khớp hash.</li>
+  </ol>
+  <p>RM0090 có hai ví dụ: <code>1F:52:41:9C:B6:AF</code> → 0x2C (bit 12 của MACHTHR) và <code>A0:0A:98:00:00:45</code> → 0x07 (bit 7 của MACHTLR). Máy tính dưới đây ra đúng hai kết quả đó, bạn dùng nó để kiểm tra lời giải của bài tập 4.5.</p>
+
+  <div class="demo">
+    <div class="demo-title">Máy tính hash: MAC → CRC-32 → chỉ số → bit thanh ghi</div>
+    <div class="controls">
+      <label>MAC <input class="mono" id="h-mac" size="18" value="01:00:5E:01:02:03"></label>
+      <label>hoặc IPv4 multicast <input class="mono" id="h-ip" size="13" value="239.1.2.3"></label>
+      <button id="h-fromip">IP → MAC</button>
+      <button data-hm="1F:52:41:9C:B6:AF">Ví dụ RM 1</button>
+      <button data-hm="A0:0A:98:00:00:45">Ví dụ RM 2</button>
+      <button data-hm="01:00:5E:00:00:FB">mDNS</button>
+      <button data-hm="00:80:E1:00:00:00">MAC board</button>
+    </div>
+    <table class="crcrows" id="h-crc"></table>
+    <div class="hstep"><span class="k">CRC-32 (Ethernet)</span><span class="mono" id="h-crcv"></span></div>
+    <div class="svg-scroll"><div class="bitrow" id="h-b1"></div></div>
+    <div class="hstep"><span class="k">Đảo thứ tự 32 bit</span><span class="mono" id="h-revv"></span></div>
+    <div class="svg-scroll"><div class="bitrow" id="h-b2"></div></div>
+    <div class="hstep"><span class="k">6 bit cao = chỉ số</span><span class="mono" id="h-idx" style="color:var(--amber)"></span></div>
+    <div class="controls">
+      <button class="primary" id="h-add">+ Thêm vào bảng hash</button>
+      <button id="h-clear">Xóa bảng</button>
+      <span class="mono" id="h-regs" style="font-size:13px"></span>
+    </div>
+    <div class="svg-scroll"><div class="hgrid" id="h-grid"></div></div>
+    <div class="caption" id="h-cap">Bảng hash dùng chung với mô phỏng đường lọc ở mục 4: thêm một bit ở đây, bật HM, rồi quay lại mục 4 cho frame đi qua. Có thể bấm từng ô để bật/tắt.</div>
+  </div>
+  <div class="grid2">
+    <div class="card tight"><b>IPv4 multicast → MAC.</b> Lấy <code>01:00:5E</code> rồi ghép 23 bit thấp của địa chỉ IP. 239.1.2.3 → <code>01:00:5E:01:02:03</code>. Mất 5 bit nên 32 nhóm IP chung một MAC (ví dụ 224.1.2.3 và 239.129.2.3). IPv6: <code>33:33</code> + 32 bit thấp.</div>
+    <div class="card tight warn"><b>Hash chỉ lọc thô.</b> 64 ô cho vô số địa chỉ, nên trung bình 1/64 số nhóm multicast khác lọt qua cùng ô. Tầng trên vẫn phải kiểm lại. lwIP làm việc đó trong <code>ip4_input()</code> bằng <code>igmp_lookfor_group()</code>.</div>
+  </div>
+
+  <!-- ============ 6. MMC ============ -->
+  <h2 id="mmc">6. Bộ đếm MMC</h2>
+  <p>Khối MMC (MAC Management Counters) đếm frame trong phần cứng. STM32F407 chỉ có một bộ nhỏ, đủ cho chẩn đoán cơ bản:</p>
+  <table>
+    <tr><th>Thanh ghi</th><th>Đếm gì</th></tr>
+    <tr><td><code>MMCRGUFCR</code></td><td>Frame <b>unicast</b> tốt đã nhận. Không có bộ đếm broadcast/multicast nhận.</td></tr>
+    <tr><td><code>MMCRFCECR</code></td><td>Frame nhận bị lỗi CRC (cáp xấu, nhiễu, duplex mismatch ở bài 2)</td></tr>
+    <tr><td><code>MMCRFAECR</code></td><td>Frame nhận lỗi alignment (số bit không chia hết cho 8)</td></tr>
+    <tr><td><code>MMCTGFCR</code></td><td>Frame gửi tốt, mọi loại địa chỉ</td></tr>
+    <tr><td><code>MMCTGFSCCR</code> / <code>MMCTGFMSCCR</code></td><td>Frame gửi tốt sau đúng 1 / sau hơn 1 lần collision. Chỉ có ý nghĩa ở half-duplex, full-duplex thì luôn 0.</td></tr>
+  </table>
+  <p>Thanh ghi điều khiển <code>MMCCR</code>:</p>
+  <table>
+    <tr><th>Bit</th><th>Tên</th><th>Ý nghĩa</th></tr>
+    <tr><td class="mono">0</td><td>CR</td><td>Xóa mọi bộ đếm về 0 (tự trả về 0)</td></tr>
+    <tr><td class="mono">1</td><td>CSR</td><td>Counter Stop Rollover: tới giá trị lớn nhất thì dừng, không quay về 0</td></tr>
+    <tr><td class="mono">2</td><td>ROR</td><td>Reset On Read: mỗi lần đọc thì bộ đếm tự về 0</td></tr>
+    <tr><td class="mono">3</td><td>MCF</td><td>Freeze: đóng băng mọi bộ đếm</td></tr>
+    <tr><td class="mono">4 / 5</td><td>MCP / MCFHP</td><td>Nạp sẵn giá trị gần tràn để thử. MCFHP = 1: gần đầy (<code>0xFFFF_FFF0</code>), = 0: gần nửa (<code>0x7FFF_FFF0</code>)</td></tr>
+  </table>
+  <p>HAL tắt ngắt của MMC (<code>MMCRIMR</code>, <code>MMCTIMR</code>) ngay trong <code>HAL_ETH_Init()</code>. Mặc định ROR = 0 và CSR = 0: bộ đếm cứ tăng, quay vòng qua 0. Đó là chế độ đúng cho chẩn đoán, vì nhiều bên có thể cùng đọc.</p>
+
+  <div class="demo">
+    <div class="demo-title">Mô phỏng: hai bên cùng đọc một bộ đếm</div>
+    <div class="controls">
+      <label><input type="checkbox" id="m-ror"> ROR (xóa khi đọc)</label>
+      <label><input type="checkbox" id="m-csr"> CSR (dừng ở giá trị max)</label>
+      <label>Lưu lượng thật <input type="range" id="m-rate" min="1" max="20" value="8"> <span class="mono" id="m-ratev">8</span> frame/s</label>
+      <button id="m-preset">Nạp sẵn 0xFFFF_FFF0</button>
+      <button class="primary" id="m-run">▶ Chạy</button>
+      <button id="m-stop">■ Dừng</button>
+    </div>
+    <div class="stats">
+      <div>Thanh ghi MMCRGUFCR<b id="m-reg">0x00000000</b></div>
+      <div>Debugger (Live Expressions) đọc mỗi 0.5 s<b id="m-dbg">–</b></div>
+      <div>Code đọc mỗi 1 s<b id="m-code">–</b></div>
+      <div>Tốc độ code tính ra<b id="m-calc">–</b></div>
+      <div>Tốc độ thật<b id="m-true">–</b></div>
+    </div>
+    <div class="caption" id="m-cap">Bấm <b>Chạy</b>. Code tính tốc độ bằng <code>now - last</code> kiểu <code>uint32_t</code>, giống <code>l04_rx_uc_ps</code>. Sau đó bật ROR, rồi thử CSR với nút Nạp sẵn.</div>
+  </div>
+
+  <!-- ============ 7. AUTOSAR ============ -->
+  <h2 id="autosar">7. Liên hệ AUTOSAR</h2>
+  <p>Cả ba tính năng trong bài đều thuộc <b>Eth Driver (MCAL)</b>. Tầng trên không ghi MACFFR mà gọi API:</p>
+  <table>
+    <tr><th>AUTOSAR</th><th>Ý nghĩa</th><th>Trong dự án / phần cứng</th></tr>
+    <tr><td><code>Eth_SetPhysAddr(CtrlIdx, PhysAddrPtr)</code> / <code>Eth_GetPhysAddr()</code></td><td>Đặt / đọc MAC unicast của controller</td><td>Ghi MACA0. Giá trị mặc định nằm trong cấu hình Eth (tham số <code>EthCtrlPhyAddress</code>)</td></tr>
+    <tr><td><code>Eth_UpdatePhysAddrFilter(CtrlIdx, PhysAddrPtr, Action)</code></td><td>Thêm (<code>ETH_ADD_TO_FILTER</code>) hoặc bớt (<code>ETH_REMOVE_FROM_FILTER</code>) một địa chỉ trong bộ lọc nhận</td><td>Driver tự chọn: khe MACA1..3 còn trống, hết khe thì dùng bảng hash</td></tr>
+    <tr><td><code>EthIf_UpdatePhysAddrFilter()</code></td><td>EthIf chuyển tiếp xuống Eth (hoặc switch driver)</td><td>Tầng trên, thường là TcpIp khi cần nhận một nhóm multicast, gọi hàm này</td></tr>
+  </table>
+  <p>SWS còn quy định trường hợp đặc biệt với địa chỉ broadcast: <code>ETH_ADD_TO_FILTER</code> với <code>FF:FF:FF:FF:FF:FF</code> nghĩa là mở hẳn bộ lọc (promiscuous), còn <code>ETH_REMOVE_FROM_FILTER</code> với địa chỉ này đưa bộ lọc về trạng thái chỉ nhận địa chỉ của mình. Đọc lại đúng câu chữ trong bản SWS bạn dùng trước khi cài đặt.</p>
+  <div class="card warn">
+    <b>So với lwIP.</b> Vai trò của <code>Eth_UpdatePhysAddrFilter</code> trong lwIP là con trỏ <code>netif-&gt;igmp_mac_filter</code>. IGMP gọi nó mỗi khi join hoặc leave một nhóm. <code>ethernetif.c</code> của CubeMX để con trỏ này là NULL, nên lwIP join nhóm xong (<code>l04_igmp_joined = 1</code>) mà phần cứng vẫn chặn frame. Bài tập 4.2 cho bạn thấy tận mắt. Khi viết Eth Driver ở phần B, đây là API bạn phải cài đúng.
+  </div>
+  <p><b>Checksum offload.</b> Các bản SWS gần đây có container cấu hình offload trong Eth (<code>EthCtrlOffloading</code>, với các tham số dạng <code>EthCtrlEnableOffloadChecksumIPv4</code>, <code>...ICMP</code>, <code>...TCP</code>, <code>...UDP</code>). TcpIp cũng phải được cấu hình tương ứng để không tính lại (giống <code>CHECKSUM_GEN_*</code> = 0 của lwIP) và để biết có cần tự kiểm hay không. Bài học của mục 3 áp dụng nguyên vẹn: nếu TcpIp tin phần cứng đã kiểm, driver phải bảo đảm gói lỗi bị bỏ hoặc được báo lên, không được lặng lẽ cho qua. Tên tham số chính xác khác nhau theo phiên bản, hãy tra trong SWS bạn dùng.</p>
+  <p><b>Bộ đếm.</b> SWS 4.x có <code>Eth_GetDropCount()</code> và <code>Eth_GetEtherStats()</code>. Các bản mới hơn (khoảng R19-11 trở đi) thay bằng <code>Eth_GetCounterValues()</code>, <code>Eth_GetRxStats()</code>, <code>Eth_GetTxStats()</code>, <code>Eth_GetTxErrorCounterValues()</code>, với số liệu kiểu RMON (số frame broadcast, multicast, lỗi CRC...). Ngoài ra Eth báo lỗi phần cứng lên DEM qua các sự kiện như <code>ETH_E_CRC</code>, <code>ETH_E_ALIGNMENT</code>, <code>ETH_E_SINGLECOLLISION</code>, <code>ETH_E_MULTIPLECOLLISION</code>, khớp gần như một-một với MMCRFCECR, MMCRFAECR, MMCTGFSCCR, MMCTGFMSCCR. Kiểm tên và phiên bản trong SWS trước khi dùng. Vì MMC của F407 không có bộ đếm broadcast/multicast nhận, driver phải tự đếm trong phần mềm, đúng như module bài này đếm trong <code>gnetif.input</code>.</p>
+
+  <!-- ============ 8. Bai tap code ============ -->
+  <h2 id="bai-tap-code">8. Bài tập code</h2>
+  <p>Ở mục này bạn tự viết lại những phép tính mà phần cứng của bài làm thay: checksum cộng bù một, giá trị MACFFR, bit hash cho một nhóm multicast, và quyết định "frame này có qua bộ lọc không". Board tự chấm bằng test vector có sẵn đáp án ngay khi khởi động. Hàm nào đúng thì được kiểm tiếp trên <b>frame thật</b> đi qua <code>gnetif.input</code> và trên thanh ghi thật.</p>
+  <div class="card note tight">
+    <b>Cách làm.</b>
+    <ol style="margin:6px 0">
+      <li>Đặt <code>LESSON_ID 4</code>. Mở <code>App/Lessons/L04_Offload/l04_offload.c</code>, tìm khu vực <code>BAI TAP CODE</code> ở đầu file. Comment trên mỗi hàm ghi đầu vào, đầu ra và macro nên dùng.</li>
+      <li>Thay dòng <code>return EX_UNIMPL_U32;</code> (riêng <code>HashIndex()</code> là <code>return 0xFFU;</code>) bằng code của bạn. Build, nạp.</li>
+      <li>Thêm vào Live Expressions: <code>l04_ex</code>, <code>l04_ex_done</code>, <code>l04_ex_bad</code>, <code>l04_ex_online</code>. Ô <code>l04_ex[0]</code> là Bài code 4.1, <code>l04_ex[1]</code> là 4.2, và cứ thế.</li>
+      <li>Ghi <code>l04_cmd = 99</code> để chấm lại mà không cần reset (chạy lại test vector, xóa kết quả kiểm trên dữ liệu thật).</li>
+    </ol>
+    <table>
+      <tr><th>Giá trị <code>l04_ex[i]</code></th><th>Ý nghĩa</th></tr>
+      <tr><td class="mono">0</td><td>Chưa chấm (chỉ thấy trong tích tắc trước khi bộ chấm chạy)</td></tr>
+      <tr><td class="mono" style="color:var(--green)">1</td><td><b>ĐẠT</b>: đúng mọi test vector, và chưa sai lần nào trên dữ liệu thật</td></tr>
+      <tr><td class="mono" style="color:var(--red)">2</td><td><b>SAI</b>. <code>l04_ex_bad[i]</code> cho biết vector sai đầu tiên (1, 2, ... theo thứ tự trong hàm <code>Check4x()</code>), hoặc <code>100</code> nếu đúng test vector nhưng sai trên dữ liệu thật</td></tr>
+      <tr><td class="mono" style="color:var(--amber)">3</td><td>Hàm còn <b>TODO</b></td></tr>
+    </table>
+    <p style="margin:6px 0 0"><code>l04_ex_online[i]</code> đếm số lần hàm của bạn được kiểm đúng trên frame hoặc thanh ghi thật. Kiểm online chạy song song với mọi thứ khác của module, không đổi hành vi của bài.</p>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="code 4.1">Checksum Internet <span class="pill g">cơ bản</span></h3>
+    <p><b>Mục tiêu:</b> cài đúng thuật toán ở mục 1: cộng word 16 bit big-endian, byte lẻ thêm 0 phía sau, gập carry, đảo bit.</p>
+<pre><code>static uint32_t InetChecksum(const uint8_t *data, uint32_t len);   /* tra 0..0xFFFF */</code></pre>
+    <table>
+      <tr><th>Dữ liệu</th><th>Kết quả</th><th>Ghi chú</th></tr>
+      <tr><td class="mono">45 00 00 73 00 00 40 00 40 11 <b>00 00</b> C0 A8 00 01 C0 A8 00 C7</td><td class="mono">0xB861</td><td>checksum cần điền</td></tr>
+      <tr><td class="mono">… 40 11 <b>B8 61</b> C0 A8 …</td><td class="mono">0x0000</td><td>header đã đúng: bên nhận ra 0</td></tr>
+      <tr><td class="mono">01 02 03</td><td class="mono">0xFBFD</td><td>byte lẻ: 0x0102 + 0x0300</td></tr>
+      <tr><td class="mono">FF FF FF FF 00 01</td><td class="mono">0xFFFE</td><td>carry phải gập</td></tr>
+      <tr><td>rỗng (len = 0)</td><td class="mono">0xFFFF</td><td></td></tr>
+    </table>
+    <p>Máy tính ở mục 1 cho kết quả từng bước để đối chiếu. <b>Kiểm trên board:</b> mọi IPv4 header thật tới board được đưa vào hàm của bạn (tính cả trường checksum), so với code tham chiếu. Khi đạt, <code>l04_ex_ip_ok</code> đếm số header mà hàm của bạn thấy đúng (kết quả 0).</p>
+    <label class="check"><input type="checkbox" id="c41"><span><code>l04_ex[0] = 1</code>; chạy <code>ping</code> thì <code>l04_ex_ip_ok</code> và <code>l04_ex_online[0]</code> tăng, <code>l04_ex_ip_bad</code> đứng yên</span></label>
+    <details><summary>Gợi ý</summary><ol style="margin:4px 0"><li>Dùng biến cộng <code>uint32_t</code> để carry không bị mất trong lúc cộng.</li><li>Gập bằng vòng <code>while (acc &gt;&gt; 16)</code>, vì một lần gập có thể sinh carry mới.</li><li>Kết quả cuối phải AND với <code>0xFFFF</code> sau khi đảo bit, nếu không 16 bit cao cũng bị đảo thành 1.</li></ol></details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint32_t InetChecksum(const uint8_t *data, uint32_t len)
+{
+  uint32_t acc = 0;
+  while (len &gt; 1U)
+  {
+    acc += ((uint32_t)data[0] &lt;&lt; 8) | data[1];   /* word big-endian */
+    data += 2;
+    len -= 2U;
+  }
+  if (len) acc += (uint32_t)data[0] &lt;&lt; 8;      /* byte le: them 0x00 phia sau */
+  while (acc &gt;&gt; 16) acc = (acc &amp; 0xFFFFU) + (acc &gt;&gt; 16);   /* gap carry */
+  return (~acc) &amp; 0xFFFFU;
+}</code></pre>
+      <p>Đọc từng byte và ghép bằng dịch bit nên không phụ thuộc endian của CPU (Cortex-M4 là little-endian, dữ liệu mạng là big-endian). Với <code>len</code> tới 65535 byte, tổng chưa gập không vượt quá 32 bit, nên gập một lần ở cuối là đủ.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="code 4.2">Ghép lại giá trị MACFFR <span class="pill g">cơ bản</span></h3>
+    <p><b>Mục tiêu:</b> thuộc vị trí từng bit của MACFFR (bảng mục 4). <code>DecodeRegs()</code> đã tách thanh ghi thành các cờ; bạn làm chiều ngược lại.</p>
+<pre><code>typedef struct { uint8_t pm, hu, hm, daif, pam, bfd, pcf, saif, saf, hpf, ra; } L04_Ffr_t;
+static uint32_t BuildFfr(const L04_Ffr_t *f);   /* pcf la 0..3, cac truong khac 0/1 */</code></pre>
+    <table>
+      <tr><th>Cờ bằng 1</th><th>MACFFR</th></tr>
+      <tr><td>pm</td><td class="mono">0x00000001</td></tr>
+      <tr><td>pam, hpf</td><td class="mono">0x00000410</td></tr>
+      <tr><td>pcf = 2</td><td class="mono">0x00000080</td></tr>
+      <tr><td>pcf = 3, ra</td><td class="mono">0x800000C0</td></tr>
+      <tr><td>bfd, saif, saf</td><td class="mono">0x00000320</td></tr>
+    </table>
+    <p><b>Kiểm trên board:</b> mỗi 200 ms module gọi <code>BuildFfr(l04_ffr)</code> và so với <code>ETH-&gt;MACFFR</code> thật. Khi đạt, <code>l04_ffr_rebuilt</code> luôn bằng <code>l04_macffr</code>. Thử đổi cấu hình bằng <code>l04_cmd = 2</code> (PAM) hoặc <code>l04_cmd = 7</code> rồi xem lại.</p>
+    <label class="check"><input type="checkbox" id="c42"><span><code>l04_ex[1] = 1</code>; sau khi bật PAM, <code>l04_ffr_rebuilt = l04_macffr = 0x10</code>. Nhớ ghi <code>l04_cmd = 2</code> lần nữa để tắt</span></label>
+    <details><summary>Gợi ý</summary><ol style="margin:4px 0"><li>Mỗi cờ 1 bit: <code>if (f-&gt;pm) v |= ETH_MACFFR_PM;</code></li><li>PCF là trường 2 bit: dịch <code>f-&gt;pcf</code> sang trái <code>ETH_MACFFR_PCF_Pos</code> bit rồi AND với <code>ETH_MACFFR_PCF</code>.</li><li>RA ở bit 31, xa hẳn các bit kia.</li></ol></details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint32_t BuildFfr(const L04_Ffr_t *f)
+{
+  uint32_t v = 0;
+  if (f-&gt;pm)   v |= ETH_MACFFR_PM;
+  if (f-&gt;hu)   v |= ETH_MACFFR_HU;
+  if (f-&gt;hm)   v |= ETH_MACFFR_HM;
+  if (f-&gt;daif) v |= ETH_MACFFR_DAIF;
+  if (f-&gt;pam)  v |= ETH_MACFFR_PAM;
+  if (f-&gt;bfd)  v |= ETH_MACFFR_BFD;
+  v |= ((uint32_t)f-&gt;pcf &lt;&lt; ETH_MACFFR_PCF_Pos) &amp; ETH_MACFFR_PCF;
+  if (f-&gt;saif) v |= ETH_MACFFR_SAIF;
+  if (f-&gt;saf)  v |= ETH_MACFFR_SAF;
+  if (f-&gt;hpf)  v |= ETH_MACFFR_HPF;
+  if (f-&gt;ra)   v |= ETH_MACFFR_RA;
+  return v;
+}</code></pre>
+      <p>Khi viết driver, bạn thường dựng giá trị mới rồi ghi một lần (qua kiểu <code>MacRegWrite()</code>), thay vì bật từng bit trực tiếp trên thanh ghi. Bit 11..30 là dự trữ, đọc ra 0, nên phép so online khớp tuyệt đối.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="code 4.3">Chỉ số hash của một MAC <span class="pill a">trung bình</span></h3>
+    <p><b>Mục tiêu:</b> TODO cũ của bài 9 · 4.5. Từ CRC-32 của 6 byte MAC, đảo 32 bit, lấy 6 bit cao (mục 5).</p>
+<pre><code>static uint32_t HashIndex(const uint8_t mac[6]);   /* 0..63; chua lam thi tra 0xFF */</code></pre>
+    <table>
+      <tr><th>MAC</th><th>Chỉ số</th></tr>
+      <tr><td class="mono">1F:52:41:9C:B6:AF</td><td class="mono">0x2C (ví dụ RM0090)</td></tr>
+      <tr><td class="mono">A0:0A:98:00:00:45</td><td class="mono">0x07 (ví dụ RM0090)</td></tr>
+      <tr><td class="mono">01:00:5E:00:00:FB</td><td class="mono">48</td></tr>
+      <tr><td class="mono">01:00:5E:01:02:03</td><td class="mono">6</td></tr>
+      <tr><td class="mono">00:80:E1:00:00:00</td><td class="mono">13 (MAC của board)</td></tr>
+    </table>
+    <p><b>Kiểm trên board:</b> MAC đích của mọi frame multicast/broadcast thật đi qua được tính bằng hàm của bạn, so với tham chiếu. Lệnh 7 cũng dùng chính hàm này.</p>
+    <label class="check"><input type="checkbox" id="c43"><span><code>l04_ex[2] = 1</code> và <code>l04_hash_selftest = 1</code>; <code>l04_ex_online[2]</code> tăng (broadcast ARP/DHCP của PC là đủ)</span></label>
+    <details><summary>Gợi ý</summary><ol style="margin:4px 0"><li><code>EthCrc32(mac, 6)</code> đã có sẵn và đã gồm bước đảo bit cuối của FCS.</li><li>"Đảo thứ tự 32 bit" là bit 0 đổi chỗ với bit 31, bit 1 với bit 30... CMSIS có <code>__RBIT()</code>.</li><li>6 bit cao của số 32 bit: dịch phải 26.</li></ol></details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint32_t HashIndex(const uint8_t mac[6])
+{
+  uint32_t crc = EthCrc32(mac, 6U);   /* CRC-32 chuan Ethernet */
+  return __RBIT(crc) &gt;&gt; 26;            /* dao 32 bit, lay 6 bit cao */
+}</code></pre>
+      <p>Xem thêm lời giải chi tiết ở bài 9 · 4.5. Máy tính hash ở mục 5 hiện cả CRC và bản đảo bit để so từng bước.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="code 4.4">Nhóm IPv4 → MAC → ô trong bảng hash <span class="pill a">trung bình</span></h3>
+    <p><b>Mục tiêu:</b> nối hai kiến thức: ánh xạ IPv4 multicast sang MAC (<code>01:00:5E</code> + 23 bit thấp) và chọn thanh ghi/bit hash. Đây đúng là việc <code>Eth_UpdatePhysAddrFilter</code> phải làm khi hết khe perfect. Cần làm bài 4.3 trước.</p>
+<pre><code>/* tra 0 = bit o MACHTLR, 1 = bit o MACHTHR, 2 = ip khong phai multicast (224..239) */
+static uint32_t McastHashSlot(const uint8_t ip[4], uint8_t mac[6], uint32_t *mask);</code></pre>
+    <table>
+      <tr><th>IP</th><th>MAC</th><th>Trả về</th><th><code>*mask</code></th></tr>
+      <tr><td class="mono">239.1.2.3</td><td class="mono">01:00:5E:01:02:03</td><td class="mono">0 (HTLR)</td><td class="mono">0x00000040</td></tr>
+      <tr><td class="mono">224.0.0.251</td><td class="mono">01:00:5E:00:00:FB</td><td class="mono">1 (HTHR)</td><td class="mono">0x00010000</td></tr>
+      <tr><td class="mono">239.129.2.3</td><td class="mono">01:00:5E:01:02:03</td><td class="mono">0</td><td class="mono">0x00000040 (mất bit cao của byte 2)</td></tr>
+      <tr><td class="mono">239.255.255.250</td><td class="mono">01:00:5E:7F:FF:FA</td><td class="mono">0</td><td class="mono">0x00100000</td></tr>
+      <tr><td class="mono">192.168.0.110</td><td>không điền</td><td class="mono">2</td><td></td></tr>
+    </table>
+    <p><b>Chạy thật:</b> khi đạt, lệnh mới <code>l04_cmd = 15</code> dùng hàm của bạn để mở bộ lọc hash cho nhóm trong <code>l04_arg_ip</code> (mặc định 239.1.2.3), bật HM + HPF và join nhóm trong lwIP. Kết quả hiện ở <code>l04_slot_mac</code>, <code>l04_slot_reg</code>, <code>l04_slot_mask</code>. Chưa đạt thì lệnh trả <code>l04_status = 2</code>. <b>Kiểm trên board:</b> với mỗi frame IPv4 multicast thật tới board, MAC mà hàm của bạn tính từ IP đích phải trùng MAC đích trên dây.</p>
+    <label class="check"><input type="checkbox" id="c44"><span><code>l04_ex[3] = 1</code>; ghi <code>l04_cmd = 15</code>, chạy <code>python tools/lesson04_filter_test.py multicast</code>: có trả lời, <code>l04_htlr = 0x40</code>, <code>l04_ex_online[3]</code> tăng. Xóa bằng <code>l04_cmd = 8</code></span></label>
+    <details><summary>Gợi ý</summary><ol style="margin:4px 0"><li>Lớp D: byte đầu từ 224 tới 239.</li><li>23 bit thấp của IP là 7 bit thấp của <code>ip[1]</code> cộng nguyên <code>ip[2]</code>, <code>ip[3]</code>: <code>ip[1] &amp; 0x7F</code>.</li><li>Bit 5 của chỉ số hash chọn thanh ghi, 5 bit thấp chọn vị trí bit.</li></ol></details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint32_t McastHashSlot(const uint8_t ip[4], uint8_t mac[6], uint32_t *mask)
+{
+  if (ip[0] &lt; 224U || ip[0] &gt; 239U) return 2U;   /* khong phai lop D */
+  mac[0] = 0x01U; mac[1] = 0x00U; mac[2] = 0x5EU;
+  mac[3] = ip[1] &amp; 0x7FU;                        /* chi lay 23 bit thap */
+  mac[4] = ip[2];
+  mac[5] = ip[3];
+  uint32_t h = HashIndex(mac);
+  *mask = 1UL &lt;&lt; (h &amp; 31U);
+  return (h &gt;= 32U) ? 1U : 0U;                   /* bit 5 cua chi so chon thanh ghi */
+}</code></pre>
+      <p>Vì mất 5 bit khi ánh xạ, 239.1.2.3 và 239.129.2.3 có cùng MAC, nên cùng ô hash. Bộ lọc MAC không phân biệt được hai nhóm này; lwIP phải lọc lại ở tầng IP.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="code 4.5">Checksum UDP với pseudo-header <span class="pill a">trung bình</span></h3>
+    <p><b>Mục tiêu:</b> hiểu vì sao UDP phủ cả IP nguồn/đích: thêm pseudo-header (src, dst, <code>0x00</code>, 17, độ dài UDP) vào phép cộng, và quy tắc RFC 768: kết quả 0 thì gửi <code>0xFFFF</code>.</p>
+<pre><code>/* udp: header + du lieu, nguoi goi da dat udp[6..7] = 0 */
+static uint32_t UdpChecksum(const uint8_t src[4], const uint8_t dst[4], const uint8_t *udp, uint32_t udpLen);</code></pre>
+    <table>
+      <tr><th>Gói</th><th>Kết quả</th></tr>
+      <tr><td>192.168.0.10:50000 → 192.168.0.110:40004, dữ liệu <code>hello</code> (13 byte UDP, độ dài lẻ)</td><td class="mono">0xDAA3</td></tr>
+      <tr><td>cùng địa chỉ, dữ liệu <code>L04!</code> (12 byte)</td><td class="mono">0x9E26</td></tr>
+      <tr><td>port 1234 → 40004, dữ liệu <code>DC FA</code>: đảo tổng ra đúng 0</td><td class="mono">0xFFFF</td></tr>
+      <tr><td>0.0.0.0:68 → 255.255.255.255:67, dữ liệu <code>01 02 03</code></td><td class="mono">0xFB4F</td></tr>
+    </table>
+    <div class="demo">
+      <div class="demo-title">Máy tính checksum UDP (để đối chiếu với board)</div>
+      <div class="controls"><label>IP nguồn <input class="mono" id="cu-src" value="192.168.0.10" size="14"></label><label>IP đích <input class="mono" id="cu-dst" value="192.168.0.110" size="14"></label></div>
+      <textarea class="hexin" id="cu-hex" spellcheck="false">C3 50 9C 44 00 0D 00 00 68 65 6C 6C 6F</textarea>
+      <div class="caption" id="cu-out"></div>
+    </div>
+    <p><b>Kiểm trên board:</b> với mỗi gói UDP thật tới board (không phân mảnh, checksum khác 0), module tạm đặt trường checksum về 0, gọi hàm của bạn và code tham chiếu, rồi trả lại nguyên trường cũ trước khi giao cho lwIP. Khi đạt, <code>l04_ex_udp_ok</code> đếm số gói mà hàm của bạn tính ra đúng checksum người gửi đã điền.</p>
+    <label class="check"><input type="checkbox" id="c45"><span><code>l04_ex[4] = 1</code>; chạy <code>python tools/lesson04_filter_test.py unicast</code> thì <code>l04_ex_udp_ok</code> tăng ít nhất bằng số gói gửi (có thể hơn, vì PC còn gửi UDP broadcast khác)</span></label>
+    <details><summary>Gợi ý</summary><ol style="margin:4px 0"><li>Pseudo-header là 4 word từ hai địa chỉ IP, cộng 17, cộng <code>udpLen</code>.</li><li>Phần còn lại giống hệt bài 4.1, kể cả byte lẻ.</li><li>Xử lý trường hợp đặc biệt sau khi đã đảo bit.</li></ol></details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint32_t UdpChecksum(const uint8_t src[4], const uint8_t dst[4], const uint8_t *udp, uint32_t udpLen)
+{
+  uint32_t acc = 0;
+  acc += ((uint32_t)src[0] &lt;&lt; 8) | src[1];
+  acc += ((uint32_t)src[2] &lt;&lt; 8) | src[3];
+  acc += ((uint32_t)dst[0] &lt;&lt; 8) | dst[1];
+  acc += ((uint32_t)dst[2] &lt;&lt; 8) | dst[3];
+  acc += 17U;                                    /* 0x00, protocol 17 */
+  acc += udpLen;                                 /* do dai UDP (lan 2, lan 1 nam trong header) */
+  for (uint32_t i = 0; i + 1U &lt; udpLen; i += 2U) acc += ((uint32_t)udp[i] &lt;&lt; 8) | udp[i + 1U];
+  if (udpLen &amp; 1U) acc += (uint32_t)udp[udpLen - 1U] &lt;&lt; 8;
+  while (acc &gt;&gt; 16) acc = (acc &amp; 0xFFFFU) + (acc &gt;&gt; 16);
+  uint32_t c = (~acc) &amp; 0xFFFFU;
+  return (c == 0U) ? 0xFFFFU : c;
+}</code></pre>
+      <p>Độ dài UDP được cộng hai lần: một lần trong pseudo-header, một lần vì nó nằm sẵn trong UDP header (byte 4–5). Đổi 0 thành <code>0xFFFF</code> không làm sai phép kiểm, vì trong cộng bù một <code>0x0000</code> và <code>0xFFFF</code> đều là số 0.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="code 4.6">Dự đoán bộ lọc MAC <span class="pill r">nâng cao</span></h3>
+    <p><b>Mục tiêu:</b> gói toàn bộ mục 4 và 5 vào một hàm: từ ảnh chụp cấu hình (MACFFR, bảng hash, 4 khe MACA) và MAC đích, quyết định PASS hay DROP. Đây là logic mà mô phỏng ở mục 4 chạy, nhưng rút gọn: không xét PCF/control frame, MBC coi như 0, cấu hình có DAIF hoặc SAF thì trả 2.</p>
+<pre><code>typedef struct {
+  uint32_t macffr, hthr, htlr;
+  uint8_t  mac[4][6];   /* MACA0..3 */
+  uint8_t  ae[4];       /* ae[0] luon = 1 */
+  uint8_t  sa[4];       /* 1 = khe loc MAC nguon */
+} L04_FilterCfg_t;
+static uint32_t FilterPredict(const L04_FilterCfg_t *cfg, const uint8_t da[6]);   /* 1 PASS, 0 DROP, 2 ngoai mo hinh */</code></pre>
+    <ol>
+      <li>DAIF hoặc SAF = 1 → 2. PM hoặc RA = 1 → PASS.</li>
+      <li>Broadcast → PASS nếu BFD = 0.</li>
+      <li>Multicast: PAM → PASS. HM → PASS nếu khớp hash, hoặc HPF = 1 và khớp perfect. Không HM → khớp perfect. Perfect cho multicast xét khe 1..3 có ae = 1, sa = 0.</li>
+      <li>Unicast: HU → khớp hash, hoặc HPF = 1 và khớp perfect. Không HU → khớp perfect (khe 0 và khe 1..3 có ae = 1, sa = 0).</li>
+    </ol>
+    <table>
+      <tr><th>Cấu hình</th><th>board</th><th>unicast khác</th><th>broadcast</th><th>239.1.2.3</th><th>mDNS</th><th>IPv6 33:33::1</th></tr>
+      <tr><td>Mặc định (MACFFR = 0)</td><td>1</td><td>0</td><td>1</td><td>0</td><td>0</td><td>0</td></tr>
+      <tr><td>MACA1 = 01:00:5E:01:02:03, ae = 1</td><td>1</td><td>0</td><td>1</td><td>1</td><td>0</td><td>0</td></tr>
+      <tr><td>HM + HPF, HTLR = 0x40</td><td>1</td><td>0</td><td>1</td><td>1</td><td>0</td><td>0</td></tr>
+      <tr><td>HU, không HPF, HTLR = 0x40</td><td><b>0</b></td><td>0</td><td>1</td><td>0</td><td>0</td><td>0</td></tr>
+      <tr><td>HM không HPF, MACA1 = mDNS</td><td>1</td><td>0</td><td>1</td><td>1</td><td><b>0</b></td><td>0</td></tr>
+    </table>
+    <p>Dòng thứ tư là cái bẫy đã nhắc ở mục 4: HU mà quên HPF thì board mất luôn unicast của chính nó (hash của MAC board là 13, ô đó đang tắt). Dòng cuối: HM không HPF nên khe MACA1 bị bỏ qua.</p>
+    <p><b>Kiểm trên board:</b> mọi frame thật tới <code>gnetif.input</code> đều được đưa vào hàm của bạn với cấu hình đang chạy, so với mô hình tham chiếu. Khi đạt, <code>l04_pred_pass</code> đếm frame được dự đoán PASS. <code>l04_model_miss</code> đếm frame đã tới mà mô hình nói DROP: nếu số này tăng, có thứ mô hình rút gọn chưa tính tới (thường là ngay sau khi đổi cấu hình, khi frame cũ còn nằm trong vòng descriptor).</p>
+    <label class="check"><input type="checkbox" id="c46"><span><code>l04_ex[5] = 1</code>; thử cấu hình mặc định, PAM (<code>l04_cmd = 2</code>) và MACA1 (<code>l04_cmd = 5</code>): <code>l04_ex_online[5]</code> tăng, <code>l04_pred_pass</code> tăng theo frame thật</span></label>
+    <details><summary>Gợi ý</summary><ol style="margin:4px 0"><li>Viết một hàm phụ <code>PerfectHit(cfg, da, first)</code> duyệt khe từ <code>first</code> tới 3, bỏ khe tắt hoặc khe SA.</li><li>Tính "khớp hash" một lần bằng <code>HashIndex()</code> của bài 4.3: chọn <code>hthr</code> hay <code>htlr</code>, rồi xét bit <code>h &amp; 31</code>.</li><li>Đi đúng thứ tự các quy tắc; mỗi nhánh <code>return</code> ngay.</li></ol></details>
+    <details><summary>Lời giải</summary>
+<pre><code>static int PerfectHit(const L04_FilterCfg_t *cfg, const uint8_t da[6], uint32_t first)
+{
+  for (uint32_t k = first; k &lt; 4U; k++)
+  {
+    if (k != 0U &amp;&amp; (!cfg-&gt;ae[k] || cfg-&gt;sa[k])) continue;   /* khe tat, hoac khe loc MAC nguon */
+    if (memcmp(cfg-&gt;mac[k], da, 6) == 0) return 1;
+  }
+  return 0;
+}
+
+static uint32_t FilterPredict(const L04_FilterCfg_t *cfg, const uint8_t da[6])
+{
+  uint32_t f = cfg-&gt;macffr;
+  if (f &amp; (ETH_MACFFR_DAIF | ETH_MACFFR_SAF)) return 2U;
+  if (f &amp; (ETH_MACFFR_PM | ETH_MACFFR_RA)) return 1U;
+
+  int bcast = 1;
+  for (uint32_t i = 0; i &lt; 6U; i++) if (da[i] != 0xFFU) bcast = 0;
+  if (bcast) return (f &amp; ETH_MACFFR_BFD) ? 0U : 1U;
+
+  uint32_t h = HashIndex(da);
+  uint32_t reg = (h &gt;= 32U) ? cfg-&gt;hthr : cfg-&gt;htlr;
+  int hashHit = (int)((reg &gt;&gt; (h &amp; 31U)) &amp; 1U);
+
+  if (da[0] &amp; 0x01U)                                   /* multicast */
+  {
+    if (f &amp; ETH_MACFFR_PAM) return 1U;
+    if (f &amp; ETH_MACFFR_HM) return (hashHit || ((f &amp; ETH_MACFFR_HPF) &amp;&amp; PerfectHit(cfg, da, 1U))) ? 1U : 0U;
+    return PerfectHit(cfg, da, 1U) ? 1U : 0U;
+  }
+  if (f &amp; ETH_MACFFR_HU) return (hashHit || ((f &amp; ETH_MACFFR_HPF) &amp;&amp; PerfectHit(cfg, da, 0U))) ? 1U : 0U;
+  return PerfectHit(cfg, da, 0U) ? 1U : 0U;
+}</code></pre>
+      <p>Broadcast phải xét trước multicast, vì <code>FF:FF:FF:FF:FF:FF</code> cũng có bit I/G = 1. Online chỉ kiểm được chiều PASS (frame bị DROP không bao giờ tới CPU); chiều DROP được kiểm bằng 15 cấu hình × 6 MAC trong test vector.</p>
+    </details>
+  </div>
+
+  <!-- ============ 9. Bai tap ============ -->
+  <h2 id="bai-tap">9. Bài tập trên mạch</h2>
+  <p>Đánh dấu các mục khi làm xong. Tiến độ được lưu trong trình duyệt và hiện trên trang lộ trình.</p>
+  <div class="card note tight">Đặt <code>LESSON_ID 4</code> trong <code>App/lesson_select.h</code>. Code ở <code>App/Lessons/L04_Offload/l04_offload.c</code>. Ra lệnh bằng <code>l04_cmd</code>, tham số ở <code>l04_arg_mac[6]</code> (mặc định <code>01:00:5E:01:02:03</code>, MAC của nhóm 239.1.2.3) và <code>l04_arg_slot</code>. Board mở UDP port <b>40004</b> và trả lời mọi gói nó nhận được. Script phía PC: <code>tools/lesson04_filter_test.py</code>. Nếu PC có nhiều card mạng, thêm <code>--iface &lt;IP của PC&gt;</code> (xem <code>ipconfig</code>).</div>
+
+  <div class="card exercise">
+    <h3 data-num="4.1">Đọc cấu hình mặc định</h3>
+    <p>Thêm vào Live Expressions: <code>l04_macffr</code>, <code>l04_ffr</code>, <code>l04_maca</code>, <code>l04_ipco</code>, <code>l04_dtcefd</code>, <code>l04_hthr</code>, <code>l04_htlr</code>.</p>
+    <label class="check"><input type="checkbox" id="e41a"><span><code>l04_macffr = 0</code>, <code>l04_ipco = 1</code>, <code>l04_dtcefd = 0</code>, <code>l04_maca[0].mac</code> = 00 80 E1 00 00 00, các khe 1..3 có <code>ae = 0</code></span></label>
+    <label class="check"><input type="checkbox" id="e41b"><span>Dùng mô phỏng ở mục 4 với "Mặc định dự án": tự trả lời board nhận được loại frame nào</span></label>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="4.2">Ba kiểu địa chỉ: join nhóm chưa đủ</h3>
+    <p>Đợi <code>l04_igmp_joined = 1</code> (lwIP đã join 239.1.2.3). Chạy <code>python tools/lesson04_filter_test.py all</code>. Sau đó ghi <code>l04_cmd = 2</code> (bật PAM) và chạy lại. Xem thêm <code>l04_sw_mc_ps</code>.</p>
+    <label class="check"><input type="checkbox" id="e42a"><span>Lần đầu: unicast và broadcast có trả lời, multicast 0/5 dù lwIP đã join nhóm</span></label>
+    <label class="check"><input type="checkbox" id="e42b"><span>Sau khi bật PAM: multicast có trả lời (<code>dst=mc</code>), <code>l04_sw.mcast</code> tăng cả khi không chạy script. Vì sao?</span></label>
+    <details><summary>Đáp án</summary><p>Các PC trên mạng liên tục gửi multicast: mDNS (224.0.0.251), SSDP (239.255.255.250), LLMNR, IPv6 Neighbor Discovery (33:33:...). Khi PAM = 1, board nhận <b>tất cả</b>, mỗi frame tốn một descriptor và một lần gọi lwIP để rồi bị bỏ. PAM tiện nhưng phí; trên ECU thật nên mở đúng nhóm cần thiết. Ghi <code>l04_cmd = 2</code> lần nữa để tắt PAM.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="4.3">Perfect filter cho đúng một nhóm</h3>
+    <p>Giữ <code>l04_arg_mac</code> mặc định, <code>l04_arg_slot = 1</code>, ghi <code>l04_cmd = 5</code>. Chạy script <code>multicast</code>, rồi so <code>l04_sw_mc_ps</code> với lúc bật PAM.</p>
+    <label class="check"><input type="checkbox" id="e43a"><span><code>l04_maca[1]</code> hiện đúng 01 00 5E 01 02 03, <code>ae = 1</code>; script multicast có trả lời</span></label>
+    <label class="check"><input type="checkbox" id="e43b"><span><code>l04_sw_mc_ps</code> gần như bằng 0 khi không chạy script (multicast của PC khác bị chặn). Ghi <code>l04_cmd = 6</code> để xóa khe</span></label>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="4.4">Broadcast, ARP và promiscuous</h3>
+    <p>Mở <code>ping -t 192.168.0.110</code>. Ghi <code>l04_cmd = 3</code> (BFD = 1, chặn broadcast). Mở cửa sổ cmd bằng <i>Run as administrator</i>, chạy <code>arp -d 192.168.0.110</code>. Quan sát ping, rồi ghi <code>l04_cmd = 3</code> lần nữa. Sau đó thử <code>l04_cmd = 1</code> (PM) và xem <code>l04_sw_ucother_ps</code>, <code>l04_sw_bc_ps</code>.</p>
+    <label class="check"><input type="checkbox" id="e44a"><span>Trước khi xóa ARP, ping vẫn chạy dù BFD = 1. Sau <code>arp -d</code>, ping báo lỗi tới khi tắt BFD</span></label>
+    <label class="check"><input type="checkbox" id="e44b"><span>Bật PM: <code>l04_sw.uc_other</code> tăng rất ít. Giải thích vì sao trên mạng có switch</span></label>
+    <details><summary>Đáp án</summary><p><b>BFD:</b> PC vẫn nhớ MAC của board trong ARP cache, nên ping là unicast và vẫn qua. Xóa cache thì PC phải gửi ARP request, mà ARP request là <b>broadcast</b>, bị board chặn. Không có ARP reply nên ping thất bại. DHCP Discover/Request cũng là broadcast, nên đừng để BFD = 1 lâu. <b>PM:</b> switch học MAC từng cổng và chỉ đẩy unicast tới đúng cổng đích. Cổng của board chỉ nhận unicast lạ khi switch chưa học địa chỉ đó (flooding). Promiscuous chỉ thật sự thấy hết khi dùng hub hoặc port mirroring. Nhớ ghi <code>l04_cmd = 1</code> lần nữa để tắt PM.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="4.5">Tự tính bit hash (TODO)</h3>
+    <p>Viết hàm <code>HashIndex()</code> trong <code>l04_offload.c</code> (cũng là <a href="#bai-tap-code">Bài code 4.3</a>, kết quả chấm ở <code>l04_ex[2]</code>). Hàm <code>EthCrc32()</code> đã có sẵn. Build, nạp, xem <code>l04_hash_selftest</code>. Sau đó ghi <code>l04_cmd = 7</code> với <code>l04_arg_mac</code> mặc định và chạy script <code>multicast</code>.</p>
+    <label class="check"><input type="checkbox" id="e45a"><span><code>l04_hash_selftest = 1</code> (hai ví dụ RM0090 cho 0x2C và 0x07)</span></label>
+    <label class="check"><input type="checkbox" id="e45b"><span>Sau lệnh 7: <code>l04_hash_index = 6</code>, <code>l04_htlr = 0x40</code>, <code>l04_ffr.hm = 1</code>, <code>l04_ffr.hpf = 1</code>, script multicast có trả lời. Dùng máy tính ở mục 5 tìm một nhóm 224.x.x.x khác rơi vào cùng ô 6</span></label>
+    <details><summary>Lời giải (chỉ mở khi đã tự thử)</summary>
+<pre><code>static uint32_t HashIndex(const uint8_t mac[6])
+{
+  uint32_t crc = EthCrc32(mac, 6U);   /* CRC-32 chuan Ethernet */
+  return __RBIT(crc) &gt;&gt; 26;            /* dao 32 bit, lay 6 bit cao */
+}</code></pre>
+      <p><code>__RBIT</code> là lệnh đảo bit một chu kỳ của Cortex-M4, có sẵn trong CMSIS. Viết tay thì tương đương lấy 6 bit <b>thấp</b> của CRC rồi đảo thứ tự 6 bit đó. Lệnh 7 bật cả HPF để MACA0 (unicast của board) vẫn được nhận. Nếu chỉ bật HU mà không HPF, board sẽ mất luôn unicast của chính nó. Vài giá trị để đối chiếu: <code>01:00:5E:00:00:FB</code> (mDNS) → 48, bit 16 của MACHTHR; <code>01:00:5E:00:00:01</code> (224.0.0.1) → 32, bit 0 của MACHTHR; <code>33:33:00:00:00:01</code> → 1.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="4.6">Cái bẫy IPCO: gói hỏng lọt vào ứng dụng</h3>
+    <p>Mở PowerShell bằng <i>Run as administrator</i>, chạy <code>python tools/lesson04_filter_test.py badsum</code>. Script gửi UDP có checksum sai bằng raw socket. Lặp lại sau khi ghi <code>l04_cmd = 9</code> (IPCO = 0). Trong lúc IPCO = 0, chạy <code>ping 192.168.0.110</code>.</p>
+    <label class="check"><input type="checkbox" id="e46a"><span>IPCO = 1: không có trả lời, <code>l04_udp_bad_sw</code> đứng yên (phần cứng bỏ gói trong FIFO)</span></label>
+    <label class="check"><input type="checkbox" id="e46b"><span>IPCO = 0: board <b>trả lời</b> gói hỏng, <code>l04_udp_bad_sw</code> tăng. Ping vẫn chạy (phía gửi không bị ảnh hưởng)</span></label>
+    <label class="check"><input type="checkbox" id="e46c"><span>Ghi <code>l04_cmd = 14</code> (về mặc định), rồi <code>l04_cmd = 10</code> (DTCEFD = 1). Gửi lại: gói tới CPU (board lại trả lời, vì HAL không đọc cờ lỗi), <code>l04_csum_rdes4</code> có bit IPPE (<code>0x10</code>). Kết thúc bằng <code>l04_cmd = 14</code></span></label>
+    <p style="font-size:13px;color:var(--muted)"><code>l04_csum_rdes4</code> được đọc lại từ descriptor sau khi HAL đã xử lý. Nếu nhiều frame tới liên tiếp, DMA có thể đã ghi đè; khi đó gửi chậm lại (<code>--interval 1</code>) và thử lần nữa.</p>
+    <details><summary>Nếu raw socket không chạy được</summary><p>Windows cho phép raw socket gửi UDP khi chạy với quyền Administrator, nhưng một số card mạng hay phần mềm bảo mật có thể chặn hoặc tự sửa checksum. Dấu hiệu: <code>l04_udp_bad_sw</code> không tăng kể cả khi IPCO = 0. Khi đó dùng mô phỏng ở mục 3 và ghi lại kết luận: với cấu hình lwIP của dự án, IPCO = 1 cùng DTCEFD = 0 là lớp bảo vệ duy nhất.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="4.7">Kiểm checksum bằng tay</h3>
+    <p>Chạy <code>ping -n 1 192.168.0.110</code>. Trong Live Expressions, chọn hiển thị Hex cho <code>l04_last_iphdr</code>, chép 20 byte vào máy tính ở mục 1.</p>
+    <label class="check"><input type="checkbox" id="e47a"><span>Tổng cuối cùng là <code>0xFFFF</code>: header Windows gửi có checksum đúng</span></label>
+    <label class="check"><input type="checkbox" id="e47b"><span>Đặt byte 10–11 về 00 00 và chạy lại: máy tính ra đúng checksum gốc</span></label>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="4.8">Bộ đếm MMC và quay vòng</h3>
+    <p>Ghi <code>l04_cmd = 11</code> (xóa bộ đếm). Chạy <code>ping -n 10 192.168.0.110</code>, xem <code>l04_mmc</code>. Sau đó mở <code>ping -t</code>, ghi <code>l04_cmd = 13</code> (nạp sẵn gần tràn) và theo dõi <code>l04_mmc.rx_unicast</code> cùng <code>l04_rx_uc_ps</code>.</p>
+    <label class="check"><input type="checkbox" id="e48a"><span><code>rx_unicast</code> và <code>tx_good</code> tăng khoảng 10 (có thể hơn một chút vì ARP). <code>tx_1col = tx_mcol = 0</code>. Vì sao?</span></label>
+    <label class="check"><input type="checkbox" id="e48b"><span><code>rx_unicast</code> đi qua 0xFFFFFFFF về 0 mà <code>l04_rx_uc_ps</code> vẫn đúng</span></label>
+    <details><summary>Đáp án</summary><p>Link chạy full-duplex (bài 2) nên không có collision. Hai bộ đếm collision chỉ tăng ở half-duplex, ví dụ khi ép 10 Mbps half-duplex. Tốc độ vẫn đúng khi quay vòng vì phép trừ <code>uint32_t</code> tự tính theo modulo 2<sup>32</sup>: <code>0x00000005 - 0xFFFFFFFB = 10</code>. Câu hỏi thêm: nếu bật CSR thì sao? Bộ đếm dừng ở <code>0xFFFFFFFF</code> và tốc độ tính ra bằng 0.</p></details>
+  </div>
+
+  <!-- ============ 10. Trac nghiem ============ -->
+  <h2 id="trac-nghiem">10. Tự kiểm tra</h2>
+  <div class="card quiz" id="quiz"></div>
+
+  <footer>Bài trước: <a href="lesson03-dma-descriptor.html">Bài 3 · DMA descriptor của ETH</a> · Bài sau: <a href="lesson05-frame-arp-ip-icmp.html">Bài 5 · Khung Ethernet II, ARP, IPv4, ICMP</a> · <a href="index.html">Về lộ trình</a></footer>
+</main>
+</div>
+
+<script src="assets/common.js?v=3"></script>
+<script>
+const $ = s => document.querySelector(s);
+const hx2 = v => v.toString(16).toUpperCase().padStart(2, '0');
+const parseMac = s => {
+  const p = String(s).trim().split(/[:\-\s.]/).filter(Boolean).map(x => parseInt(x, 16));
+  return (p.length === 6 && p.every(v => Number.isInteger(v) && v >= 0 && v <= 255)) ? p : null;
+};
+const macStr = m => m.map(hx2).join(':');
+
+/* CRC-32 chuan Ethernet (giong FCS) */
+function ethCrc32(bytes) {
+  let c = 0xFFFFFFFF;
+  for (const b of bytes) { c ^= b; for (let i = 0; i < 8; i++) c = (c & 1) ? (c >>> 1) ^ 0xEDB88320 : c >>> 1; }
+  return (~c) >>> 0;
+}
+const rbit32 = x => { let r = 0; for (let i = 0; i < 32; i++) r = (r << 1) | ((x >>> i) & 1); return r >>> 0; };
+const hashIndex = mac => rbit32(ethCrc32(mac)) >>> 26;
+
+/* Bang hash dung chung cho muc 4 va muc 5: HT[0] = MACHTLR (bit 0..31), HT[1] = MACHTHR (bit 32..63) */
+const HT = [0, 0];
+const htGet = i => (HT[i >> 5] >>> (i & 31)) & 1;
+const htSet = (i, v) => { const w = i >> 5, m = (1 << (i & 31)) >>> 0; HT[w] = v ? (HT[w] | m) >>> 0 : (HT[w] & ~m) >>> 0; };
+const htListeners = [];
+const htChanged = () => htListeners.forEach(f => f());
+
+/* =========================================================
+   1. May tinh checksum
+   ========================================================= */
+(() => {
+  const BASE = [0x45, 0x00, 0x00, 0x3C, 0x1A, 0x2B, 0x00, 0x00, 0xFF, 0x01, 0x00, 0x00, 0xC0, 0xA8, 0x00, 0x6E, 0xC0, 0xA8, 0x00, 0x64];
+  const sum16 = b => { let s = 0; for (let i = 0; i < b.length; i += 2) s += (b[i] << 8) | (b[i + 1] || 0); while (s >>> 16) s = (s & 0xFFFF) + (s >>> 16); return s; };
+  const withCk = () => { const b = BASE.slice(); const c = (~sum16(b)) & 0xFFFF; b[10] = c >> 8; b[11] = c & 0xFF; return b; };
+  const PRE = {
+    tx: { b: BASE, ip: true, cap: 'IPv4 header của gói board trả lời ping: 192.168.0.110 → 192.168.0.100 (IP PC ví dụ), TTL 255, protocol 1 (ICMP). Trường checksum (tím) = 0 vì lwIP để phần cứng điền. Máy tính sẽ tính đúng giá trị mà MAC chèn vào khi CIC = 11.' },
+    rx: { b: withCk(), ip: true, cap: 'Cùng header, đã có checksum. Phía nhận cộng cả trường checksum: kết quả phải là 0xFFFF. MAC làm đúng phép kiểm này khi IPCO = 1.' },
+    flip: { b: (() => { const b = withCk(); b[15] ^= 0x04; return b; })(), ip: true, cap: 'Lật bit 2 của byte 15 (IP nguồn 192.168.0.110 thành .106). Tổng không còn là 0xFFFF: lỗi bị phát hiện.' },
+    swap: { b: (() => { const b = withCk(); return b.slice(0, 12).concat(b.slice(16, 20), b.slice(12, 16)); })(), ip: true, cap: 'Đổi chỗ IP nguồn và IP đích, giữ nguyên checksum. Phép cộng không quan tâm thứ tự nên tổng vẫn là 0xFFFF: <b>checksum không phát hiện</b> được lỗi này.' },
+    odd: { b: [0x12, 0x34, 0x56, 0x78, 0x9A], ip: false, cap: '5 byte: byte cuối 0x9A được ghép với một byte 0 thành word 0x9A00.' },
+  };
+  let W = [], ckIdx = -1, rows = [], step = 0, acc = 0, phase = 0, playing = false;
+
+  function parse(text) {
+    const out = [];
+    for (let t of text.split(/[\s,;]+/).filter(Boolean)) {
+      t = t.replace(/^0x/i, '');
+      if (!/^[0-9a-f]+$/i.test(t)) return null;
+      if (t.length <= 2) out.push(parseInt(t, 16));
+      else { if (t.length % 2) t = '0' + t; for (let i = 0; i < t.length; i += 2) out.push(parseInt(t.substr(i, 2), 16)); }
+    }
+    return out;
+  }
+  function load() {
+    playing = false;
+    const b = parse($('#ck-in').value);
+    rows = []; step = 0; acc = 0; phase = 0; W = [];
+    if (!b || !b.length) { $('#ck-words').innerHTML = ''; $('#ck-tab tbody').innerHTML = ''; $('#ck-cap').innerHTML = 'Không đọc được dữ liệu: nhập các byte hex, ví dụ <code>45 00 00 3C</code> hoặc <code>0x45, 0x0, ...</code>.'; return false; }
+    for (let i = 0; i < b.length; i += 2) W.push({ v: (b[i] << 8) | (i + 1 < b.length ? b[i + 1] : 0), lo: i + 1 < b.length, off: i });
+    ckIdx = ($('#ck-ipv4').checked && b.length >= 20) ? 5 : -1;
+    draw();
+    return true;
+  }
+  function draw() {
+    $('#ck-words').innerHTML = W.map((w, i) => `<span class="${i === ckIdx ? 'ck' : ''} ${phase === 0 && i === step ? 'cur' : ''} ${i < step || phase > 0 ? 'used' : ''}">${hex(w.v, 4)}${w.lo ? '' : '*'}<small>byte ${w.off}${w.lo ? '–' + (w.off + 1) : '+0'}</small></span>`).join('');
+    $('#ck-tab tbody').innerHTML = rows.join('');
+    const wrap = document.querySelector('.sumwrap'); wrap.scrollTop = wrap.scrollHeight;
+    $('#ck-next').disabled = phase >= 3;
+  }
+  /* Hien tong: phan tren 16 bit (carry) to mau cam */
+  const fmtAcc = a => {
+    const hi = a >>> 16, lo = (a & 0xFFFF).toString(16).toUpperCase().padStart(4, '0');
+    return hi ? `0x<span class="cy">${hi.toString(16).toUpperCase()}</span>${lo}` : `0x${lo}`;
+  };
+  function next() {
+    if (!W.length && !load()) return;
+    const cap = $('#ck-cap');
+    if (phase === 0) {
+      const w = W[step];
+      acc += w.v;
+      rows.push(`<tr><td>${step + 1}</td><td>+ ${hex(w.v, 4)}${step === ckIdx ? ' (trường checksum)' : ''}</td><td>${fmtAcc(acc)}</td></tr>`);
+      cap.innerHTML = `Cộng word ${step + 1}: ${hex(w.v, 4)}. ${acc > 0xFFFF ? 'Tổng đã vượt 16 bit, phần màu cam là <b>carry</b>, sẽ được cộng vòng ở cuối.' : 'Chưa có carry.'}`;
+      step++;
+      if (step >= W.length) phase = 1;
+    } else if (phase === 1) {
+      if (acc >>> 16) {
+        const c = acc >>> 16, l = acc & 0xFFFF;
+        acc = l + c;
+        rows.push(`<tr class="fold"><td>gập</td><td>${hex(l, 4)} + carry ${hex(c, 1)}</td><td>${fmtAcc(acc)}</td></tr>`);
+        cap.innerHTML = 'Cộng vòng: lấy 16 bit thấp cộng với phần carry. Có thể phải gập thêm lần nữa nếu lại tràn. Cộng vòng cuối cùng hay cộng vòng sau mỗi bước cho cùng kết quả.';
+      } else {
+        phase = 2;
+        next();
+        return;
+      }
+    } else if (phase === 2) {
+      const s = acc & 0xFFFF, c = (~s) & 0xFFFF;
+      const ckVal = ckIdx >= 0 ? W[ckIdx].v : -1;
+      if (ckIdx >= 0 && ckVal === 0) {
+        rows.push(`<tr class="fin"><td>đảo</td><td>~${hex(s, 4)}</td><td>checksum = ${hex(c, 4)}</td></tr>`);
+        cap.innerHTML = `Trường checksum đang là 0, nên đây là phía <b>gửi</b>: checksum = ~tổng = <b>${hex(c, 4)}</b>. Ghi vào byte 10–11 là <code>${hx2(c >> 8)} ${hx2(c & 255)}</code>. Đây là việc MAC làm khi CIC = 11.`;
+      } else if (ckIdx >= 0) {
+        const ok = s === 0xFFFF;
+        rows.push(`<tr class="${ok ? 'fin' : 'bad'}"><td>kiểm</td><td>tổng = ${hex(s, 4)}</td><td>${ok ? 'ĐÚNG (0xFFFF)' : 'SAI (khác 0xFFFF)'}</td></tr>`);
+        cap.innerHTML = ok ? 'Phía <b>nhận</b>: tổng gồm cả trường checksum là 0xFFFF, header hợp lệ. Với IPCO = 1, MAC kiểm đúng như vậy rồi báo qua descriptor.' : `Phía <b>nhận</b>: tổng là ${hex(s, 4)}, không phải 0xFFFF. MAC sẽ báo lỗi header (IPHE), và với DTCEFD = 0 thì bỏ gói ngay trong FIFO.`;
+      } else {
+        rows.push(`<tr class="fin"><td>đảo</td><td>~${hex(s, 4)}</td><td>checksum = ${hex(c, 4)}</td></tr>`);
+        cap.innerHTML = `Tổng 16 bit = ${hex(s, 4)}, checksum = ~tổng = <b>${hex(c, 4)}</b>.`;
+      }
+      phase = 3;
+    }
+    draw();
+  }
+  function preset(k) { const p = PRE[k]; $('#ck-in').value = p.b.map(hx2).join(' '); $('#ck-ipv4').checked = p.ip; load(); $('#ck-cap').innerHTML = p.cap + ' Bấm <b>Bước tiếp</b>.'; }
+  document.querySelectorAll('[data-ck]').forEach(b => b.onclick = () => preset(b.dataset.ck));
+  $('#ck-in').oninput = load; $('#ck-ipv4').onchange = load;
+  $('#ck-reset').onclick = load;
+  $('#ck-next').onclick = next;
+  $('#ck-all').onclick = async () => { if (!load()) return; playing = true; while (playing && phase < 3) { next(); await sleep(350); } };
+  preset('tx');
+})();
+
+/* =========================================================
+   3. Duong nhan: ai chan duoc goi hong?
+   ========================================================= */
+(() => {
+  const STG = [
+    ['Dây + PHY', 'tín hiệu tới'],
+    ['MAC: CRC', 'kiểm FCS'],
+    ['Lọc địa chỉ', 'MAC đích'],
+    ['Checksum engine', 'IPCO'],
+    ['Rx FIFO', 'DTCEFD'],
+    ['DMA + descriptor', 'RDES0/RDES4'],
+    ['HAL_ETH_ReadData', 'bit lỗi?'],
+    ['lwIP ip4_input', 'CHECK_IP'],
+    ['lwIP udp_input', 'CHECK_UDP'],
+    ['Ứng dụng', 'udp_recv'],
+  ];
+  $('#rx-pipe').innerHTML = STG.map(([a, b], i) => `<div class="stg" id="rxs${i}"><b>${a}</b><div class="v">${b}</div></div>`).join('');
+  function plan() {
+    const pkt = $('#rx-pkt').value, ipco = $('#rx-ipco').checked, dtc = $('#rx-dtc').checked, sw = $('#rx-lwip').checked;
+    const bad = pkt !== 'good';
+    const S = [];
+    S.push(['pass', 'Frame tới qua RMII.', 'Gói tới board.']);
+    if (pkt === 'crc') {
+      S.push(['drop', 'CRC sai', 'MAC thấy FCS sai: <b>MMCRFCECR</b> tăng. Với FEF = 0 (mặc định), frame bị bỏ, dù IPCO bật hay tắt. CRC là lớp bảo vệ riêng, không phụ thuộc checksum offload.']);
+      return { S, end: ['g', 'Bị chặn ở MAC: lỗi CRC luôn bị phát hiện và bỏ.'] };
+    }
+    S.push(['pass', 'CRC đúng', 'CRC đúng: lỗi checksum kiểu này thường do thiết bị trung gian, bộ nhớ, hoặc phần mềm bên gửi, không phải do dây.']);
+    S.push(['pass', 'MAC đích = board', 'Qua bộ lọc địa chỉ (MAC đích là 00:80:E1:00:00:00).']);
+    let status = 'IPV4PR=1, IPPT=UDP, không lỗi';
+    if (!ipco) { S.push(['skip', 'TẮT: không kiểm', 'IPCO = 0: bộ kiểm checksum không chạy. Không có cờ lỗi nào được đặt.']); status = 'không có thông tin checksum'; }
+    else if (pkt === 'iph') { S.push(['harm', 'IPHE = 1', 'IPCO = 1: tính lại checksum IPv4 header, tổng khác 0xFFFF → đặt cờ lỗi header.']); status = 'IPHE=1 (RDES4 bit 3)'; }
+    else if (pkt === 'pay') { S.push(['harm', 'IPPE = 1', 'IPCO = 1: tính checksum UDP (gồm pseudo-header), sai → đặt cờ lỗi payload.']); status = 'IPPE=1 (RDES4 bit 4)'; }
+    else S.push(['pass', 'hợp lệ', 'IPCO = 1: checksum IP và UDP đều đúng.']);
+    if (ipco && bad && !dtc) {
+      S.push(['drop', 'BỎ trong FIFO', 'DTCEFD = 0 (mặc định HAL): frame lỗi checksum bị bỏ ngay trong Rx FIFO. Không tốn descriptor, CPU không bao giờ thấy.']);
+      return { S, end: ['g', 'An toàn: phần cứng đã bỏ gói hỏng. Đây là lớp bảo vệ duy nhất trong cấu hình của dự án.'] };
+    }
+    S.push(['pass', ipco && bad ? 'cho qua (DTCEFD=1)' : 'cho qua', ipco && bad ? 'DTCEFD = 1: frame lỗi vẫn được chuyển tiếp, kèm cờ lỗi.' : 'Không có gì để bỏ.']);
+    S.push([ipco && bad ? 'harm' : 'pass', status, `DMA chép frame vào buffer, ghi trạng thái: ${status}.`]);
+    S.push([bad ? 'harm' : 'pass', 'không đọc cờ', 'HAL_ETH_ReadData() chỉ xem OWN/FS/LS/FL, <b>bỏ qua mọi cờ lỗi</b>, đưa buffer lên lwIP.']);
+    if (pkt === 'iph' && sw) { S.push(['drop', 'BỎ (tự kiểm)', 'CHECKSUM_CHECK_IP = 1: lwIP tự cộng lại header, thấy sai và bỏ gói. Đúng, nhưng tốn CPU cho mọi gói.']); return { S, end: ['a', 'lwIP chặn được, nhưng đó không phải cấu hình của dự án (CHECKSUM_CHECK_* = 0).'] }; }
+    S.push([pkt === 'iph' ? 'harm' : 'pass', sw ? 'kiểm, đúng' : 'không kiểm', sw ? 'Header đúng.' : 'CHECKSUM_CHECK_IP = 0: lwIP tin rằng phần cứng đã kiểm.']);
+    if (pkt === 'pay' && sw) { S.push(['drop', 'BỎ (tự kiểm)', 'CHECKSUM_CHECK_UDP = 1: lwIP tính lại checksum UDP và bỏ gói.']); return { S, end: ['a', 'lwIP chặn được, đổi lại CPU phải đọc lại toàn bộ dữ liệu của mọi gói UDP.'] }; }
+    S.push([pkt === 'pay' ? 'harm' : 'pass', sw ? 'kiểm, đúng' : 'không kiểm', sw ? 'Checksum UDP đúng.' : 'CHECKSUM_CHECK_UDP = 0: không kiểm.']);
+    if (bad) { S.push(['harm', 'DỮ LIỆU HỎNG', 'Ứng dụng nhận dữ liệu sai mà không có cảnh báo nào.']); return { S, end: ['r', 'NGUY HIỂM: gói sai checksum tới tận ứng dụng. Không lớp nào chặn.'] }; }
+    S.push(['pass', 'nhận gói', 'Ứng dụng nhận gói đúng.']);
+    return { S, end: ['g', 'Gói tốt tới ứng dụng.'] };
+  }
+  let token = 0;
+  async function run() {
+    const my = ++token;
+    const { S, end } = plan();
+    STG.forEach((_, i) => { const e = $('#rxs' + i); e.className = 'stg'; e.querySelector('.v').textContent = STG[i][1]; });
+    $('#rx-verdict').className = 'verdict'; $('#rx-verdict').textContent = '…';
+    for (let i = 0; i < STG.length; i++) {
+      if (my !== token) return;
+      const e = $('#rxs' + i);
+      if (i >= S.length) { e.classList.add('skip'); continue; }
+      const [cls, short, long] = S[i];
+      e.classList.add('on');
+      $('#rx-cap').innerHTML = long;
+      await sleep(750);
+      if (my !== token) return;
+      e.classList.remove('on'); e.classList.add(cls);
+      e.querySelector('.v').innerHTML = short;
+    }
+    $('#rx-verdict').className = 'verdict ' + end[0]; $('#rx-verdict').innerHTML = end[1];
+  }
+  $('#rx-run').onclick = run;
+})();
+
+/* =========================================================
+   4. Mo phong duong loc MAC
+   ========================================================= */
+(() => {
+  const BITS = [['ra', 'RA', 31], ['hpf', 'HPF', 10], ['saf', 'SAF', 9], ['saif', 'SAIF', 8], ['bfd', 'BFD', 5], ['pam', 'PAM', 4], ['daif', 'DAIF', 3], ['hm', 'HM', 2], ['hu', 'HU', 1], ['pm', 'PM', 0]];
+  const BOARD = '00:80:E1:00:00:00';
+  const FRAMES = [
+    ['Unicast tới board', BOARD, '3C:52:82:11:22:33', '0800'],
+    ['Unicast tới máy khác', '3C:52:82:44:55:66', '3C:52:82:11:22:33', '0800'],
+    ['Broadcast ARP', 'FF:FF:FF:FF:FF:FF', 'A4:5E:60:AA:BB:CC', '0806'],
+    ['mDNS 224.0.0.251', '01:00:5E:00:00:FB', '3C:52:82:11:22:33', '0800'],
+    ['Nhóm 239.1.2.3', '01:00:5E:01:02:03', '3C:52:82:11:22:33', '0800'],
+    ['IPv6 all-nodes', '33:33:00:00:00:01', '3C:52:82:11:22:33', '86DD'],
+    ['Pause frame', '01:80:C2:00:00:01', '3C:52:82:11:22:33', '8808'],
+  ];
+  const C = { ffr: {}, pcf: 0, maca: [] };
+  function cfgDefault() {
+    BITS.forEach(([k]) => C.ffr[k] = false); C.pcf = 0;
+    C.maca = [{ mac: BOARD, ae: true, sa: false, mbc: 0 }, { mac: '00:00:00:00:00:00', ae: false, sa: false, mbc: 0 }, { mac: '00:00:00:00:00:00', ae: false, sa: false, mbc: 0 }, { mac: '00:00:00:00:00:00', ae: false, sa: false, mbc: 0 }];
+  }
+  function buildUi() {
+    $('#f-cfg').innerHTML = BITS.map(([k, n, b]) => `<label><input type="checkbox" data-b="${k}" ${C.ffr[k] ? 'checked' : ''}> ${n} <small>bit ${b}</small></label>`).join('');
+    $('#f-pcf').value = String(C.pcf);
+    $('#f-maca').innerHTML = C.maca.map((m, i) => `<div class="maca"><span class="mono">MACA${i}</span>
+      <input type="text" class="mono" data-m="${i}" data-k="mac" value="${m.mac}" ${i === 0 ? 'title="MAC cua board"' : ''}>
+      <input type="checkbox" data-m="${i}" data-k="ae" ${m.ae ? 'checked' : ''} ${i === 0 ? 'disabled' : ''}>
+      <input type="checkbox" data-m="${i}" data-k="sa" ${m.sa ? 'checked' : ''} ${i === 0 ? 'disabled' : ''}>
+      <input type="text" class="mono" data-m="${i}" data-k="mbc" value="${hx2(m.mbc)}" size="3" ${i === 0 ? 'disabled' : ''}></div>`).join('');
+    document.querySelectorAll('#f-cfg input').forEach(e => e.onchange = () => { C.ffr[e.dataset.b] = e.checked; refresh(); });
+    document.querySelectorAll('#f-maca input').forEach(e => e.oninput = e.onchange = () => {
+      const m = C.maca[+e.dataset.m], k = e.dataset.k;
+      if (k === 'ae' || k === 'sa') m[k] = e.checked;
+      else if (k === 'mbc') m.mbc = (parseInt(e.value, 16) || 0) & 0x3F;
+      else m.mac = e.value;
+      refresh();
+    });
+  }
+  function ffrValue() { let v = 0; BITS.forEach(([k, , b]) => { if (C.ffr[k]) v |= (1 << b); }); v |= C.pcf << 6; return v >>> 0; }
+  function refreshRegs() {
+    $('#f-ffr').textContent = 'MACFFR = ' + hex(ffrValue(), 8);
+    $('#f-ht').textContent = ' · MACHTHR = ' + hex(HT[1], 8) + ' · MACHTLR = ' + hex(HT[0], 8);
+  }
+  function matchSlot(m, addr) {
+    const a = parseMac(m.mac); if (!a) return false;
+    for (let k = 0; k < 6; k++) { if ((m.mbc >> k) & 1) continue; if (a[k] !== addr[k]) return false; }
+    return true;
+  }
+  /* Tra ve {steps:[[tag, text, cls]], pass, by} */
+  function filter(da, sa, type) {
+    const st = [], f = C.ffr;
+    const isB = da.every(x => x === 255), isM = !isB && (da[0] & 1);
+    st.push(['loại', `MAC đích ${macStr(da)}: bit I/G = ${da[0] & 1} → <b>${isB ? 'broadcast' : isM ? 'multicast' : 'unicast'}</b>`, '']);
+    const done = (pass, by, text) => { st.push([pass ? 'QUA' : 'BỎ', text, pass ? 'pass' : 'drop']); return { steps: st, pass, by }; };
+    if (type === 0x8808) {
+      if (C.pcf <= 1) return done(false, 'PCF', `EtherType 0x8808 là control frame (pause). PCF = ${C.pcf.toString(2).padStart(2, '0')}: chặn mọi control frame. MAC vẫn có thể tự xử lý pause nếu bật flow control, nhưng frame không lên RAM.`);
+      if (C.pcf === 2) return done(true, 'PCF', 'Control frame, PCF = 10: chuyển lên dù trượt bộ lọc địa chỉ.');
+      st.push(['PCF', 'Control frame, PCF = 11: chỉ chuyển nếu qua bộ lọc địa chỉ. Xét tiếp.', '']);
+    }
+    /* tinh ket qua loc DA */
+    let da_ok, da_by;
+    const perfect = (from) => C.maca.some((m, i) => i >= from && (i === 0 || m.ae) && !(i > 0 && m.sa) && matchSlot(m, da));
+    const hashHit = () => htGet(hashIndex(da)) === 1;
+    if (isB) { da_ok = !f.bfd; da_by = f.bfd ? 'BFD = 1 chặn broadcast' : 'BFD = 0: nhận mọi broadcast'; }
+    else if (isM) {
+      if (f.pam) { da_ok = true; da_by = 'PAM = 1: nhận mọi multicast'; }
+      else if (f.hm) {
+        const h = hashHit(), p = perfect(1), idx = hashIndex(da);
+        da_ok = f.hpf ? (h || p) : h;
+        da_by = `HM = 1: chỉ số hash ${idx} → bit ${idx & 31} của ${idx >= 32 ? 'MACHTHR' : 'MACHTLR'} = ${h ? 1 : 0}` + (f.hpf ? `; HPF = 1 nên xét thêm perfect MACA1..3: ${p ? 'khớp' : 'không khớp'}` : '');
+      } else { const p = perfect(1); da_ok = p; da_by = `HM = 0, PAM = 0: so perfect với MACA1..3 → ${p ? 'khớp' : 'không khe nào khớp'}`; }
+      if (f.daif && !f.pam) { da_ok = !da_ok; da_by += '; DAIF = 1 đảo kết quả'; }
+    } else {
+      if (f.hu) {
+        const h = hashHit(), p = perfect(0), idx = hashIndex(da);
+        da_ok = f.hpf ? (h || p) : h;
+        da_by = `HU = 1: chỉ số hash ${idx} → ${h ? 'bit = 1' : 'bit = 0'}` + (f.hpf ? `; HPF = 1, perfect MACA0..3: ${p ? 'khớp' : 'không khớp'}` : '; HPF = 0 nên perfect (cả MACA0) bị bỏ qua');
+      } else { const p = perfect(0); da_ok = p; da_by = `HU = 0: so perfect với MACA0..3 → ${p ? 'khớp' : 'không khớp'}`; }
+      if (f.daif) { da_ok = !da_ok; da_by += '; DAIF = 1 đảo kết quả'; }
+    }
+    let sa_ok = true, sa_by = 'SAF = 0: không lọc MAC nguồn';
+    if (f.saf) {
+      let m = C.maca.some((x, i) => i > 0 && x.ae && x.sa && matchSlot(x, sa));
+      sa_by = `SAF = 1: MAC nguồn ${macStr(sa)} ${m ? 'khớp' : 'không khớp'} khe SA`;
+      if (f.saif) { m = !m; sa_by += '; SAIF = 1 đảo'; }
+      sa_ok = m;
+    }
+    if (f.ra) return done(true, 'RA', `RA = 1: chuyển mọi frame lên. Kết quả lọc vẫn tính: MAC đích ${da_ok ? 'qua' : 'trượt'} (bit AFM), MAC nguồn ${sa_ok ? 'qua' : 'trượt'} (bit SAF) trong RDES0. HAL không đọc hai bit này nên với dự án RA giống PM.`);
+    if (f.pm) return done(true, 'PM', 'PM = 1: promiscuous, chuyển mọi frame lên, bit AFM/SAF bị xóa.');
+    st.push(['DA', da_by, da_ok ? 'pass' : 'drop']);
+    if (!da_ok) return done(false, da_by.split(':')[0], 'Trượt bộ lọc MAC đích: frame bị bỏ trước khi vào Rx FIFO. Không tốn descriptor.');
+    st.push(['SA', sa_by, sa_ok ? 'pass' : 'drop']);
+    if (!sa_ok) return done(false, 'SAF', 'Trượt bộ lọc MAC nguồn: frame bị bỏ.');
+    return done(true, da_by.split(':')[0], 'Qua bộ lọc: frame vào Rx FIFO → DMA → descriptor → lwIP.');
+  }
+  function readFrame() {
+    const da = parseMac($('#f-da').value), sa = parseMac($('#f-sa').value), t = parseInt($('#f-type').value, 16);
+    return (da && sa && Number.isInteger(t)) ? [da, sa, t] : null;
+  }
+  function scan() {
+    $('#f-scan tbody').innerHTML = FRAMES.map(([n, da, sa, t]) => {
+      const r = filter(parseMac(da), parseMac(sa), parseInt(t, 16));
+      return `<tr><td>${n}</td><td class="mono">${da}</td><td>${r.pass ? '<span class="pill g">QUA</span>' : '<span class="pill r">BỎ</span>'}</td><td style="color:var(--muted)">${r.by}</td></tr>`;
+    }).join('');
+  }
+  function refresh() { refreshRegs(); scan(); }
+  let token = 0;
+  async function run() {
+    const my = ++token, fr = readFrame();
+    if (!fr) { $('#f-cap').innerHTML = 'MAC phải có 6 byte hex, ví dụ <code>01:00:5E:01:02:03</code>; EtherType là hex, ví dụ <code>0800</code>.'; return; }
+    const r = filter(...fr);
+    $('#f-steps').innerHTML = r.steps.map(([tg, tx]) => `<div class="st"><span class="tg">${tg}</span><span>${tx}</span></div>`).join('');
+    const els = [...document.querySelectorAll('#f-steps .st')];
+    for (let i = 0; i < els.length; i++) {
+      if (my !== token) return;
+      els.forEach((e, k) => e.classList.toggle('active', k === i));
+      await sleep(550);
+      if (my !== token) return;
+      els[i].classList.remove('active');
+      els[i].classList.add(r.steps[i][2] || 'done');
+    }
+    $('#f-cap').innerHTML = r.pass ? `Frame <b>qua</b> bộ lọc, quyết định bởi: ${r.by}.` : `Frame <b>bị bỏ</b>, quyết định bởi: ${r.by}.`;
+  }
+  function setFrame(i) { const [, da, sa, t] = FRAMES[i]; $('#f-da').value = da; $('#f-sa').value = sa; $('#f-type').value = t; run(); }
+  const PRESET = {
+    def: () => { cfgDefault(); },
+    pm: () => { cfgDefault(); C.ffr.pm = true; },
+    pam: () => { cfgDefault(); C.ffr.pam = true; },
+    perfect: () => { cfgDefault(); C.maca[1] = { mac: '01:00:5E:01:02:03', ae: true, sa: false, mbc: 0 }; },
+    hash: () => { cfgDefault(); htSet(hashIndex([1, 0, 0x5E, 1, 2, 3]), 1); C.ffr.hm = true; C.ffr.hpf = true; },
+    sa: () => { cfgDefault(); C.ffr.saf = true; C.ffr.saif = true; C.maca[2] = { mac: 'A4:5E:60:AA:BB:CC', ae: true, sa: true, mbc: 0 }; },
+  };
+  document.querySelectorAll('[data-fp]').forEach(b => b.onclick = () => {
+    HT[0] = HT[1] = 0; PRESET[b.dataset.fp](); buildUi(); htChanged(); refresh();
+    const msg = { def: 'Cấu hình thật của dự án: MACFFR = 0. Xem bảng: mọi multicast bị bỏ.', pm: 'Promiscuous: mọi frame qua. Trên mạng có switch, cổng của board ít khi thấy unicast lạ (bài tập 4.4).', pam: 'PAM: mọi multicast qua, kể cả mDNS và IPv6 mà board không cần.', perfect: 'Đúng một nhóm qua nhờ khe MACA1, giống l04_cmd = 5.', hash: 'Bảng hash có bit 6 (MAC của 239.1.2.3), HM = 1, HPF = 1. Giống l04_cmd = 7 sau khi làm TODO 4.5.', sa: 'SAF + SAIF với khe MACA2 ở chế độ SA: chặn mọi frame từ MAC nguồn A4:5E:60:AA:BB:CC (danh sách đen). Xem dòng Broadcast ARP trong bảng.' }[b.dataset.fp];
+    $('#f-cap').innerHTML = msg;
+  });
+  document.querySelectorAll('[data-ff]').forEach(b => b.onclick = () => setFrame(+b.dataset.ff));
+  $('#f-pcf').onchange = () => { C.pcf = +$('#f-pcf').value; refresh(); };
+  $('#f-run').onclick = run;
+  htListeners.push(refresh);
+  cfgDefault(); buildUi(); refresh();
+  $('#f-da').value = FRAMES[4][1]; $('#f-sa').value = FRAMES[4][2]; $('#f-type').value = FRAMES[4][3];
+})();
+
+/* =========================================================
+   5. May tinh hash
+   ========================================================= */
+(() => {
+  function bitRow(el, v, top6) {
+    let h = '';
+    for (let b = 31; b >= 0; b--) h += `<span class="${top6 && b >= 26 ? 't6' : ''}" title="bit ${b}">${(v >>> b) & 1}</span>`;
+    el.innerHTML = h;
+  }
+  function grid(hit) {
+    let h = '';
+    for (const [w, name, base] of [[1, 'HTHR', 32], [0, 'HTLR', 0]]) {
+      h += `<span class="lab">${name}</span>`;
+      for (let b = 31; b >= 0; b--) { const i = base + b; h += `<span class="c ${htGet(i) ? 'on' : ''} ${i === hit ? 'hit' : ''}" data-i="${i}" title="chỉ số ${i} = ${name} bit ${b}">${b}</span>`; }
+    }
+    $('#h-grid').innerHTML = h;
+    document.querySelectorAll('#h-grid .c').forEach(c => c.onclick = () => { const i = +c.dataset.i; htSet(i, !htGet(i)); htChanged(); });
+    $('#h-regs').innerHTML = `MACHTHR = <span style="color:var(--green)">${hex(HT[1], 8)}</span> · MACHTLR = <span style="color:var(--green)">${hex(HT[0], 8)}</span>`;
+  }
+  let cur = -1;
+  function calc() {
+    const m = parseMac($('#h-mac').value);
+    if (!m) { $('#h-cap').innerHTML = 'MAC phải có 6 byte hex.'; cur = -1; grid(-1); return; }
+    let c = 0xFFFFFFFF, rows = '<tr><th>Sau byte</th><th>Thanh ghi CRC (trước khi đảo bit cuối)</th></tr>';
+    m.forEach((b, k) => { c ^= b; for (let i = 0; i < 8; i++) c = (c & 1) ? (c >>> 1) ^ 0xEDB88320 : c >>> 1; rows += `<tr><td>${k}: ${hx2(b)}</td><td>${hex(c >>> 0, 8)}</td></tr>`; });
+    $('#h-crc').innerHTML = rows;
+    const crc = ethCrc32(m), rv = rbit32(crc), idx = rv >>> 26;
+    $('#h-crcv').textContent = `${hex(crc, 8)}  (đảo bit thanh ghi: ~${hex((~crc) >>> 0, 8)})`;
+    bitRow($('#h-b1'), crc, false);
+    $('#h-revv').textContent = hex(rv, 8);
+    bitRow($('#h-b2'), rv, true);
+    $('#h-idx').innerHTML = `${idx} = 0b${bin(idx, 6)} → bit 5 = ${idx >> 5} → <b>${idx >= 32 ? 'MACHTHR' : 'MACHTLR'}</b>, bit <b>${idx & 31}</b>`;
+    cur = idx; grid(idx);
+    const isM = m[0] & 1;
+    $('#h-cap').innerHTML = `${macStr(m)} là địa chỉ ${isM ? 'multicast: dùng với HM' : 'unicast: dùng với HU (nhớ bật HPF để vẫn nhận MACA0)'}. Ô viền cam là bit cần bật. ${htGet(idx) ? 'Bit này <b>đang bật</b>: frame tới địa chỉ này sẽ khớp hash.' : 'Bit này đang tắt.'}`;
+  }
+  $('#h-mac').oninput = calc;
+  $('#h-fromip').onclick = () => {
+    const p = $('#h-ip').value.trim().split('.').map(Number);
+    if (p.length !== 4 || p.some(x => !Number.isInteger(x) || x < 0 || x > 255) || p[0] < 224 || p[0] > 239) { $('#h-cap').innerHTML = 'Địa chỉ IPv4 multicast nằm trong 224.0.0.0 – 239.255.255.255.'; return; }
+    $('#h-mac').value = macStr([0x01, 0x00, 0x5E, p[1] & 0x7F, p[2], p[3]]);
+    calc();
+    $('#h-cap').innerHTML += ` Bit cao nhất của byte thứ hai (${p[1]} → ${p[1] & 0x7F}) bị bỏ khi ánh xạ sang MAC.`;
+  };
+  document.querySelectorAll('[data-hm]').forEach(b => b.onclick = () => { $('#h-mac').value = b.dataset.hm; calc(); });
+  $('#h-add').onclick = () => { if (cur >= 0) { htSet(cur, 1); htChanged(); } };
+  $('#h-clear').onclick = () => { HT[0] = HT[1] = 0; htChanged(); };
+  htListeners.push(() => grid(cur));
+  calc();
+})();
+
+/* =========================================================
+   6. Mo phong MMC
+   ========================================================= */
+(() => {
+  const MAX = 0xFFFFFFFF;
+  let reg = 0, dbgLast = null, codeLast = 0, frac = 0, running = false, timers = [], tick = 0, codeAccum = 0;
+  const ror = () => $('#m-ror').checked, csr = () => $('#m-csr').checked;
+  function read() { const v = reg; if (ror()) reg = 0; return v; }
+  function show() { $('#m-reg').textContent = hex(reg, 8); }
+  function addFrames(n) {
+    for (let i = 0; i < n; i++) {
+      if (reg === MAX) { if (csr()) break; reg = 0; } else reg = (reg + 1) >>> 0;
+    }
+  }
+  function step() {
+    /* 100 ms mot nhip */
+    tick++;
+    frac += +$('#m-rate').value / 10;
+    const n = Math.floor(frac); frac -= n; addFrames(n); codeAccum += n;
+    if (tick % 5 === 0) { const v = read(); $('#m-dbg').textContent = hex(v, 8); dbgLast = v; }
+    if (tick % 10 === 0) {
+      const v = read();
+      const rate = ror() ? v : (v - codeLast) >>> 0;
+      codeLast = v;
+      $('#m-code').textContent = hex(v, 8);
+      $('#m-calc').textContent = rate + ' frame/s';
+      $('#m-true').textContent = codeAccum + ' frame/s';
+      const ok = rate === codeAccum;
+      $('#m-calc').style.color = ok ? 'var(--green)' : 'var(--red)';
+      let msg;
+      if (ror() && !ok) msg = '<b>ROR = 1</b>: mỗi lần debugger đọc là bộ đếm về 0. Code chỉ thấy phần còn lại kể từ lần debugger đọc gần nhất, nên tốc độ tính ra <b>thiếu</b>. Live Expressions đọc thanh ghi qua bus giống hệt CPU. DMAMFBOCR ở bài 3 có tính chất tự xóa khi đọc giống vậy, nên phải cộng dồn ngay trong code.';
+      else if (csr() && reg === MAX) msg = '<b>CSR = 1</b>: bộ đếm dừng ở 0xFFFFFFFF. Hiệu hai lần đọc bằng 0, nên tốc độ tính ra sai. CSR chỉ hợp khi bạn muốn biết "đã từng tràn chưa".';
+      else if (!ror() && ok && v < codeAccum + 2 && v < 50) msg = 'Bộ đếm vừa quay qua 0 (hoặc đang nhỏ). Phép trừ <code>uint32_t</code> vẫn cho đúng hiệu số: không cần xử lý tràn riêng.';
+      else msg = ok ? 'ROR = 0, CSR = 0: cả debugger và code cùng đọc mà không ảnh hưởng nhau, tốc độ tính bằng hiệu hai lần đọc là đúng.' : 'Tốc độ tính ra lệch với thực tế.';
+      $('#m-cap').innerHTML = msg;
+      codeAccum = 0;
+    }
+    show();
+  }
+  $('#m-rate').oninput = () => $('#m-ratev').textContent = $('#m-rate').value;
+  $('#m-run').onclick = () => { if (running) return; running = true; timers.push(setInterval(step, 100)); };
+  $('#m-stop').onclick = () => { running = false; timers.forEach(clearInterval); timers = []; };
+  $('#m-preset').onclick = () => { reg = 0xFFFFFFF0; show(); $('#m-cap').innerHTML = 'Đã nạp 0xFFFF_FFF0 (giống <code>l04_cmd = 13</code>). Chạy và xem bộ đếm quay qua 0.'; };
+  $('#m-ror').onchange = $('#m-csr').onchange = () => { codeLast = reg; codeAccum = 0; };
+  show();
+})();
+
+/* =========================================================
+   8. Bai code 4.5: may tinh checksum UDP co pseudo-header
+   ========================================================= */
+(() => {
+  const ip4 = s => { const p = s.trim().split('.').map(Number); return p.length === 4 && p.every(x => Number.isInteger(x) && x >= 0 && x <= 255) ? p : null; };
+  function render() {
+    const src = ip4($('#cu-src').value), dst = ip4($('#cu-dst').value);
+    const bytes = ($('#cu-hex').value.match(/[0-9a-fA-F]{2}/g) || []).map(h => parseInt(h, 16));
+    if (!src || !dst || bytes.length < 8) { $('#cu-out').textContent = 'Cần 2 địa chỉ IPv4 hợp lệ và ít nhất 8 byte UDP.'; return; }
+    const ulen = bytes.length, given = (bytes[6] << 8) | bytes[7];
+    const u = bytes.slice(); u[6] = 0; u[7] = 0;            /* truong checksum coi la 0 */
+    let acc = ((src[0] << 8) | src[1]) + ((src[2] << 8) | src[3]) + ((dst[0] << 8) | dst[1]) + ((dst[2] << 8) | dst[3]) + 17 + ulen;
+    for (let i = 0; i + 1 < ulen; i += 2) acc += (u[i] << 8) | u[i + 1];
+    if (ulen & 1) acc += u[ulen - 1] << 8;
+    let steps = hex(acc, 5);
+    while (acc >>> 16) acc = (acc & 0xFFFF) + (acc >>> 16);
+    let c = (~acc) & 0xFFFF; const z = c === 0; if (z) c = 0xFFFF;
+    const hdrLen = (bytes[4] << 8) | bytes[5];
+    $('#cu-out').innerHTML = `Tổng 32 bit ${steps} → gập carry ${hex(acc)} → đảo ${hex((~acc) & 0xFFFF)}${z ? ' → bằng 0 nên đổi thành <b>0xFFFF</b>' : ''}. ` +
+      `<b>UdpChecksum() phải trả ${hex(c)}</b>. ` +
+      (given ? `Trường checksum trong gói đang là ${hex(given)}: ${given === c ? '<span style="color:var(--green)">khớp</span>' : '<span style="color:var(--red)">không khớp</span>'}. ` : 'Trường checksum trong gói đang là 0. ') +
+      (hdrLen !== ulen ? `<span style="color:var(--amber)">Chú ý: trường độ dài UDP (${hdrLen}) khác số byte đã dán (${ulen}).</span>` : '');
+  }
+  ['#cu-src', '#cu-dst', '#cu-hex'].forEach(s => $(s).oninput = render);
+  render();
+})();
+
+/* =========================================================
+   10. Trac nghiem
+   ========================================================= */
+initQuiz('#quiz', [
+  ['Bên nhận cộng cả trường checksum của một IPv4 header đúng. Kết quả (sau khi cộng vòng carry) là bao nhiêu?', ['0x0000', '0xFFFF', 'Bằng chính trường checksum'], 1,
+    'Tổng các word khác cộng với ~tổng đó luôn bằng 0xFFFF. Đảo lại thì được 0.'],
+  ['Trong dự án, ai điền checksum IPv4/UDP/ICMP của gói board gửi đi?', ['lwIP, trong ip4_output()', 'Khối ETH, theo CIC = 11 trong TDES0 do HAL_ETH_Transmit() ghi', 'PHY LAN8720A'], 1,
+    'lwipopts đặt CHECKSUM_GEN_* = 0, ethernetif.c đặt ChecksumCtrl = ETH_CHECKSUM_IPHDR_PAYLOAD_INSERT_PHDR_CALC.'],
+  ['Tắt MACCR.IPCO, giữ nguyên lwipopts của dự án. Gói UDP sai checksum (CRC đúng) tới board thì sao?', ['MAC vẫn bỏ vì CRC', 'lwIP phát hiện và bỏ', 'Đi thẳng tới ứng dụng: HAL không đọc cờ lỗi, lwIP không tự kiểm'], 2,
+    'Đây là cái bẫy của mục 3. CHECKSUM_CHECK_* = 0 chỉ an toàn khi IPCO = 1 và DTCEFD = 0.'],
+  ['Với MACFFR = 0 (mặc định), board nhận được frame nào?', ['Unicast tới chính nó và mọi broadcast', 'Mọi multicast và broadcast', 'Chỉ unicast'], 0,
+    'BFD = 0 nên broadcast qua. Multicast không có khe perfect hay bit hash nào nên bị bỏ.'],
+  ['lwIP đã igmp_joingroup() nhóm 239.1.2.3 nhưng board vẫn không nhận gói multicast. Nguyên nhân?', ['Switch chặn IGMP', 'ethernetif.c không có igmp_mac_filter nên bộ lọc MAC chưa mở cho 01:00:5E:01:02:03', 'lwIP không hỗ trợ multicast'], 1,
+    'Join nhóm ở phần mềm không tự mở phần cứng. Trong AUTOSAR, việc này là Eth_UpdatePhysAddrFilter().'],
+  ['Bật HU (hash unicast) mà để HPF = 0 thì chuyện gì có thể xảy ra?', ['Không gì cả', 'Board mất unicast của chính nó nếu MAC của nó không nằm trong bảng hash', 'Board nhận mọi unicast'], 1,
+    'HPF = 0 nghĩa là chỉ xét hash, perfect filter MACA0 bị bỏ qua.'],
+  ['Vì sao code tính tốc độ từ MMCRGUFCR nên để ROR = 0?', ['Để bộ đếm chạy nhanh hơn', 'Vì với ROR = 1, mỗi lần đọc (kể cả debugger) đều xóa bộ đếm, các bên đọc sẽ "lấy mất" số đếm của nhau', 'Vì ROR = 1 làm mất CRC'], 1,
+    'ROR = 0 và phép trừ uint32_t cho kết quả đúng kể cả khi bộ đếm quay vòng.'],
+]);
+
+initTocSpy();
+initProgress(4);
+</script>
+</body>
+</html>

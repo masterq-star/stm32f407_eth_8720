@@ -1,0 +1,1550 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bài 5 · Khung Ethernet II, ARP, IPv4, ICMP</title>
+<link rel="stylesheet" href="assets/style.css?v=3">
+<style>
+  .grid2 > *, .grid3 > * { min-width: 0; }
+  .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; }
+  /* mau theo lop giao thuc */
+  :root { --c-eth: #4fb3ff; --c-arp: #b48cff; --c-ip: #4cd69a; --c-l4: #ffb84d; --c-data: #ff8fc8; --c-pad: #6f7c94; --c-wire: #55607a; }
+  .L-eth { --c: var(--c-eth); } .L-arp { --c: var(--c-arp); } .L-ip { --c: var(--c-ip); }
+  .L-l4 { --c: var(--c-l4); } .L-data { --c: var(--c-data); } .L-pad { --c: var(--c-pad); } .L-wire { --c: var(--c-wire); }
+  /* --- Thanh frame --- */
+  .fbar { display: flex; min-width: 720px; height: 58px; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); }
+  .fbar > div { display: flex; flex-direction: column; justify-content: center; align-items: center; font-size: 11.5px; border-right: 1px solid #0b101a; color: #0b101a; background: var(--c); transition: opacity .3s, flex-grow .3s; overflow: hidden; white-space: nowrap; padding: 0 3px; }
+  .fbar > div b { font-size: 12px; }
+  .fbar > div.off { opacity: .18; }
+  .fstats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 10px; }
+  .fstats div, .kv div { background: var(--panel2); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; color: var(--muted); }
+  .fstats b, .kv b { display: block; color: var(--text); font-family: var(--mono); font-size: 15px; }
+  /* --- Bo giai ma --- */
+  .dx-wrap { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 14px; }
+  @media (max-width: 980px) { .dx-wrap { grid-template-columns: minmax(0, 1fr); } }
+  .dx-wrap > * { min-width: 0; }
+  td code, td.mono, p code, li code { overflow-wrap: anywhere; }
+  .hexv { font-family: var(--mono); font-size: 12.5px; line-height: 1.9; background: #080c14; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; overflow-x: auto; }
+  .hexv .row { white-space: nowrap; }
+  .hexv .off { color: #55607a; margin-right: 10px; user-select: none; }
+  .hexv .b { display: inline-block; width: 2.2em; text-align: center; border-radius: 3px; cursor: pointer; color: var(--c); border-bottom: 2px solid transparent; }
+  .hexv .b.gap { margin-left: .6em; }
+  .hexv .b.sel { background: var(--c); color: #0b101a; }
+  .hexv .b.hov { border-bottom-color: var(--c); background: rgba(255, 255, 255, .07); }
+  .tree { font-size: 13px; background: #080c14; border: 1px solid var(--line); border-radius: 8px; padding: 6px 4px; max-height: 420px; overflow-y: auto; }
+  .tree .grp { padding: 4px 8px; font-weight: 700; color: var(--c); }
+  .tree .fld { display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: 8px; padding: 2px 8px 2px 18px; cursor: pointer; border-radius: 5px; }
+  .tree .fld:hover, .tree .fld.hov { background: rgba(255, 255, 255, .06); }
+  .tree .fld.sel { background: var(--panel2); outline: 1px solid var(--c); }
+  .tree .fld .rng { color: #55607a; font-family: var(--mono); font-size: 11.5px; }
+  .tree .fld .v { font-family: var(--mono); font-size: 12px; color: var(--c); }
+  .tree .bad { color: var(--red); } .tree .good { color: var(--green); }
+  textarea.hexin { width: 100%; min-height: 64px; font-family: var(--mono); font-size: 12px; color: var(--text); background: #0d1320; border: 1px solid var(--line); border-radius: 7px; padding: 6px 9px; resize: vertical; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; background: var(--c); }
+  /* --- Chuoi ping --- */
+  .pf-svg { min-width: 720px; }
+  .pf-tab { background: var(--panel2); border-radius: 8px; padding: 8px 10px; font-size: 12.5px; overflow-x: auto; }
+  .pf-tab h5 { margin: 0 0 4px; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+  .pf-tab table { margin: 0; font-size: 12px; }
+  .pf-tab td, .pf-tab th { padding: 3px 6px; font-family: var(--mono); }
+  .pf-tab tr.new td { color: var(--green); }
+  .console { background: #05070c; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-family: var(--mono); font-size: 12.5px; color: #cfd8e6; min-height: 92px; white-space: pre-wrap; margin-top: 10px; }
+  /* --- Checksum --- */
+  .ck-tab td, .ck-tab th { font-family: var(--mono); font-size: 12.5px; padding: 4px 8px; }
+  .ck-tab tr.cur td { background: #2a2210; }
+  .ck-tab tr.done td { color: var(--text); }
+  .ck-tab tr.todo td { color: #55607a; }
+  .ck-tab tr.cs td:nth-child(3) { color: var(--amber); }
+  .ck-in { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+  .ck-in label { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--muted); }
+  .ck-in input { width: 100%; }
+  /* --- Routing --- */
+  .rt-bin { font-family: var(--mono); font-size: 12.5px; background: #080c14; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; overflow-x: auto; white-space: pre; }
+  .rt-bin .n { color: var(--c-ip); } .rt-bin .h { color: #55607a; }
+  .kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px; margin-top: 10px; }
+  .hdr-grid { display: grid; grid-template-columns: repeat(32, minmax(0, 1fr)); gap: 2px; font-size: 11.5px; min-width: 640px; }
+  .hdr-grid > div { background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; text-align: center; padding: 5px 2px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  /* --- Bai tap code --- */
+  .codeex h3 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 0; }
+  .codeex .goal { color: var(--muted); font-size: 13.5px; margin: 0 0 6px; }
+  .codeex table td, .codeex table th { font-size: 12.5px; }
+  .codeex .hexs { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+  .cx-out { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin-top: 10px; }
+  .cx-out > div { min-width: 0; background: var(--panel2); border-radius: 8px; padding: 8px 10px; overflow-x: auto; }
+  .cx-out h5 { margin: 0 0 4px; font-size: 13px; }
+  .cx-out table { margin: 0; font-size: 12px; }
+  .cx-out td { padding: 2px 6px; }
+  .hdr-grid .ruler { background: none; border: none; color: #55607a; font-family: var(--mono); font-size: 10px; padding: 0; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">Bài 05 · Frame, ARP, IPv4, ICMP<small>Ethernet trong AUTOSAR</small></div>
+    <div class="progress"><div id="progress-bar"></div></div>
+    <small id="progress-label" style="color:var(--muted);font-size:12px"></small>
+    <nav>
+      <a href="#muc-tieu">Mục tiêu</a>
+      <a href="#khung">1. Khung Ethernet II</a>
+      <a href="#giai-ma">2. Mổ xẻ từng byte</a>
+      <a href="#arp">3. ARP</a>
+      <a href="#ping-flow">4. Khi gõ ping</a>
+      <a href="#ipv4">5. Header IPv4</a>
+      <a href="#icmp">6. ICMP echo</a>
+      <a href="#trong-board">7. Bên trong board</a>
+      <a href="#autosar">8. Liên hệ AUTOSAR</a>
+      <a href="#bai-tap-code">9. Bài tập code</a>
+      <a href="#bai-tap">10. Bài tập trên mạch</a>
+      <a href="#trac-nghiem">11. Tự kiểm tra</a>
+    </nav>
+    <a class="back" href="index.html">← Về lộ trình</a>
+  </aside>
+
+<main>
+  <span class="tag">Phần A · Nền tảng</span><span class="tag">~3 giờ</span><span class="tag">cần bài 3</span>
+  <h1>Bài 5: Khung Ethernet II, ARP, IPv4, ICMP</h1>
+  <p class="lead">Lệnh <code>ping 192.168.0.110</code> chỉ có một dòng, nhưng phía sau là bốn frame với hơn 250 byte. Bài này mổ xẻ từng byte, rồi bạn tự viết code để board trả lời ARP và ping cho một địa chỉ mà lwIP không hề biết.</p>
+
+  <section id="muc-tieu" class="card note">
+    <b>Sau bài này bạn sẽ:</b>
+    <ul style="margin:6px 0 0">
+      <li>Đọc được một frame Ethernet II ở dạng hex: MAC đích/nguồn, EtherType, payload, padding. Biết phần nào chỉ có trên dây, phần nào phần mềm nhìn thấy.</li>
+      <li>Hiểu ARP: request/reply, bảng ARP của lwIP (kích thước, trạng thái, thời gian sống), gratuitous ARP, lệnh <code>arp -a</code>.</li>
+      <li>Giải thích từng trường của header IPv4, tự tính header checksum, và biết khi nào gói đi thẳng, khi nào phải qua gateway.</li>
+      <li>Hiểu ICMP echo, và vì sao lwIP trong dự án gửi checksum bằng 0 mà ping vẫn đúng.</li>
+      <li>Tự viết được các hàm đọc số big-endian, giải mã header Ethernet, gói ARP, header IPv4, chọn next hop và tính checksum, có board tự chấm trên vector thử và trên frame thật.</li>
+      <li>Tự dựng frame ARP reply và echo reply rồi gửi bằng <code>gnetif.linkoutput</code>.</li>
+    </ul>
+  </section>
+
+  <!-- ============ 1. Khung Ethernet II ============ -->
+  <h2 id="khung">1. Khung Ethernet II</h2>
+  <p>Ở bài 1 và 3, frame chỉ là "một khối byte" đi từ dây vào RAM. Giờ ta xem bên trong khối đó. Hầu hết lưu lượng IP dùng định dạng <b>Ethernet II</b> (còn gọi là DIX). Trường thứ ba của nó là <b>EtherType</b>, cho biết payload thuộc giao thức nào.</p>
+  <div class="demo">
+    <div class="demo-title">Cấu trúc frame: trên dây và trong pbuf</div>
+    <div class="controls">
+      <label><input type="radio" name="fb-view" value="wire" checked> Trên dây (PHY gửi đi)</label>
+      <label><input type="radio" name="fb-view" value="sw"> Phần mềm thấy (pbuf lwIP nhận)</label>
+      <label>Payload <input type="range" id="fb-pl" min="0" max="1500" value="60"> <span class="mono" id="fb-plv">60</span> byte</label>
+      <button data-pl="28">ARP (28)</button><button data-pl="60">ping 32 byte (60)</button><button data-pl="1500">MTU (1500)</button>
+    </div>
+    <div class="svg-scroll"><div class="fbar" id="fb-bar"></div></div>
+    <div class="fstats" id="fb-stats"></div>
+    <div class="caption" id="fb-cap"></div>
+  </div>
+  <table>
+    <tr><th>Trường</th><th>Byte</th><th>Ghi chú</th></tr>
+    <tr><td>Preamble + SFD</td><td>7 + 1</td><td><code>55 55 55 55 55 55 55 D5</code>. Để bên nhận đồng bộ xung nhịp. MAC tự thêm khi gửi và tự bỏ khi nhận. Phần mềm không bao giờ thấy.</td></tr>
+    <tr><td>MAC đích</td><td>6</td><td>Ai nhận. <code>FF:FF:FF:FF:FF:FF</code> là broadcast (mọi máy cùng mạng).</td></tr>
+    <tr><td>MAC nguồn</td><td>6</td><td>Ai gửi. Board là <code>00:80:E1:00:00:00</code> (gán cứng trong <code>ethernetif.c</code>).</td></tr>
+    <tr><td>EtherType</td><td>2</td><td>Giá trị ≥ <code>0x0600</code> là EtherType. Giá trị ≤ 1500 là độ dài (frame kiểu 802.3 cũ, hiếm gặp với IP).</td></tr>
+    <tr><td>Payload</td><td>46–1500</td><td>Gói ARP, IPv4... Tối đa 1500 byte, đó là <b>MTU</b> của Ethernet.</td></tr>
+    <tr><td>Padding</td><td>0–46</td><td>Thêm số 0 để frame (không tính preamble) đủ <b>64 byte</b> kể cả FCS, tức 60 byte trước FCS. Lý do lịch sử: thời half-duplex, frame phải đủ dài để phát hiện được va chạm (collision).</td></tr>
+    <tr><td>FCS (CRC-32)</td><td>4</td><td>MAC tính khi gửi, kiểm khi nhận. Frame sai CRC bị bỏ ngay trong MAC. Descriptor Rx báo độ dài <b>gồm</b> 4 byte này, HAL trừ đi trước khi đưa cho lwIP (bài 3).</td></tr>
+    <tr><td>Khoảng nghỉ (IFG)</td><td>12</td><td>Thời gian im lặng bắt buộc giữa hai frame. Không phải dữ liệu.</td></tr>
+  </table>
+  <div class="grid2">
+    <div class="card tight">
+      <div class="demo-title">EtherType hay gặp</div>
+      <table>
+        <tr><td class="mono">0x0800</td><td>IPv4</td></tr>
+        <tr><td class="mono">0x0806</td><td>ARP</td></tr>
+        <tr><td class="mono">0x86DD</td><td>IPv6 (Windows gửi rất nhiều, lwIP dự án này không bật IPv6)</td></tr>
+        <tr><td class="mono">0x8100</td><td>Tag VLAN 802.1Q (bài 13), EtherType thật nằm sau tag 4 byte</td></tr>
+        <tr><td class="mono">0x88F7</td><td>PTP / gPTP (bài 16)</td></tr>
+        <tr><td class="mono">0x88CC</td><td>LLDP (switch quản lý hay gửi)</td></tr>
+      </table>
+      <p style="font-size:13px;color:var(--muted);margin:4px 0 0">Danh sách lấy từ <code>enum lwip_ieee_eth_type</code> trong <code>lwip/prot/ieee.h</code>.</p>
+    </div>
+    <div class="card tight">
+      <div class="demo-title">Hai bit đặc biệt trong byte đầu của địa chỉ MAC</div>
+      <p style="margin:0 0 6px"><b>Bit 0 (I/G)</b>: 1 = địa chỉ nhóm (multicast hoặc broadcast), 0 = một máy (unicast). Ethernet gửi mỗi byte từ <b>bit thấp trước</b>, nên đây là bit <b>đầu tiên</b> của frame xuất hiện trên dây. Switch biết ngay frame là multicast trước khi đọc hết địa chỉ.</p>
+      <p style="margin:0 0 6px"><b>Bit 1 (U/L)</b>: 1 = địa chỉ do người dùng tự đặt (locally administered), 0 = địa chỉ do nhà sản xuất cấp. Ba byte đầu của địa chỉ loại này là <b>OUI</b> (mã nhà sản xuất). <code>00:80:E1</code> là OUI của STMicroelectronics.</p>
+      <p style="margin:0;font-size:13px;color:var(--muted)">Mọi project CubeMX đều mặc định MAC <code>00:80:E1:00:00:00</code>. Hai board như vậy cắm chung một mạng sẽ tranh nhau địa chỉ. Khi có nhiều board, đổi byte cuối hoặc dùng địa chỉ dạng <code>02:xx:xx:xx:xx:xx</code> (bit U/L = 1).</p>
+    </div>
+  </div>
+  <div class="card note tight">Board nhận những frame nào? Bộ lọc MAC (thanh ghi <code>MACFFR</code>) mặc định cho qua frame unicast có MAC đích là <code>00:80:E1:00:00:00</code> và frame broadcast. Dự án không gọi <code>HAL_ETH_SetMACFilterConfig()</code>, nên frame multicast thường bị bỏ ngay trong MAC. Bài 4 nói kỹ về bộ lọc này.</div>
+
+  <!-- ============ 2. Bo giai ma ============ -->
+  <h2 id="giai-ma">2. Mổ xẻ từng byte</h2>
+  <p>Dưới đây là các byte thật mà lwIP nhận được (đã bỏ preamble và FCS), dựng theo mạng của bạn: board <code>192.168.0.110</code>, PC giả định <code>192.168.0.100</code> với MAC <code>1C:69:7A:0B:2C:4D</code> (thay bằng số của máy bạn, xem <code>ipconfig /all</code>). Các checksum được tính thật. Rê chuột lên một byte để xem nó thuộc trường nào, hoặc bấm vào dòng trong cây bên phải.</p>
+  <div class="demo">
+    <div class="demo-title">Bộ giải mã gói</div>
+    <div class="controls">
+      <button data-dx="arpreq">ARP request (PC hỏi .110)</button>
+      <button data-dx="arprep">ARP reply (board trả lời)</button>
+      <button data-dx="pingreq" class="primary">Ping request (PC → board)</button>
+      <button data-dx="pingrep">Ping reply (board → PC)</button>
+      <button data-dx="garp">Gratuitous ARP của board</button>
+      <button data-dx="alias">Echo reply từ code bài 5 (.111)</button>
+    </div>
+    <div class="dx-wrap">
+      <div>
+        <div class="hexv" id="dx-hex"></div>
+        <div class="legend">
+          <span class="L-eth"><i></i>Ethernet II</span><span class="L-arp"><i></i>ARP</span><span class="L-ip"><i></i>IPv4</span>
+          <span class="L-l4"><i></i>ICMP / UDP / TCP</span><span class="L-data"><i></i>Dữ liệu</span><span class="L-pad"><i></i>Padding</span>
+        </div>
+        <div class="caption" id="dx-info" style="min-height:64px">Rê chuột lên một byte.</div>
+      </div>
+      <div class="tree" id="dx-tree"></div>
+    </div>
+    <div style="margin-top:10px;font-size:13px;color:var(--muted)">Sửa hex trực tiếp (dán byte bất kỳ cũng được), rồi bấm Giải mã:</div>
+    <textarea class="hexin" id="dx-in" spellcheck="false"></textarea>
+    <div class="controls">
+      <button class="primary" id="dx-go">Giải mã</button>
+      <button id="dx-ttl">Đặt TTL = 1</button>
+      <button id="dx-break">Phá checksum IP</button>
+      <button id="dx-fix">Tính lại checksum</button>
+      <span id="dx-sum" style="font-size:13px;color:var(--muted)"></span>
+    </div>
+    <div class="caption" id="dx-cap">Chọn một gói mẫu ở trên. Gợi ý: so sánh ping request và ping reply, chỉ vài byte khác nhau.</div>
+  </div>
+
+  <!-- ============ 3. ARP ============ -->
+  <h2 id="arp">3. ARP: hỏi MAC từ địa chỉ IP</h2>
+  <p>PC biết IP của board (bạn gõ vào lệnh ping), nhưng frame Ethernet cần <b>MAC đích</b>. <b>ARP</b> (Address Resolution Protocol, RFC 826) là cách hỏi: PC gửi broadcast "Ai có 192.168.0.110? Trả lời cho 192.168.0.100". Chỉ máy có địa chỉ đó trả lời, và trả lời bằng <b>unicast</b>. Gói ARP nằm ngay sau header Ethernet (EtherType <code>0x0806</code>), không có IP bên dưới.</p>
+  <div class="grid2">
+    <div class="card tight">
+      <div class="demo-title">Gói ARP cho IPv4 trên Ethernet: 28 byte</div>
+      <table>
+        <tr><th>Byte</th><th>Trường</th><th>Giá trị</th></tr>
+        <tr><td class="mono">0–1</td><td>HTYPE</td><td><code>0x0001</code> Ethernet</td></tr>
+        <tr><td class="mono">2–3</td><td>PTYPE</td><td><code>0x0800</code> IPv4</td></tr>
+        <tr><td class="mono">4</td><td>HLEN</td><td>6 (độ dài MAC)</td></tr>
+        <tr><td class="mono">5</td><td>PLEN</td><td>4 (độ dài IPv4)</td></tr>
+        <tr><td class="mono">6–7</td><td>OPER</td><td>1 request, 2 reply</td></tr>
+        <tr><td class="mono">8–13</td><td>SHA</td><td>MAC người gửi</td></tr>
+        <tr><td class="mono">14–17</td><td>SPA</td><td>IP người gửi</td></tr>
+        <tr><td class="mono">18–23</td><td>THA</td><td>MAC đích (request: toàn 0, vì đang hỏi)</td></tr>
+        <tr><td class="mono">24–27</td><td>TPA</td><td>IP đích (địa chỉ đang được hỏi)</td></tr>
+      </table>
+      <p style="font-size:13px;color:var(--muted);margin:4px 0 0">14 + 28 = 42 byte, chưa đủ 60, nên frame ARP luôn có 18 byte padding. lwIP chỉ đưa cho MAC 42 byte (<code>etharp_raw()</code>), MAC tự thêm padding vì descriptor Tx có cờ chèn pad/CRC (<code>TxConfig.CRCPadCtrl = ETH_CRC_PAD_INSERT</code>).</p>
+    </div>
+    <div class="card tight">
+      <div class="demo-title">Request và reply khác nhau ở đâu</div>
+      <table>
+        <tr><th></th><th>Request (PC hỏi)</th><th>Reply (board trả lời)</th></tr>
+        <tr><td>MAC đích (Ethernet)</td><td class="mono">FF:FF:FF:FF:FF:FF</td><td class="mono">MAC của PC</td></tr>
+        <tr><td>OPER</td><td>1</td><td>2</td></tr>
+        <tr><td>SHA / SPA</td><td>PC</td><td>board</td></tr>
+        <tr><td>THA / TPA</td><td>00..00 / .110</td><td>PC</td></tr>
+      </table>
+      <p style="margin:6px 0 0">Bên nhận request <b>học luôn</b> cặp SHA/SPA của người hỏi. Vì vậy sau khi trả lời, board đã biết MAC của PC mà không phải hỏi ngược lại.</p>
+    </div>
+  </div>
+
+  <h3>Bảng ARP của lwIP (<code>etharp.c</code>)</h3>
+  <p>Kết quả ARP được nhớ trong bảng <code>arp_table[ARP_TABLE_SIZE]</code>. Dự án dùng giá trị mặc định của <code>opt.h</code>:</p>
+  <table>
+    <tr><th>Tham số</th><th>Giá trị</th><th>Ý nghĩa</th></tr>
+    <tr><td><code>ARP_TABLE_SIZE</code></td><td>10</td><td>Nhớ tối đa 10 máy. Đầy thì lwIP thay mục cũ nhất.</td></tr>
+    <tr><td><code>ARP_TMR_INTERVAL</code></td><td>1000 ms</td><td><code>etharp_tmr()</code> chạy mỗi giây (từ <code>sys_check_timeouts()</code> trong <code>MX_LWIP_Process()</code>), tăng tuổi <code>ctime</code> của từng mục.</td></tr>
+    <tr><td><code>ARP_MAXAGE</code></td><td>300</td><td>Mục ổn định bị xóa khi <code>ctime</code> đạt 300, tức <b>5 phút</b>.</td></tr>
+    <tr><td><code>ARP_MAXPENDING</code></td><td>5</td><td>Mục đang chờ trả lời bị xóa sau khoảng 5 giây. Trong lúc chờ, mỗi giây lwIP gửi lại request.</td></tr>
+    <tr><td><code>ARP_QUEUEING</code></td><td>0</td><td>Khi chưa có MAC, lwIP chỉ giữ <b>một</b> gói chờ gửi cho mỗi mục; gói mới hơn thay gói cũ.</td></tr>
+  </table>
+  <div class="steps">
+    <div class="st active"><span class="pill">EMPTY</span> Ô trống.</div>
+    <div class="st active"><span class="pill a">PENDING</span> Đã gửi request, chưa có reply. Gói cần gửi nằm chờ trong <code>q</code>.</div>
+    <div class="st active"><span class="pill g">STABLE</span> Đã có MAC. Mỗi lần nhận ARP từ máy đó (request hay reply), <code>ctime</code> về 0.</div>
+    <div class="st active"><span class="pill g">STABLE_REREQUESTING_1/2</span> Mục đang được dùng mà sắp hết hạn: khi <code>ctime</code> ≥ 270 (<code>ARP_MAXAGE − 30</code>) lwIP gửi request <b>unicast</b> để làm mới; ≥ 285 thì gửi <b>broadcast</b>. Hai trạng thái này giới hạn mỗi 2 giây chỉ hỏi một lần.</div>
+  </div>
+  <p>Một điểm tinh tế trong <code>etharp_input()</code>: nếu ARP gửi <b>cho board</b> thì lwIP thêm người gửi vào bảng (cờ <code>ETHARP_FLAG_TRY_HARD</code>). Nếu ARP gửi cho máy khác (ví dụ broadcast hỏi .111), lwIP chỉ <b>cập nhật</b> mục đã có (<code>ETHARP_FLAG_FIND_ONLY</code>), không tạo mục mới. Bảng nhỏ không bị lấp đầy bởi mọi máy trong mạng.</p>
+
+  <h3>Gratuitous ARP</h3>
+  <p>Là một ARP request mà <b>SPA = TPA = IP của chính mình</b>, gửi broadcast. Không ai cần trả lời. Nó có hai tác dụng: báo cho mọi máy "IP này giờ ở MAC này" (cập nhật cache cũ), và phát hiện trùng IP (nếu có ai trả lời thì IP đã có người dùng). lwIP gửi gratuitous ARP trong <code>netif_issue_reports()</code>: khi được gán IP (DHCP xong) và khi link lên lại. Trong lwIP nó chỉ là một macro: <code>#define etharp_gratuitous(netif) etharp_request((netif), netif_ip4_addr(netif))</code>.</p>
+
+  <h3>Xem bảng ARP trên Windows</h3>
+<pre><code>C:\&gt; arp -a
+
+Interface: 192.168.0.100 --- 0x5
+  Internet Address      Physical Address      Type
+  192.168.0.1           50-c7-bf-11-22-33     dynamic
+  <span style="color:var(--green)">192.168.0.110         00-80-e1-00-00-00     dynamic</span>
+  192.168.0.255         ff-ff-ff-ff-ff-ff     static
+  224.0.0.22            01-00-5e-00-00-16     static</code></pre>
+  <p><code>dynamic</code> là học qua ARP; <code>static</code> là mục cố định (broadcast, multicast). Xóa một mục: <code>arp -d 192.168.0.110</code> (cần mở cmd bằng quyền Administrator). Windows còn có lệnh chi tiết hơn: <code>netsh interface ipv4 show neighbors</code> hiện cả trạng thái (Reachable, Stale...). Thời gian sống của mục trên Windows khác lwIP và do Windows tự quản lý (thường vài chục giây ở trạng thái Reachable, sau đó chuyển Stale nhưng vẫn còn trong bảng).</p>
+
+  <!-- ============ 4. Ping flow ============ -->
+  <h2 id="ping-flow">4. Chuyện gì xảy ra khi gõ <code>ping 192.168.0.110</code></h2>
+  <p>Ghép ba mục trên lại. Mạng giả định gồm PC, board, một laptop khác và một switch. Theo dõi ba bảng phía dưới: bảng ARP của PC, bảng MAC của switch, bảng ARP của lwIP trong board (bài tập ở mục 10 cho bạn xem bảng này thật qua <code>l05_arp[]</code>).</p>
+  <div class="demo">
+    <div class="demo-title">Mô phỏng: ping lần đầu, từng frame một</div>
+    <div class="controls">
+      <button id="pf-reset">↺ Làm lại</button>
+      <button id="pf-next">Bước tiếp ›</button>
+      <button class="primary" id="pf-play">▶ Chạy hết</button>
+      <label><input type="checkbox" id="pf-warm"> PC đã có sẵn MAC của board (ping lần thứ hai)</label>
+    </div>
+    <div class="svg-scroll"><svg class="pf-svg" id="pf-svg" viewBox="0 0 760 270" width="100%"></svg></div>
+    <div class="grid3">
+      <div class="pf-tab"><h5>PC 192.168.0.100 · <code>arp -a</code></h5><table id="pf-pc"></table></div>
+      <div class="pf-tab"><h5>Switch · bảng MAC (MAC → cổng)</h5><table id="pf-sw"></table></div>
+      <div class="pf-tab"><h5>Board 192.168.0.110 · <code>arp_table</code> lwIP</h5><table id="pf-bd"></table></div>
+    </div>
+    <div class="console" id="pf-con"></div>
+    <div class="caption" id="pf-cap">Bấm <b>Bước tiếp</b>.</div>
+  </div>
+  <div class="card note tight">Một ping đầu tiên tạo ra <b>4 frame</b>: ARP request, ARP reply, echo request, echo reply. Từ ping thứ hai chỉ còn 2. Đây là lý do ping đầu tiên tới một máy vừa bật đôi khi chậm hơn hẳn, hoặc mất (nếu board chưa sẵn sàng trả lời ARP).</div>
+
+  <!-- ============ 5. IPv4 ============ -->
+  <h2 id="ipv4">5. Header IPv4</h2>
+  <p>Header IPv4 dài tối thiểu 20 byte (RFC 791). Vẽ theo hàng 32 bit như trong chuẩn:</p>
+  <div class="svg-scroll"><div class="hdr-grid" id="ip-grid"></div></div>
+  <table>
+    <tr><th>Trường</th><th>Bit</th><th>Ý nghĩa</th><th>Ví dụ (ping từ PC)</th></tr>
+    <tr><td>Version</td><td>4</td><td>Luôn là 4.</td><td class="mono">4</td></tr>
+    <tr><td>IHL</td><td>4</td><td>Độ dài header, đơn vị 4 byte. 5 = 20 byte (không có option). Byte đầu thường là <code>0x45</code>.</td><td class="mono">5</td></tr>
+    <tr><td>DSCP / ECN</td><td>6 / 2</td><td>Độ ưu tiên (QoS) và báo nghẽn. Thường 0. Bài 13 nối DSCP với PCP của VLAN.</td><td class="mono">0x00</td></tr>
+    <tr><td>Total Length</td><td>16</td><td>Header IP + dữ liệu, <b>không</b> gồm header Ethernet và padding. Bên nhận dùng trường này để biết đâu là padding.</td><td class="mono">60</td></tr>
+    <tr><td>Identification</td><td>16</td><td>Số nhận dạng gói, dùng khi ghép các mảnh (fragment). Windows tăng dần.</td><td class="mono">0x3C1A</td></tr>
+    <tr><td>Flags / Fragment Offset</td><td>3 / 13</td><td>Bit DF (don't fragment), MF (more fragments), vị trí mảnh tính theo 8 byte. Gói nguyên vẹn: MF = 0 và offset = 0.</td><td class="mono">0x0000</td></tr>
+    <tr><td>TTL</td><td>8</td><td>Mỗi router giảm 1; về 0 thì gói bị hủy và router báo ICMP "Time Exceeded". Giá trị đầu tùy hệ điều hành: Windows 128, Linux 64, lwIP 255 (<code>IP_DEFAULT_TTL</code>).</td><td class="mono">128</td></tr>
+    <tr><td>Protocol</td><td>8</td><td>Payload là gì: 1 ICMP, 6 TCP, 17 UDP, 2 IGMP.</td><td class="mono">1</td></tr>
+    <tr><td>Header Checksum</td><td>16</td><td>Checksum của <b>riêng header</b>, không gồm dữ liệu. Router đổi TTL thì phải tính lại.</td><td class="mono">tính ở dưới</td></tr>
+    <tr><td>Source / Destination</td><td>32 / 32</td><td>IP nguồn, IP đích. Đi suốt từ đầu tới cuối; khác với MAC, chỉ có giá trị trong một đoạn mạng.</td><td class="mono">.100 → .110</td></tr>
+  </table>
+
+  <h3>Header checksum: cộng bù 1</h3>
+  <p>Thuật toán (RFC 1071): coi header là dãy word 16 bit, đặt trường checksum = 0, cộng tất cả lại. Phần tràn qua bit 16 được <b>cộng vòng</b> lại vào 16 bit thấp. Kết quả lấy <b>bù 1</b> (đảo hết bit). Bên nhận cộng tất cả các word, <b>kể cả</b> checksum, phải ra <code>0xFFFF</code>. ICMP, UDP, TCP dùng cùng thuật toán (UDP/TCP cộng thêm một pseudo-header gồm IP nguồn/đích).</p>
+  <div class="demo">
+    <div class="demo-title">Tự tính checksum header IPv4</div>
+    <div class="ck-in">
+      <label>Total Length<input class="mono" id="ck-len" value="60"></label>
+      <label>Identification (hex)<input class="mono" id="ck-id" value="3C1A"></label>
+      <label>TTL<input class="mono" id="ck-ttl" value="128"></label>
+      <label>Protocol<input class="mono" id="ck-proto" value="1"></label>
+      <label>IP nguồn<input class="mono" id="ck-src" value="192.168.0.100"></label>
+      <label>IP đích<input class="mono" id="ck-dst" value="192.168.0.110"></label>
+      <label style="flex-direction:row;align-items:center;gap:6px;margin-top:18px"><input type="checkbox" id="ck-df"> Bit DF</label>
+    </div>
+    <div class="controls">
+      <button id="ck-reset">↺ Về đầu</button>
+      <button id="ck-step">Cộng word tiếp ›</button>
+      <button class="primary" id="ck-all">Tính hết</button>
+      <button id="ck-router">Qua một router: TTL − 1</button>
+    </div>
+    <table class="ck-tab" id="ck-tab"></table>
+    <div class="kv" id="ck-res"></div>
+    <div class="caption" id="ck-cap">Bấm <b>Cộng word tiếp</b> để cộng từng word 16 bit.</div>
+  </div>
+
+  <h3>Gửi thẳng hay qua gateway?</h3>
+  <p>Trước khi gửi một gói IP, máy gửi so địa chỉ đích với mạng của chính nó (IP AND netmask). Cùng mạng thì hỏi ARP <b>chính máy đích</b>. Khác mạng thì hỏi ARP <b>gateway</b>, và frame mang MAC của gateway, trong khi IP đích trong header vẫn là máy ở xa. lwIP làm việc này trong <code>etharp_output()</code>: dùng <code>ip4_addr_netcmp()</code>, nếu khác mạng thì <code>dst_addr = netif_ip4_gw(netif)</code>. Địa chỉ broadcast và multicast không cần ARP: MAC được suy ra trực tiếp.</p>
+  <div class="demo">
+    <div class="demo-title">Board sẽ gửi frame cho ai?</div>
+    <div class="controls">
+      <label>IP đích <input class="mono" id="rt-dst" value="192.168.0.100" size="15"></label>
+      <label>Netmask <select id="rt-mask"><option value="24">255.255.255.0 (/24)</option><option value="25">255.255.255.128 (/25)</option><option value="16">255.255.0.0 (/16)</option></select></label>
+      <label>Gateway <input class="mono" id="rt-gw" value="192.168.0.1" size="13"></label>
+    </div>
+    <div class="controls">
+      <button data-rt="192.168.0.100">PC cùng mạng</button>
+      <button data-rt="8.8.8.8">8.8.8.8 (Internet)</button>
+      <button data-rt="192.168.0.200">.200 với /25</button>
+      <button data-rt="192.168.0.255">192.168.0.255</button>
+      <button data-rt="224.0.0.251">224.0.0.251 (multicast)</button>
+    </div>
+    <div class="rt-bin" id="rt-bin"></div>
+    <div class="kv" id="rt-kv"></div>
+    <div class="caption" id="rt-cap"></div>
+  </div>
+
+  <!-- ============ 6. ICMP ============ -->
+  <h2 id="icmp">6. ICMP echo: thứ mà ping gửi đi</h2>
+  <p><b>ICMP</b> (RFC 792) là giao thức báo lỗi và chẩn đoán của IP (Protocol = 1). Ping dùng hai loại: <b>Echo Request</b> (type 8) và <b>Echo Reply</b> (type 0). Bên trả lời chép nguyên phần dữ liệu, identifier và sequence, chỉ đổi type. Nhờ vậy PC ghép được reply với request và đo thời gian.</p>
+  <table>
+    <tr><th>Byte</th><th>Trường</th><th>Ghi chú</th></tr>
+    <tr><td class="mono">0</td><td>Type</td><td>8 request, 0 reply. Các loại khác: 3 Destination Unreachable, 11 Time Exceeded (tracert dùng loại này).</td></tr>
+    <tr><td class="mono">1</td><td>Code</td><td>0 với echo.</td></tr>
+    <tr><td class="mono">2–3</td><td>Checksum</td><td>Cộng bù 1 trên <b>toàn bộ</b> thông điệp ICMP (header + dữ liệu). Không có pseudo-header.</td></tr>
+    <tr><td class="mono">4–5</td><td>Identifier</td><td>Windows thường dùng <code>0x0001</code>.</td></tr>
+    <tr><td class="mono">6–7</td><td>Sequence</td><td>Tăng mỗi lần ping.</td></tr>
+    <tr><td class="mono">8…</td><td>Data</td><td>Windows gửi 32 byte <code>abcdefghijklmnopqrstuvwabcdefghi</code> (đổi bằng <code>ping -l N</code>).</td></tr>
+  </table>
+  <p>Đếm lại: 14 (Ethernet) + 20 (IP) + 8 (ICMP) + 32 (dữ liệu) = <b>74 byte</b>. Cộng 4 byte FCS là 78, đúng con số bạn thấy ở bài 3.4.</p>
+  <div class="card tight"><b>Đọc dòng kết quả của Windows.</b> <code>Reply from 192.168.0.110: bytes=32 time&lt;1ms TTL=255</code>. TTL=255 là TTL trong <b>gói reply</b>, do bên trả lời đặt. lwIP đặt <code>ICMP_TTL</code> = <code>IP_DEFAULT_TTL</code> = 255. Ở bài tập 5.5, code của bạn trả lời với TTL = 64, nên nhìn dòng kết quả là biết ai đã trả lời.</div>
+
+  <!-- ============ 7. Ben trong board ============ -->
+  <h2 id="trong-board">7. Bên trong board: lwIP xử lý ra sao, và ta chen vào ở đâu</h2>
+<pre><code>MX_LWIP_Process()
+  └─ ethernetif_input(&amp;gnetif)
+       └─ low_level_input() -&gt; HAL_ETH_ReadData()      <span style="color:#7f8ea8">/* pbuf chua ca frame, bat dau o MAC dich */</span>
+       └─ gnetif.input(p, &amp;gnetif)                      <span style="color:#7f8ea8">/* binh thuong = ethernet_input; bai 5 thay bang L05_Input */</span>
+            └─ ethernet_input(): xem EtherType
+                 ├─ 0x0806 -&gt; etharp_input()  -&gt; hoi cho minh? etharp_raw(ARP_REPLY)
+                 └─ 0x0800 -&gt; ip4_input() -&gt; IP dich la minh? -&gt; icmp_input()
+                                  └─ type 8: sua ngay tren pbuf nhan: doi IP, type = 0,
+                                     TTL = 255, checksum = 0 -&gt; ip4_output_if()
+                                       └─ etharp_output() -&gt; ethernet_output() -&gt; gnetif.linkoutput()
+                                                                    <span style="color:#7f8ea8">/* = low_level_output -&gt; HAL_ETH_Transmit */</span></code></pre>
+  <p>Con trỏ <code>gnetif.input</code> và <code>gnetif.linkoutput</code> là hai cửa ra vào của mọi frame. Bài 5 thay cả hai bằng hàm của mình, rồi gọi tiếp hàm cũ:</p>
+<pre><code>static netif_input_fn s_oldInput;
+
+static err_t L05_Input(struct pbuf *p, struct netif *inp)
+{
+  <span style="color:#7f8ea8">/* doc p (dem, ghi tom tat, tra loi thay .111) - KHONG sua, KHONG free */</span>
+  return s_oldInput(p, inp);        <span style="color:#7f8ea8">/* lwIP xu ly tiep nhu chua co gi xay ra */</span>
+}
+
+void L05_Init(void)                 <span style="color:#7f8ea8">/* goi sau MX_LWIP_Init() */</span>
+{
+  s_oldInput   = gnetif.input;      <span style="color:#7f8ea8">/* = ethernet_input */</span>
+  gnetif.input = L05_Input;
+}</code></pre>
+  <div class="card warn tight"><b>Quy tắc sở hữu pbuf.</b> Hàm <code>input</code> nhận quyền sở hữu <code>p</code>. Nếu chuyển tiếp cho hàm cũ thì hàm cũ sẽ giải phóng. Nếu tự "nuốt" frame thì phải tự <code>pbuf_free(p)</code> và trả <code>ERR_OK</code>. Nếu trả lỗi, <code>ethernetif_input()</code> sẽ free giúp. Free hai lần hoặc quên free đều làm cạn pool (bài 3).</div>
+
+  <h3>Checksum: vì sao lwIP ghi 0 mà ping vẫn đúng</h3>
+  <p>Đọc kỹ ba chỗ trong dự án:</p>
+  <ol>
+    <li><code>LWIP/Target/lwipopts.h</code>: <code>CHECKSUM_BY_HARDWARE 1</code>, và <code>CHECKSUM_GEN_IP</code>, <code>CHECKSUM_GEN_ICMP</code>, <code>CHECKSUM_GEN_UDP</code>, <code>CHECKSUM_GEN_TCP</code> đều bằng <b>0</b>. Các cờ <code>CHECKSUM_CHECK_*</code> cũng bằng 0: lwIP không tính khi gửi, không kiểm khi nhận.</li>
+    <li><code>icmp.c</code> nhánh echo: khi <code>CHECKSUM_GEN_ICMP</code> = 0 thì <code>iecho-&gt;chksum = 0</code>, và <code>IPH_CHKSUM_SET(iphdr, 0)</code>. Gói reply rời lwIP với <b>cả hai checksum bằng 0</b>.</li>
+    <li><code>ethernetif.c</code>: <code>TxConfig.ChecksumCtrl = ETH_CHECKSUM_IPHDR_PAYLOAD_INSERT_PHDR_CALC</code>, tức trường <b>CIC = 11</b> trong DESC0 của mọi descriptor Tx (bài 3). MAC tự tính và chèn checksum header IPv4 và checksum ICMP/UDP/TCP (kể cả pseudo-header) khi frame đi qua Tx FIFO.</li>
+  </ol>
+  <p>Ping tới <code>.110</code> chạy được chính là bằng chứng phần cứng đã điền đúng hai checksum. Hệ quả cho bài tập: <code>low_level_output()</code> dùng chung một <code>TxConfig</code> cho mọi frame, nên frame bạn tự dựng và gửi qua <code>gnetif.linkoutput</code> <b>cũng được MAC chèn checksum</b>. Làm giống lwIP, ghi 0 vào hai trường, là đủ. Frame ARP không phải IP nên bộ chèn checksum không đụng vào.</p>
+  <div class="grid2">
+    <div class="card tight ok"><b>Phía nhận.</b> HAL mặc định bật kiểm checksum trong MAC (<code>ChecksumOffload = ENABLE</code>) và bỏ frame sai checksum (<code>DropTCPIPChecksumErrorFrame = ENABLE</code>, xem <code>ETH_MACDMAConfig()</code>). Vì vậy dù lwIP không kiểm, frame sai checksum hầu như không tới được phần mềm.</div>
+    <div class="card tight warn"><b>Điều phải tự đo.</b> Nếu trường checksum <b>không</b> bằng 0 khi gửi, MAC có ghi đè không? Tài liệu ta có trong project không nói rõ. lwIP luôn ghi 0 cho chắc. Bài tập 5.6 cho bạn thử bằng <code>l05_csum_mode = 2</code>.</div>
+  </div>
+  <p>Chuyện checksum offload và bộ lọc MAC được đào sâu ở bài 4. Ở đây chỉ cần nhớ: <b>trên dự án này, trường checksum mà lwIP gửi xuống driver bằng 0</b>. Nếu mang code sang một MAC không có offload (hoặc tắt CIC), phải bật lại <code>CHECKSUM_GEN_*</code>.</p>
+
+  <!-- ============ 8. AUTOSAR ============ -->
+  <h2 id="autosar">8. Liên hệ AUTOSAR</h2>
+  <p>Trong AUTOSAR, ARP, IPv4 và ICMP đều thuộc module <b>TcpIp</b> (cùng với UDP, TCP, DHCP). Ranh giới giữa các module khác hẳn cách lwIP chen vào đây:</p>
+  <table>
+    <tr><th>Việc</th><th>AUTOSAR</th><th>Trong bài này (lwIP)</th></tr>
+    <tr><td>Bỏ / thêm header Ethernet</td><td><b>Eth Driver</b>. Tầng trên chỉ thấy payload, kèm <code>FrameType</code> (EtherType) và MAC.</td><td>pbuf chứa cả header Ethernet; <code>ethernet_input()</code> tự bỏ.</td></tr>
+    <tr><td>Phân luồng theo EtherType</td><td><b>EthIf</b>: bảng cấu hình <code>EthIfFrameOwnerConfig</code> gắn mỗi <code>EthIfFrameType</code> (<code>0x0800</code>, <code>0x0806</code>...) với một module nhận. Frame IP và ARP đi tới <code>TcpIp_RxIndication(CtrlIdx, FrameType, IsBroadcast, PhysAddrPtr, DataPtr, LenByte)</code>.</td><td><code>switch (type)</code> trong <code>ethernet_input()</code>.</td></tr>
+    <tr><td>Gửi ARP / IP</td><td>TcpIp gọi <code>EthIf_ProvideTxBuffer(CtrlIdx, FrameType, Priority, ...)</code>, điền payload, rồi <code>EthIf_Transmit(CtrlIdx, BufIdx, FrameType, TxConfirmation, LenByte, PhysAddrPtr)</code>.</td><td><code>etharp_raw()</code> / <code>ethernet_output()</code> dựng cả frame rồi gọi <code>linkoutput</code>.</td></tr>
+    <tr><td>Bảng ARP</td><td>Nằm trong TcpIp. Đọc ra bằng <code>TcpIp_GetArpCacheEntries()</code>. Hỏi MAC của một IP bằng <code>TcpIp_GetRemotePhysAddr()</code> (có tùy chọn tự gửi ARP request nếu chưa có).</td><td><code>arp_table[]</code>, đọc bằng <code>etharp_get_entry()</code> (bài tập dùng hàm này để lấp <code>l05_arp[]</code>).</td></tr>
+    <tr><td>Gửi ICMP</td><td><code>TcpIp_IcmpTransmit()</code>. Echo reply do TcpIp tự trả lời.</td><td><code>icmp_input()</code> tự trả lời.</td></tr>
+    <tr><td>Nhiều địa chỉ IP</td><td>Một controller có thể có nhiều <code>TcpIpLocalAddr</code>.</td><td>lwIP mỗi netif một IPv4; bài tập "giả" địa chỉ thứ hai bằng code riêng.</td></tr>
+  </table>
+  <p>Các tham số cấu hình ARP của TcpIp tương ứng gần như một-một với lwIP: kích thước bảng (<code>ARP_TABLE_SIZE</code>), thời gian sống của mục (<code>ARP_MAXAGE</code>), số gratuitous ARP lúc khởi động, có xếp hàng gói chờ ARP hay không (<code>ARP_QUEUEING</code>). Tên tham số trong SWS TcpIp có dạng <code>TcpIpArpTableSizeMax</code>, <code>TcpIpArpTableEntryTimeout</code>, <code>TcpIpArpNumGratuitousARPonStartup</code>, <code>TcpIpArpPacketQueueEnabled</code>. Tên và sự có mặt của từng tham số thay đổi theo phiên bản AUTOSAR, hãy đối chiếu với bản SWS bạn dùng. Các bản mới còn có <code>TcpIp_GetAndResetMeasurementData()</code> để đọc bộ đếm gói bị bỏ, giống các bộ đếm <code>l05_*</code> bạn tự làm ở bài này.</p>
+  <div class="card note"><b>Checksum offload trong AUTOSAR.</b> Ở bản AUTOSAR mới, Eth Driver có nhóm cấu hình offload checksum cho từng giao thức (IPv4, ICMP, UDP, TCP), và TcpIp phải biết phần cứng có offload hay không để quyết định tự tính hay để trống. Đó chính là cặp <code>CHECKSUM_GEN_*</code> ↔ <code>CIC</code> bạn vừa thấy trong lwIP, chỉ là được cấu hình ở hai module khác nhau. Tên cụ thể của tham số tùy phiên bản SWS.</div>
+
+  <!-- ============ 9. Bai tap code ============ -->
+  <h2 id="bai-tap-code">9. Bài tập code</h2>
+  <p>Các mục trước cho bạn đọc frame bằng mắt. Mục này bắt bạn viết code đọc và dựng frame: tám hàm nhỏ, từ đọc một số 16 bit tới tự trả lời ping. Board tự chấm từng hàm, nên bạn biết ngay hàm mình viết đúng hay sai mà không cần Wireshark.</p>
+  <div class="card note">
+    <b>Cách làm</b>
+    <ol style="margin:6px 0 0">
+      <li>Mở <code>App/Lessons/L05_Packets/l05_packets.c</code>, tìm khu vực <code>BAI TAP CODE</code> ngay sau phần khai báo. Mỗi hàm có comment ghi đầu vào, đầu ra, và giá trị trả về khi còn TODO. Phần <code>CHAM BAI</code> bên dưới là bộ chấm, không cần sửa (nên tự làm trước khi đọc, vì trong đó có code tham chiếu).</li>
+      <li>Đặt <code>LESSON_ID 5</code>, build, nạp. Thêm vào Live Expressions: <code>l05_ex</code>, <code>l05_ex_done</code>, <code>l05_ex_vec</code>, <code>l05_ex_live</code>, <code>l05_ex_bad</code>.</li>
+      <li><code>L05_Init()</code> chạy các vector thử có đáp án sẵn (offline, không cần mạng). Bài nào có phần online thì chờ thêm frame thật: các bài giải mã chỉ cần board nằm trong mạng vài giây; bài 5.6 và 5.7 cần <code>ping 192.168.0.111</code>; bài 5.8 cần <code>ping 192.168.0.110</code> ít nhất một lần.</li>
+      <li>Sửa code xong thì build và nạp lại. Ghi <code>l05_cmd = 99</code> để chạy lại vector offline và xóa bộ đếm online (ví dụ sau khi đổi <code>l05_alias_ip</code>).</li>
+    </ol>
+  </div>
+  <div class="grid2">
+    <div class="card tight">
+      <div class="demo-title">Ý nghĩa <code>l05_ex[i]</code></div>
+      <table>
+        <tr><th>Giá trị</th><th>Ý nghĩa</th></tr>
+        <tr><td class="mono">0</td><td>Vector offline đã <b>ĐẠT</b>, đang chờ đủ dữ liệu thật (xem <code>l05_ex_live[i]</code> tăng dần).</td></tr>
+        <tr><td class="mono">1</td><td><span class="pill g">ĐẠT</span> cả offline lẫn online.</td></tr>
+        <tr><td class="mono">2</td><td><span class="pill r">SAI</span>. <code>l05_ex_vec[i]</code> = số thứ tự vector offline sai đầu tiên (đếm từ 1). Nếu nó bằng 0 mà <code>l05_ex_bad[i]</code> &gt; 0 thì hàm sai trên frame thật.</td></tr>
+        <tr><td class="mono">3</td><td><span class="pill a">TODO</span>: hàm vẫn trả giá trị "chưa làm".</td></tr>
+      </table>
+      <p style="font-size:13px;color:var(--muted);margin:6px 0 0"><code>l05_ex_done</code> = số bài đạt (tối đa 8). <code>l05_ex[k-1]</code> là bài code 5.k.</p>
+    </div>
+    <div class="card tight">
+      <div class="demo-title">Tám bài, dễ trước khó sau</div>
+      <table>
+        <tr><th>Bài</th><th>Hàm</th><th>Chấm</th></tr>
+        <tr><td>5.1</td><td><code>BeRead16/32</code>, <code>BeWrite16/32</code></td><td>offline</td></tr>
+        <tr><td>5.2</td><td><code>ParseEth</code></td><td>offline + 5 frame thật</td></tr>
+        <tr><td>5.3</td><td><code>ParseArp</code></td><td>offline + 2 gói ARP thật</td></tr>
+        <tr><td>5.4</td><td><code>ParseIpv4</code></td><td>offline + 5 gói IPv4 thật</td></tr>
+        <tr><td>5.5</td><td><code>NextHop</code></td><td>offline, dùng thật trong <code>l05_route</code></td></tr>
+        <tr><td>5.6</td><td><code>BuildArpReply</code> (= bài 5.4 mục 10)</td><td>offline + ARP reply thật cho .111</td></tr>
+        <tr><td>5.7</td><td><code>BuildEchoReply</code> (= bài 5.5)</td><td>offline + echo reply thật cho .111</td></tr>
+        <tr><td>5.8</td><td><code>InetChecksum</code> (= bài 5.6)</td><td>offline + header IPv4 và ICMP thật</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="card ok tight"><b>Hàm đạt thì được dùng thật.</b> Khi <code>ParseEth</code>, <code>ParseArp</code>, <code>ParseIpv4</code> đạt, module dùng chúng để điền <code>l05_ring[]</code> thay cho code tham chiếu: trường <code>by_student</code> của mỗi mục có bit 0, 1, 2 tương ứng bằng 1. Khi <code>NextHop</code> đạt, <code>l05_route.by_student = 1</code>. Khi còn TODO hoặc SAI, module dùng code tham chiếu nên mọi bộ đếm và bài tập cũ vẫn chạy như trước.</div>
+
+  <div class="demo">
+    <div class="demo-title">Tự kiểm: giải mã theo đúng đặc tả của ParseEth / ParseArp / ParseIpv4</div>
+    <div class="controls">
+      <button data-cx="arpreq">ARP request</button>
+      <button data-cx="pingreq" class="primary">Ping request</button>
+      <button data-cx="garp">Gratuitous ARP</button>
+      <button data-cx="ip3">IPv4 có option, là mảnh</button>
+      <button data-cx="bad">ARP có OPER = 3</button>
+    </div>
+    <textarea class="hexin" id="cx-in" spellcheck="false"></textarea>
+    <div class="controls"><button class="primary" id="cx-go">Giải mã</button><span style="font-size:13px;color:var(--muted)">Dán byte bất kỳ (ví dụ chép từ cửa sổ Memory của CubeIDE), so với struct mà hàm của bạn trả về.</span></div>
+    <div class="cx-out" id="cx-out"></div>
+    <div class="caption" id="cx-cap">Chọn một frame mẫu ở trên.</div>
+  </div>
+
+  <!-- 5.1 -->
+  <div class="card codeex">
+    <h3>Bài code 5.1 — Đọc và ghi số big-endian <span class="pill g">cơ bản</span></h3>
+    <p class="goal">Kiến thức: thứ tự byte mạng (byte cao gửi trước) khác thứ tự trong RAM của Cortex-M4 (little-endian).</p>
+<pre><code>static uint16_t BeRead16(const uint8_t *p);            <span style="color:#7f8ea8">/* TODO: tra EX_UNIMPL_U16 */</span>
+static uint32_t BeRead32(const uint8_t *p);            <span style="color:#7f8ea8">/* TODO: tra EX_UNIMPL_U32 */</span>
+static uint32_t BeWrite16(uint8_t *p, uint16_t v);     <span style="color:#7f8ea8">/* tra 2; TODO: tra 0 */</span>
+static uint32_t BeWrite32(uint8_t *p, uint32_t v);     <span style="color:#7f8ea8">/* tra 4; TODO: tra 0 */</span></code></pre>
+    <table>
+      <tr><th>Vào</th><th>Ra đúng</th></tr>
+      <tr><td><code>BeRead16</code> trên byte <code>08 06</code> (nằm ở địa chỉ lẻ)</td><td class="mono">0x0806</td></tr>
+      <tr><td><code>BeRead16</code> trên <code>FF 00</code></td><td class="mono">0xFF00</td></tr>
+      <tr><td><code>BeRead32</code> trên <code>C0 A8 00 6E</code></td><td class="mono">0xC0A8006E (192.168.0.110)</td></tr>
+      <tr><td><code>BeRead32</code> trên <code>80 00 00 01</code></td><td class="mono">0x80000001</td></tr>
+      <tr><td><code>BeWrite16(p, 0x0800)</code></td><td class="mono">p[0..1] = 08 00, trả 2, byte p[2] không bị đụng</td></tr>
+      <tr><td><code>BeWrite32(p, 0xC0A8006F)</code></td><td class="mono">p[0..3] = C0 A8 00 6F, trả 4</td></tr>
+    </table>
+    <label class="check"><input type="checkbox" id="c051"><span><code>l05_ex[0] = 1</code></span></label>
+    <details><summary>Gợi ý</summary>
+      <ol style="margin:0">
+        <li>Byte đầu tiên trong bộ đệm là byte <b>cao</b>. Ghép bằng dịch trái và OR.</li>
+        <li>Đừng viết <code>*(uint16_t *)p</code>: CPU đọc theo little-endian nên ra <code>0x0608</code>, và địa chỉ lẻ có thể gây lỗi căn hàng.</li>
+        <li><code>p[0]</code> là <code>uint8_t</code>, khi dịch sẽ được nâng lên <code>int</code> có dấu. Dịch <code>0x80</code> sang trái 24 bit là tràn số có dấu. Ép sang <code>uint32_t</code> trước khi dịch.</li>
+      </ol>
+    </details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint16_t BeRead16(const uint8_t *p)
+{
+  return (uint16_t)(((uint16_t)p[0] &lt;&lt; 8) | p[1]);
+}
+
+static uint32_t BeRead32(const uint8_t *p)
+{
+  return ((uint32_t)p[0] &lt;&lt; 24) | ((uint32_t)p[1] &lt;&lt; 16) | ((uint32_t)p[2] &lt;&lt; 8) | (uint32_t)p[3];
+}
+
+static uint32_t BeWrite16(uint8_t *p, uint16_t v)
+{
+  p[0] = (uint8_t)(v &gt;&gt; 8);       <span style="color:#7f8ea8">/* byte cao truoc */</span>
+  p[1] = (uint8_t)v;
+  return 2U;
+}
+
+static uint32_t BeWrite32(uint8_t *p, uint32_t v)
+{
+  p[0] = (uint8_t)(v &gt;&gt; 24);
+  p[1] = (uint8_t)(v &gt;&gt; 16);
+  p[2] = (uint8_t)(v &gt;&gt; 8);
+  p[3] = (uint8_t)v;
+  return 4U;
+}</code></pre>
+      <p>Đọc từng byte rồi ghép thì kết quả không phụ thuộc CPU là big hay little-endian, cũng không cần địa chỉ chia hết cho 2 hay 4. lwIP làm cùng việc này bằng <code>lwip_ntohs()</code> / <code>lwip_htonl()</code> khi đọc trường từ struct header (bạn thấy <code>lwip_ntohl()</code> trong <code>SnapshotArp()</code>).</p>
+    </details>
+  </div>
+
+  <!-- 5.2 -->
+  <div class="card codeex">
+    <h3>Bài code 5.2 — Giải mã header Ethernet II <span class="pill g">cơ bản</span></h3>
+    <p class="goal">Kiến thức: vị trí MAC đích, MAC nguồn, EtherType (mục 1); bit I/G phân biệt unicast và nhóm; broadcast là trường hợp riêng của nhóm.</p>
+<pre><code>typedef struct { uint8_t dst[6]; uint8_t src[6]; uint16_t type; uint8_t is_group; uint8_t is_bcast; } L05_EthHdr_t;
+
+static int32_t ParseEth(const uint8_t *f, uint16_t len, L05_EthHdr_t *out);
+<span style="color:#7f8ea8">/* 1 = giai ma duoc (len &gt;= 14), 0 = qua ngan, -1 (EX_UNIMPL_I32) = TODO */</span></code></pre>
+    <table>
+      <tr><th>Frame vào</th><th>Ra đúng</th></tr>
+      <tr><td>ARP request của PC (dst <code>FF:FF:FF:FF:FF:FF</code>)</td><td class="mono">1; type 0x0806; is_group 1; is_bcast 1</td></tr>
+      <tr><td>Ping PC → board (dst <code>00:80:E1:00:00:00</code>)</td><td class="mono">1; type 0x0800; is_group 0; is_bcast 0</td></tr>
+      <tr><td>dst <code>33:33:00:00:00:01</code>, type <code>86 DD</code></td><td class="mono">1; type 0x86DD; is_group 1; is_bcast 0</td></tr>
+      <tr><td>dst <code>FF:FF:FF:FF:FF:FE</code></td><td class="mono">1; is_group 1; is_bcast <b>0</b></td></tr>
+      <tr><td>13 byte</td><td class="mono">0</td></tr>
+    </table>
+    <label class="check"><input type="checkbox" id="c052"><span><code>l05_ex[1] = 1</code> (cần <code>l05_ex_live[1]</code> ≥ 5), và các mục mới trong <code>l05_ring[]</code> có <code>by_student</code> bit 0 = 1</span></label>
+    <details><summary>Gợi ý</summary>
+      <ol style="margin:0">
+        <li>Kiểm <code>len</code> trước khi đọc bất kỳ byte nào.</li>
+        <li>Bit I/G là bit 0 của byte đầu tiên của MAC đích: <code>f[0] &amp; 1</code>.</li>
+        <li>Broadcast cần cả 6 byte bằng <code>0xFF</code>. Vector thứ 4 cố ý chỉ khác ở byte cuối.</li>
+      </ol>
+    </details>
+    <details><summary>Lời giải</summary>
+<pre><code>static int32_t ParseEth(const uint8_t *f, uint16_t len, L05_EthHdr_t *out)
+{
+  uint8_t all = 0xFFU;
+  if (len &lt; LEN_ETH_HDR) return 0;
+  memcpy(out-&gt;dst, f + OFS_ETH_DST, 6);
+  memcpy(out-&gt;src, f + OFS_ETH_SRC, 6);
+  out-&gt;type = BeRead16(f + OFS_ETH_TYPE);
+  out-&gt;is_group = (uint8_t)(f[OFS_ETH_DST] &amp; 0x01U);
+  for (uint32_t i = 0; i &lt; 6U; i++) all &amp;= f[OFS_ETH_DST + i];   <span style="color:#7f8ea8">/* AND ca 6 byte */</span>
+  out-&gt;is_bcast = (all == 0xFFU) ? 1U : 0U;
+  return 1;
+}</code></pre>
+      <p>AND cả 6 byte chỉ ra <code>0xFF</code> khi mọi byte đều là <code>0xFF</code>. Đây cũng là cách <code>CountFrame()</code> phân biệt <code>bcast</code> với <code>mcast</code> (nó dùng <code>memcmp</code>).</p>
+    </details>
+  </div>
+
+  <!-- 5.3 -->
+  <div class="card codeex">
+    <h3>Bài code 5.3 — Giải mã và kiểm tra gói ARP <span class="pill a">trung bình</span></h3>
+    <p class="goal">Kiến thức: 9 trường của gói ARP (mục 3), giá trị bắt buộc cho IPv4 trên Ethernet. Code nhận gói từ mạng phải từ chối gói sai thay vì tin mù quáng.</p>
+<pre><code>typedef struct { uint16_t htype, ptype; uint8_t hlen, plen; uint16_t oper;
+                 uint8_t sha[6]; uint32_t spa; uint8_t tha[6]; uint32_t tpa; } L05_ArpPkt_t;
+
+static int32_t ParseArp(const uint8_t *f, uint16_t len, L05_ArpPkt_t *out);
+<span style="color:#7f8ea8">/* 1 = hop le: len &gt;= 42, htype 1, ptype 0x0800, hlen 6, plen 4, oper 1 hoac 2; 0 = khong hop le */</span></code></pre>
+    <table>
+      <tr><th>Gói vào</th><th>Ra đúng</th></tr>
+      <tr><td>PC hỏi .110 (bộ giải mã mục 2, nút ARP request)</td><td class="mono">1; oper 1; sha 1C:69:7A:0B:2C:4D; spa 0xC0A80064; tha 00..00; tpa 0xC0A8006E</td></tr>
+      <tr><td>Board trả lời PC thay cho .111</td><td class="mono">1; oper 2; sha 00:80:E1:00:00:00; spa 0xC0A8006F; tpa 0xC0A80064</td></tr>
+      <tr><td>Gói trên nhưng chỉ có 41 byte</td><td class="mono">0</td></tr>
+      <tr><td>OPER = 3; PTYPE = 0x8600; HLEN = 8; HTYPE = 6; PLEN = 16 (mỗi lần sửa một byte)</td><td class="mono">0 (cả năm trường hợp)</td></tr>
+    </table>
+    <label class="check"><input type="checkbox" id="c053"><span><code>l05_ex[2] = 1</code> (cần 2 gói ARP thật; nếu lâu không thấy, chạy <code>arp -d 192.168.0.110</code> rồi ping lại), và mục ARP trong <code>l05_ring[]</code> có <code>by_student</code> bit 1 = 1</span></label>
+    <details><summary>Gợi ý</summary>
+      <ol style="margin:0">
+        <li>Kiểm <code>len &gt;= LEN_ARP_FRAME</code> trước, rồi đọc tất cả các trường bằng <code>BeRead16</code>, <code>BeRead32</code>, <code>memcpy</code> và các macro <code>OFS_ARP_*</code>.</li>
+        <li>Sau khi đọc xong mới kiểm từng điều kiện; sai điều nào thì <code>return 0</code>.</li>
+      </ol>
+    </details>
+    <details><summary>Lời giải</summary>
+<pre><code>static int32_t ParseArp(const uint8_t *f, uint16_t len, L05_ArpPkt_t *out)
+{
+  if (len &lt; LEN_ARP_FRAME) return 0;
+  out-&gt;htype = BeRead16(f + OFS_ARP_HTYPE);
+  out-&gt;ptype = BeRead16(f + OFS_ARP_PTYPE);
+  out-&gt;hlen  = f[OFS_ARP_HLEN];
+  out-&gt;plen  = f[OFS_ARP_PLEN];
+  out-&gt;oper  = BeRead16(f + OFS_ARP_OPER);
+  memcpy(out-&gt;sha, f + OFS_ARP_SHA, 6);
+  out-&gt;spa = BeRead32(f + OFS_ARP_SPA);
+  memcpy(out-&gt;tha, f + OFS_ARP_THA, 6);
+  out-&gt;tpa = BeRead32(f + OFS_ARP_TPA);
+  if (out-&gt;htype != 1U || out-&gt;ptype != ETYPE_IPV4) return 0;
+  if (out-&gt;hlen != 6U || out-&gt;plen != 4U) return 0;
+  if (out-&gt;oper != 1U &amp;&amp; out-&gt;oper != 2U) return 0;
+  return 1;
+}</code></pre>
+      <p>lwIP kiểm cùng các điều kiện trong <code>etharp_input()</code> (HTYPE, PTYPE, HLEN, PLEN), và bỏ qua OPER lạ. Bỏ một điều kiện là có lỗ hổng: ví dụ chấp nhận HLEN = 8 thì SPA bị đọc lệch chỗ.</p>
+    </details>
+  </div>
+
+  <!-- 5.4 -->
+  <div class="card codeex">
+    <h3>Bài code 5.4 — Giải mã và kiểm tra header IPv4 <span class="pill a">trung bình</span></h3>
+    <p class="goal">Kiến thức: Version/IHL chung một byte, IHL đơn vị 4 byte, ba cờ và 13 bit offset trong một word, TTL, Protocol, địa chỉ (mục 5).</p>
+<pre><code>typedef struct { uint8_t version, ihl; uint16_t total_len, id; uint8_t df, mf; uint16_t frag_off;
+                 uint8_t ttl, proto; uint16_t csum; uint32_t src, dst; } L05_Ipv4Hdr_t;   <span style="color:#7f8ea8">/* ihl tinh bang BYTE */</span>
+
+static int32_t ParseIpv4(const uint8_t *f, uint16_t len, L05_Ipv4Hdr_t *out);
+<span style="color:#7f8ea8">/* 1 = hop le: len &gt;= 34, version 4, ihl &gt;= 20, len &gt;= 14 + ihl, total_len &gt;= ihl; 0 = khong hop le */</span></code></pre>
+    <table>
+      <tr><th>Header vào (từ byte 14)</th><th>Ra đúng</th></tr>
+      <tr><td class="hexs">45 00 00 3C 3C 1A 00 00 80 01 7C 83 C0 A8 00 64 C0 A8 00 6F</td><td class="mono">1; v4; ihl 20; total 60; id 0x3C1A; df 0 mf 0 off 0; ttl 128; proto 1; csum 0x7C83</td></tr>
+      <tr><td class="hexs">45 00 00 30 12 34 40 00 40 11 A5 CB C0 A8 00 6E C0 A8 00 FF</td><td class="mono">1; total 48; <b>df 1</b>; ttl 64; proto 17</td></tr>
+      <tr><td class="hexs">46 00 05 DC AB CD 20 B9 40 01 91 D6 C0 A8 00 01 C0 A8 00 6E 94 04 00 00</td><td class="mono">1; <b>ihl 24</b>; total 1500; df 0 <b>mf 1 off 185</b> (byte 1480)</td></tr>
+      <tr><td>Byte đầu <code>65</code>; <code>44</code>; <code>46</code> nhưng bộ đệm chỉ có 20 byte header; Total Length = 16; chỉ có 33 byte</td><td class="mono">0 (cả năm trường hợp)</td></tr>
+    </table>
+    <label class="check"><input type="checkbox" id="c054"><span><code>l05_ex[3] = 1</code> (cần 5 gói IPv4 thật), và mục IPv4 trong <code>l05_ring[]</code> có <code>by_student</code> bit 2 = 1</span></label>
+    <details><summary>Gợi ý</summary>
+      <ol style="margin:0">
+        <li>Version là 4 bit cao, IHL là 4 bit thấp của byte 14. Nhớ nhân IHL với 4.</li>
+        <li>Đọc word Flags/Offset một lần rồi tách: DF là <code>0x4000</code>, MF là <code>0x2000</code>, offset là <code>0x1FFF</code>.</li>
+        <li>Kiểm theo thứ tự: đủ 34 byte để đọc phần cố định, rồi version, rồi IHL, rồi cả header có nằm trong bộ đệm không.</li>
+      </ol>
+    </details>
+    <details><summary>Lời giải</summary>
+<pre><code>static int32_t ParseIpv4(const uint8_t *f, uint16_t len, L05_Ipv4Hdr_t *out)
+{
+  uint16_t fl;
+  if (len &lt; OFS_IP + 20U) return 0;
+  out-&gt;version   = (uint8_t)(f[OFS_IP_VHL] &gt;&gt; 4);
+  out-&gt;ihl       = (uint8_t)((f[OFS_IP_VHL] &amp; 0x0FU) * 4U);
+  out-&gt;total_len = BeRead16(f + OFS_IP_LEN);
+  out-&gt;id        = BeRead16(f + OFS_IP_ID);
+  fl             = BeRead16(f + OFS_IP_FRAG);
+  out-&gt;df        = (uint8_t)((fl &amp; 0x4000U) ? 1U : 0U);
+  out-&gt;mf        = (uint8_t)((fl &amp; 0x2000U) ? 1U : 0U);
+  out-&gt;frag_off  = (uint16_t)(fl &amp; 0x1FFFU);
+  out-&gt;ttl       = f[OFS_IP_TTL];
+  out-&gt;proto     = f[OFS_IP_PROTO];
+  out-&gt;csum      = BeRead16(f + OFS_IP_CSUM);
+  out-&gt;src       = BeRead32(f + OFS_IP_SRC);
+  out-&gt;dst       = BeRead32(f + OFS_IP_DST);
+  if (out-&gt;version != 4U || out-&gt;ihl &lt; 20U) return 0;
+  if (len &lt; OFS_IP + out-&gt;ihl) return 0;          <span style="color:#7f8ea8">/* option phai nam trong bo dem */</span>
+  if (out-&gt;total_len &lt; out-&gt;ihl) return 0;
+  return 1;
+}</code></pre>
+      <p>Hàm không so Total Length với độ dài frame, vì hook chỉ chép 96 byte đầu vào bộ đệm. Trong lwIP, <code>ip4_input()</code> làm việc đó trên cả pbuf: gói ngắn hơn Total Length bị bỏ, gói dài hơn (có padding) được cắt bằng <code>pbuf_realloc()</code>.</p>
+    </details>
+  </div>
+
+  <!-- 5.5 -->
+  <div class="card codeex">
+    <h3>Bài code 5.5 — Gửi thẳng hay qua gateway <span class="pill a">trung bình</span></h3>
+    <p class="goal">Kiến thức: so mạng bằng AND với netmask, broadcast của mạng con, multicast, gateway. Đây là logic của <code>etharp_output()</code> và <code>ip4_addr_isbroadcast_u32()</code> (mục 5, demo "Board sẽ gửi frame cho ai?").</p>
+<pre><code>#define L05_HOP_DIRECT   0    <span style="color:#7f8ea8">/* cung mang: hoi ARP chinh may dich */</span>
+#define L05_HOP_GATEWAY  1    <span style="color:#7f8ea8">/* khac mang: hoi ARP gateway */</span>
+#define L05_HOP_BCAST    2    <span style="color:#7f8ea8">/* broadcast, khong can ARP */</span>
+#define L05_HOP_MCAST    3    <span style="color:#7f8ea8">/* multicast, khong can ARP */</span>
+#define L05_HOP_NOROUTE  4    <span style="color:#7f8ea8">/* khac mang, khong co gateway */</span>
+
+static int32_t NextHop(uint32_t dst, uint32_t myIp, uint32_t mask, uint32_t gw, uint32_t *hop);</code></pre>
+    <p>Xét đúng thứ tự: (1) <code>dst</code> là <code>255.255.255.255</code> hoặc <code>0.0.0.0</code>, hoặc khác <code>myIp</code>, cùng mạng và phần host toàn bit 1 → BCAST; (2) <code>224.0.0.0/4</code> → MCAST; (3) cùng mạng hoặc <code>169.254.0.0/16</code> → DIRECT; (4) còn lại có gateway → GATEWAY; (5) không có gateway → NOROUTE, <code>*hop = 0</code>. BCAST, MCAST, DIRECT: <code>*hop = dst</code>.</p>
+    <table>
+      <tr><th>dst (board .110)</th><th>mask</th><th>gw</th><th>Ra đúng</th></tr>
+      <tr><td>192.168.0.100</td><td>/24</td><td>.1</td><td class="mono">DIRECT, hop = .100</td></tr>
+      <tr><td>8.8.8.8</td><td>/24</td><td>.1</td><td class="mono">GATEWAY, hop = 192.168.0.1</td></tr>
+      <tr><td>192.168.0.255</td><td>/24</td><td>.1</td><td class="mono">BCAST</td></tr>
+      <tr><td>224.0.0.251</td><td>/24</td><td>.1</td><td class="mono">MCAST</td></tr>
+      <tr><td>192.168.0.200</td><td>/25</td><td>.1</td><td class="mono">GATEWAY (.110 thuộc .0/25)</td></tr>
+      <tr><td>192.168.0.127</td><td>/25</td><td>.1</td><td class="mono">BCAST (broadcast của .0/25)</td></tr>
+      <tr><td>192.168.0.255</td><td>/16</td><td>.1</td><td class="mono">DIRECT (với /16 đây là một máy bình thường)</td></tr>
+      <tr><td>8.8.8.8</td><td>/24</td><td>0</td><td class="mono">NOROUTE, hop = 0</td></tr>
+      <tr><td>169.254.1.2</td><td>/24</td><td>.1</td><td class="mono">DIRECT (link-local)</td></tr>
+    </table>
+    <label class="check"><input type="checkbox" id="c055"><span><code>l05_ex[4] = 1</code>. Đổi <code>l05_probe_ip</code> thành <code>8.8.8.8</code>: sau 0,5 giây <code>l05_route.kind = 1</code>, <code>l05_route.hop</code> = gateway của bạn (xem <code>ipconfig</code>), <code>by_student = 1</code></span></label>
+    <details><summary>Gợi ý</summary>
+      <ol style="margin:0">
+        <li>Cùng mạng: <code>(dst &amp; mask) == (myIp &amp; mask)</code>. Phần host: <code>dst &amp; ~mask</code>; toàn bit 1 nghĩa là bằng <code>~mask</code>.</li>
+        <li>Multicast: 4 bit cao là <code>1110</code>, tức <code>(dst &gt;&gt; 28) == 0xE</code>.</li>
+        <li>Thứ tự quan trọng: <code>192.168.0.255</code> cũng "cùng mạng", nên phải xét broadcast trước.</li>
+      </ol>
+    </details>
+    <details><summary>Lời giải</summary>
+<pre><code>static int32_t NextHop(uint32_t dst, uint32_t myIp, uint32_t mask, uint32_t gw, uint32_t *hop)
+{
+  int sameNet = ((dst &amp; mask) == (myIp &amp; mask));
+  *hop = dst;
+  if (dst == 0xFFFFFFFFUL || dst == 0U) return L05_HOP_BCAST;
+  if (dst != myIp &amp;&amp; sameNet &amp;&amp; (dst &amp; ~mask) == ~mask) return L05_HOP_BCAST;
+  if ((dst &gt;&gt; 28) == 0xEU) return L05_HOP_MCAST;
+  if (sameNet || (dst &gt;&gt; 16) == 0xA9FEU) return L05_HOP_DIRECT;
+  if (gw != 0U) { *hop = gw; return L05_HOP_GATEWAY; }
+  *hop = 0U;
+  return L05_HOP_NOROUTE;                  <span style="color:#7f8ea8">/* lwIP: etharp_output tra ERR_RTE */</span>
+}</code></pre>
+      <p>Hai dòng broadcast là <code>ip4_addr_isbroadcast_u32()</code> (netif Ethernet luôn có cờ <code>NETIF_FLAG_BROADCAST</code>). Phần còn lại là nhánh unicast của <code>etharp_output()</code>: <code>ip4_addr_netcmp()</code> và <code>ip4_addr_islinklocal()</code>, khác mạng thì <code>dst_addr = netif_ip4_gw(netif)</code>, gateway bằng 0 thì trả <code>ERR_RTE</code>.</p>
+    </details>
+  </div>
+
+  <!-- 5.6 -->
+  <div class="card codeex">
+    <h3>Bài code 5.6 — Tự dựng ARP reply (TODO của bài 5.4) <span class="pill r">nâng cao</span></h3>
+    <p class="goal">Kiến thức: request và reply khác nhau ở đâu (mục 3), ai là người gửi, ai là người nhận ở cả hai tầng Ethernet và ARP.</p>
+<pre><code>static uint16_t BuildArpReply(uint8_t *r, const uint8_t *req, const uint8_t *myIp);
+<span style="color:#7f8ea8">/* r: 42 byte da xoa 0. Tra 42 khi xong, 0 khi con TODO (module khong gui gi) */</span></code></pre>
+    <table>
+      <tr><th></th><th>Byte</th></tr>
+      <tr><td>Vào: PC hỏi .111</td><td class="hexs">FF FF FF FF FF FF 1C 69 7A 0B 2C 4D 08 06 · 00 01 08 00 06 04 00 01 · 1C 69 7A 0B 2C 4D C0 A8 00 64 · 00 00 00 00 00 00 C0 A8 00 6F</td></tr>
+      <tr><td>Ra đúng (42 byte)</td><td class="hexs">1C 69 7A 0B 2C 4D 00 80 E1 00 00 00 08 06 · 00 01 08 00 06 04 00 02 · 00 80 E1 00 00 00 C0 A8 00 6F · 1C 69 7A 0B 2C 4D C0 A8 00 64</td></tr>
+    </table>
+    <p style="font-size:13px;color:var(--muted)">Vector thứ 2 là router <code>50:C7:BF:11:22:33</code> (.1) hỏi .111, để bắt lỗi viết cứng MAC của PC. Bộ chấm thay <code>00:80:E1:00:00:00</code> bằng <code>gnetif.hwaddr</code> thật. Online: mỗi ARP request thật cho .111, bộ chấm kiểm từng trường của reply bạn vừa dựng.</p>
+    <label class="check"><input type="checkbox" id="c056"><span><code>l05_ex[5] = 1</code> sau một lần <code>ping 192.168.0.111</code>; <code>arp -a</code> có dòng <code>192.168.0.111  00-80-e1-00-00-00</code></span></label>
+    <details><summary>Gợi ý</summary>
+      <ol style="margin:0">
+        <li>Reply gửi unicast về đúng người hỏi: MAC của họ nằm ở MAC nguồn của frame request (cũng là SHA).</li>
+        <li>Chép theo mẫu <code>SendGratuitousArp()</code>, chỉ khác OPER và bốn trường địa chỉ.</li>
+      </ol>
+    </details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint16_t BuildArpReply(uint8_t *r, const uint8_t *req, const uint8_t *myIp)
+{
+  WriteEthHeader(r, req + OFS_ETH_SRC, gnetif.hwaddr, ETYPE_ARP);   <span style="color:#7f8ea8">/* ve dung nguoi hoi */</span>
+  Wr16(r + OFS_ARP_HTYPE, 1U);
+  Wr16(r + OFS_ARP_PTYPE, ETYPE_IPV4);
+  r[OFS_ARP_HLEN] = 6U;
+  r[OFS_ARP_PLEN] = 4U;
+  Wr16(r + OFS_ARP_OPER, 2U);                       <span style="color:#7f8ea8">/* reply */</span>
+  memcpy(r + OFS_ARP_SHA, gnetif.hwaddr, 6);        <span style="color:#7f8ea8">/* "MAC cua toi" */</span>
+  memcpy(r + OFS_ARP_SPA, myIp, 4);                 <span style="color:#7f8ea8">/* "la chu cua .111" */</span>
+  memcpy(r + OFS_ARP_THA, req + OFS_ARP_SHA, 6);
+  memcpy(r + OFS_ARP_TPA, req + OFS_ARP_SPA, 4);
+  return LEN_ARP_FRAME;
+}</code></pre>
+      <p>Giải thích và các lỗi hay gặp: xem bài 5.4 ở mục 10.</p>
+    </details>
+  </div>
+
+  <!-- 5.7 -->
+  <div class="card codeex">
+    <h3>Bài code 5.7 — Tự dựng echo reply (TODO của bài 5.5) <span class="pill r">nâng cao</span></h3>
+    <p class="goal">Kiến thức: echo reply giữ nguyên identifier, sequence, dữ liệu; đổi chỗ địa chỉ ở cả tầng Ethernet và IP; ICMP nằm sau header IP có độ dài <b>thay đổi</b> (IHL).</p>
+<pre><code>static uint16_t BuildEchoReply(uint8_t *r, uint16_t n, uint16_t ihl, const uint8_t *myIp);
+<span style="color:#7f8ea8">/* r: ban sao request n byte, sua tai cho. Tra n khi xong, 0 khi con TODO. Khong lo checksum. */</span></code></pre>
+    <table>
+      <tr><th></th><th>Byte (vector 2: router ping .111, IHL = 6)</th></tr>
+      <tr><td>Vào (50 byte)</td><td class="hexs">00 80 E1 00 00 00 50 C7 BF 11 22 33 08 00 · 46 00 00 24 12 34 00 00 80 01 A3 E3 C0 A8 00 01 C0 A8 00 6F 01 01 01 00 · 08 00 19 26 00 02 00 07 70 69 6E 67</td></tr>
+      <tr><td>Ra đúng (xx: không chấm)</td><td class="hexs">50 C7 BF 11 22 33 00 80 E1 00 00 00 08 00 · 46 00 00 24 12 34 00 00 <b>40</b> 01 xx xx C0 A8 00 6F C0 A8 00 01 01 01 01 00 · <b>00 00</b> xx xx 00 02 00 07 70 69 6E 67</td></tr>
+    </table>
+    <p style="font-size:13px;color:var(--muted)">Vector 1 là ping 32 byte của Windows (IHL = 5). Vector 2 có 4 byte option nên ICMP bắt đầu ở byte 38 chứ không phải 34: viết cứng <code>r + 34</code> sẽ SAI ở vector 2 (<code>l05_ex_vec[6] = 2</code>).</p>
+    <label class="check"><input type="checkbox" id="c057"><span><code>l05_ex[6] = 1</code>; <code>ping 192.168.0.111</code> nhận <code>TTL=64</code></span></label>
+    <details><summary>Gợi ý</summary>
+      <ol style="margin:0">
+        <li>Sửa tại chỗ: chép MAC nguồn sang đích <b>trước</b>, rồi mới ghi đè MAC nguồn. Với IP cũng vậy.</li>
+        <li>Con trỏ tới ICMP là <code>r + OFS_IP + ihl</code>.</li>
+      </ol>
+    </details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint16_t BuildEchoReply(uint8_t *r, uint16_t n, uint16_t ihl, const uint8_t *myIp)
+{
+  uint8_t *icmp = r + OFS_IP + ihl;
+  memcpy(r + OFS_ETH_DST, r + OFS_ETH_SRC, 6);
+  memcpy(r + OFS_ETH_SRC, gnetif.hwaddr, 6);
+  memcpy(r + OFS_IP_DST, r + OFS_IP_SRC, 4);
+  memcpy(r + OFS_IP_SRC, myIp, 4);
+  r[OFS_IP_TTL] = 64U;
+  icmp[OFS_ICMP_TYPE] = 0U;
+  icmp[OFS_ICMP_CODE] = 0U;
+  return n;
+}</code></pre>
+      <p>Giải thích chi tiết: bài 5.5 ở mục 10. Bộ chấm online so từng byte của reply với request thật, trừ địa chỉ, TTL, type/code và hai checksum.</p>
+    </details>
+  </div>
+
+  <!-- 5.8 -->
+  <div class="card codeex">
+    <h3>Bài code 5.8 — Checksum Internet (TODO của bài 5.6) <span class="pill r">nâng cao</span></h3>
+    <p class="goal">Kiến thức: cộng bù 1 (RFC 1071), byte lẻ, cộng vòng phần nhớ; bên nhận cộng cả checksum phải ra 0 (mục 5). Bonus: kiểm checksum ICMP của echo request thật.</p>
+<pre><code>static uint16_t InetChecksum(const uint8_t *data, uint16_t len);   <span style="color:#7f8ea8">/* TODO: tra EX_UNIMPL_U16 */</span></code></pre>
+    <table>
+      <tr><th>Vào</th><th>Ra đúng</th></tr>
+      <tr><td>Header ping ở dòng đầu bảng của bài code 5.4, trường checksum = 0 (20 byte)</td><td class="mono">0x7C83</td></tr>
+      <tr><td>Cùng header, checksum = <code>7C 83</code></td><td class="mono">0x0000</td></tr>
+      <tr><td class="hexs">01 02 03</td><td class="mono">0xFBFD (byte lẻ là byte cao)</td></tr>
+      <tr><td class="hexs">FF FF FF FF 00 01</td><td class="mono">0xFFFE (phải gập nhớ hai lần)</td></tr>
+      <tr><td>Thông điệp ICMP 40 byte của ping 32 byte, checksum = 0</td><td class="mono">0x4D31</td></tr>
+      <tr><td>len = 0</td><td class="mono">0xFFFF</td></tr>
+    </table>
+    <p style="font-size:13px;color:var(--muted)">Online: mỗi header IPv4 thật mà board nhận phải cho <code>InetChecksum(header, ihl) == 0</code> (MAC đã bỏ frame sai checksum, nên header nào tới được phần mềm cũng đúng). Bonus: với mỗi echo request thật (ping .110 hoặc .111, tối đa 160 byte), checksum trên cả thông điệp ICMP cũng phải bằng 0, đếm trong <code>l05_icmpcsum.ok</code>. Cần 5 header và ít nhất 1 echo request.</p>
+    <label class="check"><input type="checkbox" id="c058"><span><code>l05_ex[7] = 1</code>, <code>l05_icmpcsum.ok</code> ≥ 1, <code>l05_icmpcsum.bad = 0</code>, và <code>l05_ipcsum</code> chỉ còn <code>match</code> tăng</span></label>
+    <details><summary>Gợi ý</summary>
+      <ol style="margin:0">
+        <li>Cộng vào biến <code>uint32_t</code> để không mất phần nhớ, đọc từng word bằng <code>Rd16</code> (hoặc <code>BeRead16</code> của bạn).</li>
+        <li>Gập bằng vòng <code>while</code>, không phải <code>if</code>: sau một lần gập vẫn có thể còn nhớ (vector 4).</li>
+      </ol>
+    </details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint16_t InetChecksum(const uint8_t *data, uint16_t len)
+{
+  uint32_t sum = 0;
+  while (len &gt; 1U) { sum += Rd16(data); data += 2; len = (uint16_t)(len - 2U); }
+  if (len) sum += (uint32_t)data[0] &lt;&lt; 8;          <span style="color:#7f8ea8">/* byte le: byte cao cua word cuoi */</span>
+  while (sum &gt;&gt; 16) sum = (sum &amp; 0xFFFFU) + (sum &gt;&gt; 16);   <span style="color:#7f8ea8">/* cong vong phan nho */</span>
+  return (uint16_t)~sum;
+}</code></pre>
+      <p>Với vector 4: tổng là <code>0xFFFF + 0xFFFF + 0x0001 = 0x1FFFF</code>; gập lần một ra <code>0x10000</code>, vẫn còn nhớ; gập lần hai ra <code>0x0001</code>; bù 1 là <code>0xFFFE</code>. Thí nghiệm với <code>l05_csum_mode</code>: bài 5.6 ở mục 10.</p>
+    </details>
+  </div>
+
+  <!-- ============ 10. Bai tap tren mach ============ -->
+  <h2 id="bai-tap">10. Bài tập trên mạch</h2>
+  <p>Đánh dấu các mục khi làm xong. Tiến độ được lưu trong trình duyệt.</p>
+  <div class="card note tight">Đặt <code>LESSON_ID 5</code> trong <code>App/lesson_select.h</code>. Code nằm ở <code>App/Lessons/L05_Packets/l05_packets.c</code>. <code>L05_Init()</code> móc vào <code>gnetif.input</code> và <code>gnetif.linkoutput</code>. Thêm vào Live Expressions: <code>l05_rx</code>, <code>l05_tx</code>, <code>l05_ring</code>, <code>l05_ring_head</code>, <code>l05_arp</code>, <code>l05_alias</code>, <code>l05_ipcsum</code>, <code>l05_cmd</code>. Địa chỉ IP được lưu ở dạng số, xem ở dạng Hex: <code>192.168.0.110 = 0xC0A8006E</code>. Ra lệnh bằng <code>l05_cmd</code>: 1 = xóa bộ đếm, 2 = gửi gratuitous ARP cho <code>.111</code>, 3 = hỏi ARP <code>l05_probe_ip</code>, 99 = chấm lại bài tập code. Ba hàm TODO của bài 5.4, 5.5, 5.6 cũng là bài code 5.6, 5.7, 5.8 ở mục 9: xem kết quả chấm trong <code>l05_ex[5..7]</code>.</div>
+
+  <div class="card exercise">
+    <h3 data-num="5.1">Đếm frame</h3>
+    <p>Ghi <code>l05_cmd = 1</code> để xóa bộ đếm. Mở cmd bằng quyền Administrator, chạy <code>arp -d 192.168.0.110</code> rồi <code>ping -n 4 192.168.0.110</code>.</p>
+    <label class="check"><input type="checkbox" id="e51a"><span><code>l05_rx.icmp</code> và <code>l05_tx.icmp</code> cùng tăng 4</span></label>
+    <label class="check"><input type="checkbox" id="e51b"><span><code>l05_rx.arp_req</code> và <code>l05_tx.arp_rep</code> tăng (ít nhất 1, do lệnh <code>arp -d</code>). Ping lại lần nữa mà không xóa: hai bộ đếm này không tăng</span></label>
+    <label class="check"><input type="checkbox" id="e51c"><span>Để board chạy vài phút không ping. Ghi lại <code>l05_rx.bcast</code>, <code>l05_rx.udp</code>, <code>l05_rx.mcast</code>, <code>l05_rx.ipv6</code>. Ai đang gửi broadcast trong mạng nhà bạn?</span></label>
+    <details><summary>Gợi ý câu cuối</summary><p>Windows thường gửi broadcast UDP (ví dụ NetBIOS tới <code>192.168.0.255</code>, cổng 137/138), router gửi ARP request hỏi các máy, DHCP dùng broadcast. <code>mcast</code> và <code>ipv6</code> thường gần 0 vì bộ lọc MAC mặc định bỏ frame multicast (IPv6 dùng multicast <code>33:33:...</code>). Nếu bạn thấy chúng khác 0, bộ lọc đang cho qua: ghi lại để đối chiếu ở bài 4.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="5.2">Đọc vòng tóm tắt frame</h3>
+    <p>Chạy <code>ping -n 1 -l 100 192.168.0.110</code>. Frame mới nhất nằm ở <code>l05_ring[(l05_ring_head + 7) % 8]</code>. Thường bạn sẽ thấy echo request ở đó hoặc ngay trước.</p>
+    <label class="check"><input type="checkbox" id="e52a"><span>Frame echo request có <code>type = 0x800</code>, <code>ip_proto = 1</code>, <code>icmp_type = 8</code>, <code>ttl = 128</code></span></label>
+    <label class="check"><input type="checkbox" id="e52b"><span>Tự tính trước <code>len</code> rồi so: 14 + 20 + 8 + 100 = ?</span></label>
+    <label class="check"><input type="checkbox" id="e52c"><span><code>src[]</code> khớp với "Physical Address" trong <code>ipconfig /all</code>, <code>ip_src</code> là IP của PC ở dạng hex</span></label>
+    <details><summary>Đáp án</summary><p><code>len = 142</code>. Không có 4 byte FCS vì HAL đã trừ. Nếu thử <code>ping -l 0</code>: 14 + 20 + 8 = 42 byte, nhỏ hơn 60, nên frame trên dây có 18 byte padding và <code>len = 60</code>. Total Length trong header IP vẫn là 28, đó là cách phân biệt dữ liệu thật với padding.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="5.3">Bảng ARP ở hai phía</h3>
+    <p>Sau bài 5.1, mở <code>l05_arp</code> và chạy <code>arp -a</code> trên PC. Sau đó sửa <code>l05_probe_ip</code> thành địa chỉ Default Gateway (xem <code>ipconfig</code>), ghi <code>l05_cmd = 3</code>.</p>
+    <label class="check"><input type="checkbox" id="e53a"><span>PC có dòng <code>192.168.0.110  00-80-e1-00-00-00  dynamic</code>; board có một mục <code>valid = 1</code> với <code>ip</code> = IP của PC</span></label>
+    <label class="check"><input type="checkbox" id="e53b"><span>Sau <code>l05_cmd = 3</code>: <code>l05_tx.arp_req</code> +1, <code>l05_rx.arp_rep</code> +1, và <code>l05_arp</code> có thêm mục của gateway</span></label>
+    <label class="check"><input type="checkbox" id="e53c"><span>Không ping gì trong hơn 5 phút: mục của PC biến mất khỏi <code>l05_arp</code> (ARP_MAXAGE = 300 giây)</span></label>
+    <details><summary>Vì sao board biết MAC của PC mà chưa từng hỏi?</summary><p>Board học từ ARP request của PC: <code>etharp_input()</code> gọi <code>etharp_update_arp_entry(..., ETHARP_FLAG_TRY_HARD)</code> cho người gửi khi request hỏi đúng IP của board. Đến lúc gửi echo reply, <code>etharp_output()</code> đã có sẵn MAC. Nếu thấy mục gateway xuất hiện trước cả khi bạn ra lệnh 3, có thể router đã hỏi ARP board (ví dụ để kiểm tra lease DHCP).</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="5.4">Tự trả lời ARP cho 192.168.0.111</h3>
+    <div class="card warn tight" style="margin:6px 0">Trước khi làm: ghi <code>l05_alias_enable = 0</code> và chạy <code>ping 192.168.0.111</code>. Phải là "Destination host unreachable" hoặc "Request timed out". Nếu có máy trả lời thì địa chỉ đã có người dùng: đổi <code>l05_alias_ip</code> sang một địa chỉ trống khác. Xong thì đặt lại <code>l05_alias_enable = 1</code>.</div>
+    <p>Viết hàm <code>BuildArpReply()</code>. Tham khảo hàm <code>SendGratuitousArp()</code> trong cùng file: nó dựng một frame ARP đầy đủ. Khi chưa viết, hàm trả 0 và module không gửi gì, chỉ tăng <code>l05_alias.todo</code>.</p>
+    <label class="check"><input type="checkbox" id="e54a"><span>Trước khi viết: <code>ping 192.168.0.111</code> báo "Destination host unreachable", <code>l05_alias.arp_rx</code> và <code>l05_alias.todo</code> tăng (Windows hỏi ARP nhiều lần)</span></label>
+    <label class="check"><input type="checkbox" id="e54b"><span>Sau khi viết: <code>arp -a</code> có dòng <code>192.168.0.111  00-80-e1-00-00-00</code>, <code>l05_alias.arp_tx</code> tăng. Ping vẫn "Request timed out" vì chưa làm ICMP, và <code>l05_alias.ping_rx</code> tăng</span></label>
+    <details><summary>Lời giải (chỉ mở khi đã tự thử)</summary>
+<pre><code>static uint16_t BuildArpReply(uint8_t *r, const uint8_t *req, const uint8_t *myIp)
+{
+  <span style="color:#7f8ea8">/* reply gui unicast ve dung nguoi hoi: MAC nguon cua frame request */</span>
+  WriteEthHeader(r, req + OFS_ETH_SRC, gnetif.hwaddr, ETYPE_ARP);
+  Wr16(r + OFS_ARP_HTYPE, 1U);
+  Wr16(r + OFS_ARP_PTYPE, ETYPE_IPV4);
+  r[OFS_ARP_HLEN] = 6U;
+  r[OFS_ARP_PLEN] = 4U;
+  Wr16(r + OFS_ARP_OPER, 2U);                       <span style="color:#7f8ea8">/* reply */</span>
+  memcpy(r + OFS_ARP_SHA, gnetif.hwaddr, 6);        <span style="color:#7f8ea8">/* "MAC cua toi" */</span>
+  memcpy(r + OFS_ARP_SPA, myIp, 4);                 <span style="color:#7f8ea8">/* "la chu cua .111" */</span>
+  memcpy(r + OFS_ARP_THA, req + OFS_ARP_SHA, 6);    <span style="color:#7f8ea8">/* tra loi cho nguoi hoi */</span>
+  memcpy(r + OFS_ARP_TPA, req + OFS_ARP_SPA, 4);
+  return LEN_ARP_FRAME;                             <span style="color:#7f8ea8">/* 42, MAC tu them padding */</span>
+}</code></pre>
+      <p>Lỗi hay gặp: gửi reply tới broadcast (vẫn chạy, nhưng làm phiền mọi máy), quên đổi OPER thành 2 (PC coi đó là request), đổi chỗ SHA và THA. Thử cố ý điền sai một trường rồi xem <code>arp -a</code> để hiểu PC tin vào trường nào.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="5.5">Tự trả lời ping</h3>
+    <p>Viết hàm <code>BuildEchoReply()</code>. Hàm nhận <b>bản sao</b> của frame request và sửa ngay trên đó, giống cách <code>icmp_input()</code> của lwIP sửa trên pbuf nhận. Phần checksum đã có <code>ApplyChecksums()</code> lo, mặc định ghi 0 cho MAC chèn (mục 7).</p>
+    <label class="check"><input type="checkbox" id="e55a"><span><code>ping 192.168.0.111</code> nhận <code>Reply from 192.168.0.111: bytes=32 time&lt;1ms TTL=64</code>, còn <code>ping 192.168.0.110</code> vẫn là <code>TTL=255</code></span></label>
+    <label class="check"><input type="checkbox" id="e55b"><span><code>l05_alias.ping_rx</code> = <code>l05_alias.ping_tx</code>, <code>l05_alias.todo</code> không còn tăng</span></label>
+    <label class="check"><input type="checkbox" id="e55c"><span>Thử <code>ping -l 1000 192.168.0.111</code>: không trả lời, <code>l05_alias.too_big</code> tăng. Đọc code để biết vì sao</span></label>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint16_t BuildEchoReply(uint8_t *r, uint16_t n, uint16_t ihl, const uint8_t *myIp)
+{
+  uint8_t *icmp = r + OFS_IP + ihl;
+
+  memcpy(r + OFS_ETH_DST, r + OFS_ETH_SRC, 6);      <span style="color:#7f8ea8">/* 1. tra ve MAC nguoi gui */</span>
+  memcpy(r + OFS_ETH_SRC, gnetif.hwaddr, 6);
+  memcpy(r + OFS_IP_DST, r + OFS_IP_SRC, 4);        <span style="color:#7f8ea8">/* 2. doi cho IP */</span>
+  memcpy(r + OFS_IP_SRC, myIp, 4);
+  r[OFS_IP_TTL] = 64U;                              <span style="color:#7f8ea8">/* 3. TTL moi */</span>
+  icmp[OFS_ICMP_TYPE] = 0U;                         <span style="color:#7f8ea8">/* 4. echo reply */</span>
+  icmp[OFS_ICMP_CODE] = 0U;
+  return n;                                         <span style="color:#7f8ea8">/* identifier, sequence, du lieu giu nguyen */</span>
+}</code></pre>
+      <p>Thứ tự trong bước 1 quan trọng: phải chép MAC nguồn sang đích <b>trước</b> khi ghi đè MAC nguồn. Bước 2 cũng vậy. Identification của IP giữ nguyên như lwIP. Câu hỏi 5.5c: <code>L05_ECHO_MAX</code> = 600 vì frame trả lời được cấp bằng <code>pbuf_alloc(PBUF_RAW, n, PBUF_RAM)</code> từ heap của lwIP, mà heap chỉ có <code>MEM_SIZE</code> = 1600 byte.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="5.6">Tự tính checksum và thử MAC</h3>
+    <p>Viết <code>InetChecksum()</code> theo mục 5. Module dùng nó để kiểm header IPv4 của <b>mọi frame nhận</b> (<code>l05_ipcsum</code>), và để điền checksum khi <code>l05_csum_mode = 1</code>.</p>
+    <label class="check"><input type="checkbox" id="e56a"><span>Trước khi viết: <code>l05_ipcsum.mismatch</code> tăng theo mỗi gói IPv4. Sau khi viết: chỉ <code>match</code> tăng, và <code>last_field == last_calc</code></span></label>
+    <label class="check"><input type="checkbox" id="e56b"><span><code>l05_csum_mode = 1</code> (checksum tính bằng phần mềm): ping .111 vẫn chạy</span></label>
+    <label class="check"><input type="checkbox" id="e56c"><span><code>l05_csum_mode = 2</code> (cố ý ghi <code>0xBEEF</code>): ping .111 chạy hay mất? Ghi lại kết quả và kết luận</span></label>
+    <details><summary>Lời giải và cách đọc kết quả 5.6c</summary>
+<pre><code>static uint16_t InetChecksum(const uint8_t *data, uint16_t len)
+{
+  uint32_t sum = 0;
+  while (len &gt; 1U) { sum += Rd16(data); data += 2; len = (uint16_t)(len - 2U); }
+  if (len) sum += (uint32_t)data[0] &lt;&lt; 8;          <span style="color:#7f8ea8">/* byte le: byte cao cua word cuoi */</span>
+  while (sum &gt;&gt; 16) sum = (sum &amp; 0xFFFFU) + (sum &gt;&gt; 16);   <span style="color:#7f8ea8">/* cong vong phan nho */</span>
+  return (uint16_t)~sum;
+}</code></pre>
+      <p><b>5.6c.</b> Nếu ping vẫn chạy: MAC tính lại checksum mà không cộng giá trị cũ trong trường, tức là ghi đè. Nếu mất: MAC cộng cả giá trị cũ, gói đến PC bị sai và Windows bỏ. Dự đoán của chúng tôi là ping <b>vẫn chạy</b>: driver Linux cho cùng họ MAC Synopsys này (stmmac) để sẵn giá trị khác 0 trong các trường checksum khi bật chèn đầy đủ, và vẫn hoạt động. Nhưng đây là suy luận, phép đo của bạn mới là bằng chứng. Dù kết quả ra sao, cách an toàn vẫn là cách lwIP làm: ghi 0.</p>
+      <p>Muốn nhìn tận mắt checksum trên dây thì cần Wireshark trên PC. Với frame <b>nhận</b> từ board, Wireshark hiện đúng giá trị MAC đã chèn. (Với frame PC <b>gửi</b>, Wireshark thường báo checksum sai vì card mạng của PC cũng offload, chèn sau khi Wireshark đã chụp.)</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="5.7">Gratuitous ARP</h3>
+    <p>Ghi <code>l05_cmd = 1</code>. Rút cáp mạng khoảng 3 giây rồi cắm lại. Sau đó ghi <code>l05_cmd = 2</code>.</p>
+    <label class="check"><input type="checkbox" id="e57a"><span>Sau khi cắm lại cáp, <code>l05_tx.arp_req</code> tăng ít nhất 1 dù không ai hỏi gì: đó là gratuitous ARP của lwIP cho .110 (<code>netif_set_link_up()</code> → <code>netif_issue_reports()</code>)</span></label>
+    <label class="check"><input type="checkbox" id="e57b"><span>Sau <code>l05_cmd = 2</code>: <code>l05_alias.arp_tx</code> +1, <code>l05_tx.arp_req</code> +1, <code>l05_tx.bcast</code> +1. Xem <code>arp -a</code>: Windows có thêm mục .111 không?</span></label>
+    <details><summary>Bàn luận</summary><p>Hệ điều hành xử lý gratuitous ARP khác nhau. Nhiều hệ chỉ <b>cập nhật</b> mục đã có trong cache, không tạo mục mới từ một gói không ai yêu cầu (một cách chống giả mạo ARP). Thử cả hai trường hợp: trước đó đã ping .111 (mục đã có) và sau <code>arp -d 192.168.0.111</code> (mục chưa có), rồi tự kết luận cho máy Windows của bạn.</p></details>
+  </div>
+
+  <!-- ============ 11. Trac nghiem ============ -->
+  <h2 id="trac-nghiem">11. Tự kiểm tra</h2>
+  <div class="card quiz" id="quiz"></div>
+
+  <footer>Bài trước: <a href="lesson04-checksum-filter.html">Bài 4 · Offload checksum và bộ lọc MAC</a> · Bài sau: <a href="lesson06-udp-tcp-raw.html">Bài 6 · UDP và TCP với lwIP raw API</a> · <a href="index.html">Về lộ trình</a></footer>
+</main>
+</div>
+
+<script src="assets/common.js?v=3"></script>
+<script>
+const $ = s => document.querySelector(s);
+
+/* ---------- Tien ich chung cho cac demo ---------- */
+const MACS = { board: [0x00, 0x80, 0xE1, 0x00, 0x00, 0x00], pc: [0x1C, 0x69, 0x7A, 0x0B, 0x2C, 0x4D], bc: [255, 255, 255, 255, 255, 255], zero: [0, 0, 0, 0, 0, 0] };
+const IPS = { board: [192, 168, 0, 110], pc: [192, 168, 0, 100], alias: [192, 168, 0, 111] };
+const h2 = v => v.toString(16).toUpperCase().padStart(2, '0');
+const macStr = (b, s = 0) => [0, 1, 2, 3, 4, 5].map(i => h2(b[s + i])).join(':');
+const ipStr = (b, s = 0) => [0, 1, 2, 3].map(i => b[s + i]).join('.');
+const rd16 = (b, s) => (b[s] << 8) | b[s + 1];
+const u16 = v => [(v >> 8) & 255, v & 255];
+/* checksum Internet: cong bu 1 tren cac word 16 bit */
+function inetSum(b, s, n) {
+  let sum = 0;
+  for (let i = 0; i < n; i += 2) sum += (b[s + i] << 8) | (i + 1 < n ? b[s + i + 1] : 0);
+  while (sum > 0xFFFF) sum = (sum & 0xFFFF) + (sum >>> 16);
+  return (~sum) & 0xFFFF;
+}
+function parseIp(s) {
+  const p = String(s).trim().split('.').map(Number);
+  return p.length === 4 && p.every(x => Number.isInteger(x) && x >= 0 && x <= 255) ? p : null;
+}
+
+/* =========================================================
+   1. Thanh frame
+   ========================================================= */
+(() => {
+  function render() {
+    const wire = document.querySelector('input[name=fb-view]:checked').value === 'wire';
+    const pl = +$('#fb-pl').value;
+    $('#fb-plv').textContent = pl;
+    const pad = Math.max(0, 46 - pl);
+    const parts = [
+      ['L-wire', 'Preamble', 7, true], ['L-wire', 'SFD', 1, true],
+      ['L-eth', 'MAC đích', 6], ['L-eth', 'MAC nguồn', 6], ['L-eth', 'Type', 2],
+      ['L-data', 'Payload', pl], ['L-pad', 'Pad', pad], ['L-wire', 'FCS', 4, true], ['L-wire', 'IFG', 12, true],
+    ];
+    $('#fb-bar').innerHTML = parts.map(([c, n, len, w]) => {
+      const vis = len > 0;
+      const grow = vis ? Math.max(len, 14) : 0;
+      return `<div class="${c}${w && !wire ? ' off' : ''}" style="flex:${grow} 1 0;${vis ? '' : 'display:none'}" title="${n}: ${len} byte"><b>${n}</b>${len} B</div>`;
+    }).join('');
+    const frame = 14 + pl + pad + 4;
+    const sw = 14 + pl + pad;
+    const onWire = 8 + frame + 12;
+    const eff = (pl / onWire * 100).toFixed(1);
+    $('#fb-stats').innerHTML = `<div>Frame (MAC đích → FCS)<b>${frame} B</b></div><div>pbuf lwIP nhận<b>${sw} B</b></div><div>Chiếm trên dây (kể cả preamble, IFG)<b>${onWire} B</b></div><div>Padding<b>${pad} B</b></div><div>Thời gian ở 100 Mbps<b>${(onWire * 8 / 100).toFixed(2)} µs</b></div><div>Hiệu suất payload<b>${eff} %</b></div>`;
+    $('#fb-cap').innerHTML = wire
+      ? `Trên dây có thêm 8 byte preamble/SFD, 4 byte FCS và 12 byte khoảng nghỉ. ${pad ? `Payload ${pl} byte chưa đủ 46 nên MAC thêm <b>${pad} byte padding</b>.` : 'Payload đủ 46 byte, không cần padding.'}`
+      : `Phần mềm chỉ thấy từ MAC đích tới hết padding: <b>${sw} byte</b>. Preamble/SFD do PHY và MAC xử lý, FCS bị HAL trừ khỏi độ dài. ${pad ? 'Padding vẫn còn: bên nhận phải dùng Total Length của IP (hoặc độ dài cố định của ARP) để biết đâu là dữ liệu thật.' : ''}`;
+  }
+  document.querySelectorAll('input[name=fb-view]').forEach(r => r.onchange = render);
+  $('#fb-pl').oninput = render;
+  document.querySelectorAll('[data-pl]').forEach(b => b.onclick = () => { $('#fb-pl').value = b.dataset.pl; render(); });
+  render();
+})();
+
+/* =========================================================
+   2. Bo giai ma goi
+   ========================================================= */
+const Frames = (() => {
+  function arp(op, sha, spa, tha, tpa, dst) {
+    const f = [...dst, ...sha, 0x08, 0x06, 0x00, 0x01, 0x08, 0x00, 6, 4, 0x00, op, ...sha, ...spa, ...tha, ...tpa];
+    while (f.length < 60) f.push(0);   /* ben nhan thay 60 byte: MAC ben gui da them padding */
+    return f;
+  }
+  function ping(type, srcMac, dstMac, srcIp, dstIp, ttl, ipId, seq) {
+    const data = [...'abcdefghijklmnopqrstuvwabcdefghi'].map(c => c.charCodeAt(0));
+    const icmp = [type, 0, 0, 0, ...u16(0x0001), ...u16(seq), ...data];
+    const ic = inetSum(icmp, 0, icmp.length); icmp[2] = ic >> 8; icmp[3] = ic & 255;
+    const ip = [0x45, 0x00, ...u16(20 + icmp.length), ...u16(ipId), 0x00, 0x00, ttl, 1, 0, 0, ...srcIp, ...dstIp];
+    const c = inetSum(ip, 0, 20); ip[10] = c >> 8; ip[11] = c & 255;
+    return [...dstMac, ...srcMac, 0x08, 0x00, ...ip, ...icmp];
+  }
+  return {
+    arpreq: [arp(1, MACS.pc, IPS.pc, MACS.zero, IPS.board, MACS.bc), 'PC chưa biết MAC của .110 nên gửi <b>broadcast</b>. THA toàn 0 vì đó chính là thứ đang hỏi. 18 byte cuối là padding: gói ARP chỉ 28 byte.'],
+    arprep: [arp(2, MACS.board, IPS.board, MACS.pc, IPS.pc, MACS.pc), 'Board (lwIP, <code>etharp_raw()</code>) trả lời <b>unicast</b> về MAC của PC. Câu trả lời nằm ở SHA: <code>00:80:E1:00:00:00</code>. lwIP chỉ gửi 42 byte, padding do MAC của board thêm.'],
+    pingreq: [ping(8, MACS.pc, MACS.board, IPS.pc, IPS.board, 128, 0x3C1A, 33), 'Echo request Windows gửi: TTL 128, 32 byte dữ liệu. Tổng 74 byte, không có padding vì đã quá 60. Bấm vào các trường checksum để xem kết quả kiểm tra.'],
+    pingrep: [ping(0, MACS.board, MACS.pc, IPS.board, IPS.pc, 255, 0x3C1A, 33), 'Echo reply của lwIP: MAC và IP đổi chỗ, type 8 → 0, TTL = 255. <b>Identification giữ nguyên</b> <code>0x3C1A</code> vì lwIP sửa ngay trên gói nhận. Hai checksum ở đây là giá trị MAC chèn khi gửi; lwIP đưa xuống driver giá trị 0.'],
+    garp: [arp(1, MACS.board, IPS.board, MACS.zero, IPS.board, MACS.bc), 'Gratuitous ARP: một request mà SPA = TPA = IP của chính board. Gửi khi DHCP vừa cấp IP và khi link lên lại.'],
+    alias: [ping(0, MACS.board, MACS.pc, IPS.alias, IPS.pc, 64, 0x3C1B, 34), 'Frame mà code bài 5.5 gửi: IP nguồn <code>192.168.0.111</code> nhưng MAC nguồn vẫn là của board. TTL = 64 để phân biệt với lwIP. PC không quan tâm hai IP chung một MAC.'],
+  };
+})();
+
+(() => {
+  let bytes = [], fields = [], sel = -1;
+  const ETYPES = { 0x0800: 'IPv4', 0x0806: 'ARP', 0x86DD: 'IPv6', 0x8100: 'VLAN 802.1Q', 0x88F7: 'PTP', 0x88CC: 'LLDP' };
+  const PROTOS = { 1: 'ICMP', 2: 'IGMP', 6: 'TCP', 17: 'UDP' };
+  const ICMPT = { 0: 'Echo Reply', 3: 'Destination Unreachable', 8: 'Echo Request', 11: 'Time Exceeded' };
+
+  function macDesc(b, s) {
+    const ig = b[s] & 1, ul = (b[s] >> 1) & 1;
+    const bc = [0, 1, 2, 3, 4, 5].every(i => b[s + i] === 255);
+    return `${bc ? '<b>Broadcast</b>. ' : ''}Bit I/G = ${ig} (${ig ? 'nhóm: multicast/broadcast' : 'unicast'}), bit U/L = ${ul} (${ul ? 'tự đặt' : 'nhà sản xuất cấp'}).`
+      + (b[s] === 0x00 && b[s + 1] === 0x80 && b[s + 2] === 0xE1 ? ' OUI 00:80:E1 = STMicroelectronics: đây là board.' : '');
+  }
+
+  function decode(b) {
+    const F = [], notes = [];
+    const add = (s, n, layer, grp, name, val, desc) => { if (s + n <= b.length && n > 0) F.push({ s, n, layer, grp, name, val, desc }); };
+    if (b.length < 14) { return { F, notes: ['Frame ngắn hơn 14 byte: chưa đủ header Ethernet.'] }; }
+    add(0, 6, 'eth', 'Ethernet II', 'MAC đích', macStr(b, 0), macDesc(b, 0));
+    add(6, 6, 'eth', 'Ethernet II', 'MAC nguồn', macStr(b, 6), macDesc(b, 6));
+    const et = rd16(b, 12);
+    add(12, 2, 'eth', 'Ethernet II', 'EtherType', hex(et, 4), et >= 0x600 ? `${ETYPES[et] || 'giao thức khác'}. ethernet_input() dựa vào đây để gọi etharp_input() hay ip4_input().` : `Giá trị ≤ 1500: đây là trường độ dài của frame 802.3, không phải Ethernet II.`);
+    let end = 14;
+    if (et === 0x0806 && b.length >= 42) {
+      const op = rd16(b, 20);
+      add(14, 2, 'arp', 'ARP', 'HTYPE', rd16(b, 14), '1 = Ethernet.');
+      add(16, 2, 'arp', 'ARP', 'PTYPE', hex(rd16(b, 16), 4), '0x0800 = địa chỉ cần phân giải là IPv4.');
+      add(18, 1, 'arp', 'ARP', 'HLEN', b[18], 'Độ dài địa chỉ phần cứng (MAC) = 6.');
+      add(19, 1, 'arp', 'ARP', 'PLEN', b[19], 'Độ dài địa chỉ giao thức (IPv4) = 4.');
+      add(20, 2, 'arp', 'ARP', 'OPER', `${op} (${op === 1 ? 'request' : op === 2 ? 'reply' : '?'})`, '1 = hỏi, 2 = trả lời.');
+      add(22, 6, 'arp', 'ARP', 'SHA', macStr(b, 22), 'MAC người gửi. Bên nhận học cặp SHA/SPA này vào bảng ARP.');
+      add(28, 4, 'arp', 'ARP', 'SPA', ipStr(b, 28), 'IP người gửi.' + (ipStr(b, 28) === ipStr(b, 38) ? ' <b>SPA = TPA: gratuitous ARP.</b>' : ''));
+      add(32, 6, 'arp', 'ARP', 'THA', macStr(b, 32), op === 1 ? 'Request: để 0, vì đây chính là điều đang hỏi.' : 'MAC của người đã hỏi.');
+      add(38, 4, 'arp', 'ARP', 'TPA', ipStr(b, 38), op === 1 ? 'IP đang được hỏi. Chỉ máy có IP này trả lời.' : 'IP của người đã hỏi.');
+      end = 42;
+      notes.push(`ARP ${op === 1 ? 'request' : 'reply'}: ${op === 1 ? `ai có ${ipStr(b, 38)}? trả lời cho ${ipStr(b, 28)}` : `${ipStr(b, 28)} ở ${macStr(b, 22)}`}`);
+    } else if (et === 0x0800 && b.length >= 34) {
+      const ihl = (b[14] & 15) * 4, tot = rd16(b, 16), proto = b[23];
+      add(14, 1, 'ip', 'IPv4', 'Version / IHL', `${b[14] >> 4} / ${b[14] & 15}`, `Version ${b[14] >> 4}. IHL ${b[14] & 15} × 4 = ${ihl} byte header.`);
+      add(15, 1, 'ip', 'IPv4', 'DSCP / ECN', `${b[15] >> 2} / ${b[15] & 3}`, 'Độ ưu tiên và báo nghẽn. Thường bằng 0.');
+      add(16, 2, 'ip', 'IPv4', 'Total Length', tot, `Header IP + dữ liệu = ${tot} byte. Frame thực tế ${b.length} byte = 14 + ${tot}${b.length > 14 + tot ? ` + ${b.length - 14 - tot} padding` : ''}.`);
+      add(18, 2, 'ip', 'IPv4', 'Identification', hex(rd16(b, 18), 4), 'Số nhận dạng để ghép mảnh.');
+      const fr = rd16(b, 20);
+      add(20, 2, 'ip', 'IPv4', 'Flags / Offset', hex(fr, 4), `DF = ${(fr >> 14) & 1}, MF = ${(fr >> 13) & 1}, offset = ${(fr & 0x1FFF) * 8} byte. ${fr & 0x3FFF ? 'Đây là một mảnh (fragment).' : 'Gói nguyên vẹn.'}`);
+      add(22, 1, 'ip', 'IPv4', 'TTL', b[22], `Còn qua được ${b[22]} router. ${b[22] === 128 ? 'Giá trị đầu của Windows.' : b[22] === 255 ? 'Giá trị đầu của lwIP (IP_DEFAULT_TTL).' : b[22] === 64 ? 'Giá trị đầu của Linux, và của code bài 5.5.' : ''}${b[22] <= 1 ? ' Router gặp gói này sẽ hủy và trả ICMP Time Exceeded.' : ''}`);
+      add(23, 1, 'ip', 'IPv4', 'Protocol', `${proto} (${PROTOS[proto] || '?'})`, 'Payload của IP là gì.');
+      const ok = ihl >= 20 && b.length >= 14 + ihl ? inetSum(b, 14, ihl) === 0 : false;
+      const want = (() => { const t = b.slice(14, 14 + ihl); t[10] = 0; t[11] = 0; return inetSum(t, 0, ihl); })();
+      add(24, 2, 'ip', 'IPv4', 'Header Checksum', `${hex(rd16(b, 24), 4)} ${ok ? '✓' : '✗'}`, ok ? 'Cộng 10 word của header (kể cả trường này) ra 0xFFFF: <span class="good">đúng</span>.' : `<span class="bad">Sai.</span> Giá trị đúng là ${hex(want, 4)}. Bấm "Tính lại checksum".`);
+      add(26, 4, 'ip', 'IPv4', 'IP nguồn', ipStr(b, 26), 'Không đổi suốt đường đi.');
+      add(30, 4, 'ip', 'IPv4', 'IP đích', ipStr(b, 30), 'Không đổi suốt đường đi. Router dùng trường này để chọn đường.');
+      if (ihl > 20) add(34, ihl - 20, 'ip', 'IPv4', 'Options', `${ihl - 20} byte`, 'Tùy chọn IP, hiếm gặp.');
+      const ps = 14 + ihl, pe = Math.min(b.length, 14 + tot);
+      notes.push(`IPv4 ${ipStr(b, 26)} → ${ipStr(b, 30)}, ${PROTOS[proto] || 'proto ' + proto}, TTL ${b[22]}, checksum IP ${ok ? 'đúng' : 'SAI'}`);
+      if (proto === 1 && pe - ps >= 8) {
+        const t = b[ps], icOk = inetSum(b, ps, pe - ps) === 0;
+        const icWant = (() => { const x = b.slice(ps, pe); x[2] = 0; x[3] = 0; return inetSum(x, 0, x.length); })();
+        add(ps, 1, 'l4', 'ICMP', 'Type', `${t} (${ICMPT[t] || '?'})`, '8 = echo request, 0 = echo reply.');
+        add(ps + 1, 1, 'l4', 'ICMP', 'Code', b[ps + 1], '0 với echo.');
+        add(ps + 2, 2, 'l4', 'ICMP', 'Checksum', `${hex(rd16(b, ps + 2), 4)} ${icOk ? '✓' : '✗'}`, icOk ? `Tính trên ${pe - ps} byte ICMP: <span class="good">đúng</span>.` : `<span class="bad">Sai.</span> Giá trị đúng là ${hex(icWant, 4)}.`);
+        if (t === 0 || t === 8) {
+          add(ps + 4, 2, 'l4', 'ICMP', 'Identifier', hex(rd16(b, ps + 4), 4), 'Bên trả lời giữ nguyên.');
+          add(ps + 6, 2, 'l4', 'ICMP', 'Sequence', rd16(b, ps + 6), 'Bên trả lời giữ nguyên. PC dùng để ghép reply với request.');
+          const txt = String.fromCharCode(...b.slice(ps + 8, pe).map(c => c >= 32 && c < 127 ? c : 46));
+          add(ps + 8, pe - ps - 8, 'data', 'ICMP', 'Data', `${pe - ps - 8} byte`, `"${txt}"`);
+        } else add(ps + 4, pe - ps - 4, 'data', 'ICMP', 'Phần còn lại', `${pe - ps - 4} byte`, 'Với lỗi ICMP: chứa header IP + 8 byte đầu của gói gây lỗi.');
+        notes[notes.length - 1] += `; ICMP ${ICMPT[t] || t}, checksum ${icOk ? 'đúng' : 'SAI'}`;
+      } else if (proto === 17 && pe - ps >= 8) {
+        add(ps, 2, 'l4', 'UDP', 'Cổng nguồn', rd16(b, ps), ''); add(ps + 2, 2, 'l4', 'UDP', 'Cổng đích', rd16(b, ps + 2), '');
+        add(ps + 4, 2, 'l4', 'UDP', 'Length', rd16(b, ps + 4), 'Header UDP 8 byte + dữ liệu.'); add(ps + 6, 2, 'l4', 'UDP', 'Checksum', hex(rd16(b, ps + 6), 4), 'Tính cả pseudo-header (IP nguồn/đích): bộ giải mã này không kiểm. Bài 6.');
+        add(ps + 8, pe - ps - 8, 'data', 'UDP', 'Data', `${pe - ps - 8} byte`, '');
+      } else if (proto === 6 && pe - ps >= 20) {
+        const off = (b[ps + 12] >> 4) * 4;
+        add(ps, 2, 'l4', 'TCP', 'Cổng nguồn', rd16(b, ps), ''); add(ps + 2, 2, 'l4', 'TCP', 'Cổng đích', rd16(b, ps + 2), '');
+        add(ps + 4, 4, 'l4', 'TCP', 'Seq', ((rd16(b, ps + 4) << 16) >>> 0) + rd16(b, ps + 6), ''); add(ps + 8, 4, 'l4', 'TCP', 'Ack', ((rd16(b, ps + 8) << 16) >>> 0) + rd16(b, ps + 10), '');
+        add(ps + 12, 2, 'l4', 'TCP', 'Offset / Flags', hex(rd16(b, ps + 12), 4), 'Bài 6.'); add(ps + 14, 2, 'l4', 'TCP', 'Window', rd16(b, ps + 14), '');
+        add(ps + 16, 2, 'l4', 'TCP', 'Checksum', hex(rd16(b, ps + 16), 4), 'Có pseudo-header, không kiểm ở đây.'); add(ps + 18, 2, 'l4', 'TCP', 'Urgent', rd16(b, ps + 18), '');
+        if (off > 20) add(ps + 20, off - 20, 'l4', 'TCP', 'Options', `${off - 20} byte`, '');
+        add(ps + off, pe - ps - off, 'data', 'TCP', 'Data', `${pe - ps - off} byte`, '');
+      } else add(ps, pe - ps, 'data', 'IPv4', 'Payload', `${pe - ps} byte`, '');
+      end = pe;
+    } else {
+      add(14, b.length - 14, 'data', 'Payload', 'Payload', `${b.length - 14} byte`, 'Bộ giải mã này chỉ hiểu ARP và IPv4.');
+      end = b.length;
+    }
+    if (b.length > end) add(end, b.length - end, 'pad', 'Padding', 'Padding', `${b.length - end} byte`, 'Thêm cho frame đủ 60 byte (64 kể cả FCS). Không phải dữ liệu.');
+    return { F, notes };
+  }
+
+  function fieldAt(i) { return fields.findIndex(f => i >= f.s && i < f.s + f.n); }
+  function paint(hov) {
+    document.querySelectorAll('#dx-hex .b').forEach(el => {
+      const k = +el.dataset.f;
+      el.classList.toggle('sel', k === sel && k >= 0);
+      el.classList.toggle('hov', k === hov && k !== sel && k >= 0);
+    });
+    document.querySelectorAll('#dx-tree .fld').forEach(el => {
+      const k = +el.dataset.f;
+      el.classList.toggle('sel', k === sel); el.classList.toggle('hov', k === hov);
+    });
+    const k = hov >= 0 ? hov : sel;
+    if (k >= 0) {
+      const f = fields[k];
+      $('#dx-info').innerHTML = `<b>${f.grp} · ${f.name}</b> = <code>${f.val}</code> &nbsp;<span style="color:var(--muted)">byte ${f.s}${f.n > 1 ? '–' + (f.s + f.n - 1) : ''} (${f.n} byte)</span><br>${f.desc || ''}`;
+    }
+  }
+  function render() {
+    const { F, notes } = decode(bytes);
+    fields = F; sel = -1;
+    let html = '';
+    for (let r = 0; r < bytes.length; r += 16) {
+      html += `<div class="row"><span class="off">${r.toString(16).padStart(4, '0')}</span>`;
+      for (let i = r; i < Math.min(r + 16, bytes.length); i++) {
+        const k = fieldAt(i), L = k >= 0 ? fields[k].layer : 'pad';
+        html += `<span class="b L-${L}${i % 16 === 8 ? ' gap' : ''}" data-i="${i}" data-f="${k}">${h2(bytes[i])}</span>`;
+      }
+      html += '</div>';
+    }
+    $('#dx-hex').innerHTML = html || '<span style="color:var(--muted)">(trống)</span>';
+    let tree = '', lastG = '';
+    fields.forEach((f, k) => {
+      if (f.grp !== lastG) { tree += `<div class="grp L-${f.layer}">${f.grp}</div>`; lastG = f.grp; }
+      const v = String(f.val).replace('✓', '<span class="good">✓</span>').replace('✗', '<span class="bad">✗</span>');
+      tree += `<div class="fld L-${f.layer}" data-f="${k}"><span class="rng">${f.s}${f.n > 1 ? '–' + (f.s + f.n - 1) : ''}</span><span>${f.name}: <span class="v">${v}</span></span></div>`;
+    });
+    $('#dx-tree').innerHTML = tree;
+    $('#dx-sum').textContent = `${bytes.length} byte · ${notes.join(' | ')}`;
+    $('#dx-info').innerHTML = 'Rê chuột lên một byte, hoặc bấm vào một dòng bên phải.';
+    document.querySelectorAll('#dx-hex .b').forEach(el => {
+      el.onmouseenter = () => paint(+el.dataset.f);
+      el.onmouseleave = () => paint(-1);
+      el.onclick = () => { sel = +el.dataset.f; paint(-1); };
+    });
+    document.querySelectorAll('#dx-tree .fld').forEach(el => {
+      el.onmouseenter = () => paint(+el.dataset.f);
+      el.onmouseleave = () => paint(-1);
+      el.onclick = () => { sel = +el.dataset.f; paint(-1); };
+    });
+  }
+  const toText = () => { const out = []; for (let i = 0; i < bytes.length; i += 16) out.push(bytes.slice(i, i + 16).map(h2).join(' ')); return out.join('\n'); };
+  function load(arr, cap) { bytes = arr.slice(); $('#dx-in').value = toText(); render(); if (cap) $('#dx-cap').innerHTML = cap; }
+  function fromText() {
+    const t = $('#dx-in').value.replace(/0x/gi, '').replace(/[^0-9a-fA-F]/g, '');
+    const arr = [];
+    for (let i = 0; i + 1 < t.length; i += 2) arr.push(parseInt(t.substr(i, 2), 16));
+    return { arr, odd: t.length % 2 === 1 };
+  }
+  document.querySelectorAll('[data-dx]').forEach(b => b.onclick = () => { const [f, c] = Frames[b.dataset.dx]; load(f, c); });
+  $('#dx-go').onclick = () => { const { arr, odd } = fromText(); load(arr, `Đã giải mã ${arr.length} byte bạn nhập.${odd ? ' <b>Số chữ số hex lẻ</b>: bỏ nửa byte cuối.' : ''}`); };
+  const isIpv4 = () => bytes.length >= 34 && rd16(bytes, 12) === 0x0800;
+  $('#dx-ttl').onclick = () => {
+    if (!isIpv4()) { $('#dx-cap').innerHTML = 'Gói hiện tại không phải IPv4.'; return; }
+    bytes[22] = 1; load(bytes, 'Đã đặt TTL = 1 nhưng <b>chưa sửa checksum</b>: trường Header Checksum giờ báo ✗. Một router làm việc này mà không tính lại checksum thì máy sau sẽ bỏ gói. Bấm "Tính lại checksum".');
+  };
+  $('#dx-break').onclick = () => {
+    if (!isIpv4()) { $('#dx-cap').innerHTML = 'Gói hiện tại không phải IPv4.'; return; }
+    bytes[25] ^= 0x01; load(bytes, 'Đã lật 1 bit trong checksum IP. Trên mạch, MAC của board sẽ bỏ frame này ở phía nhận (DropTCPIPChecksumErrorFrame), lwIP không bao giờ thấy nó.');
+  };
+  $('#dx-fix').onclick = () => {
+    if (!isIpv4()) { $('#dx-cap').innerHTML = 'Gói hiện tại không phải IPv4, không có checksum để tính.'; return; }
+    const ihl = (bytes[14] & 15) * 4, tot = rd16(bytes, 16);
+    bytes[24] = 0; bytes[25] = 0; const c = inetSum(bytes, 14, ihl); bytes[24] = c >> 8; bytes[25] = c & 255;
+    let msg = `Checksum IP = ${hex(c, 4)}.`;
+    const ps = 14 + ihl, pe = Math.min(bytes.length, 14 + tot);
+    if (bytes[23] === 1 && pe - ps >= 4) { bytes[ps + 2] = 0; bytes[ps + 3] = 0; const ic = inetSum(bytes, ps, pe - ps); bytes[ps + 2] = ic >> 8; bytes[ps + 3] = ic & 255; msg += ` Checksum ICMP = ${hex(ic, 4)}.`; }
+    load(bytes, msg + ' Đây là việc InetChecksum() trong bài 5.6 làm, và cũng là việc MAC làm khi CIC = 11.');
+  };
+  const [f0, c0] = Frames.pingreq; load(f0, c0);
+})();
+
+/* =========================================================
+   4. Mo phong ping
+   ========================================================= */
+(() => {
+  const svg = $('#pf-svg');
+  const NODES = {
+    pc: { x: 90, y: 100, label: 'PC', sub: '192.168.0.100', mac: '1C:69:7A:0B:2C:4D', col: '#4fb3ff' },
+    sw: { x: 380, y: 100, label: 'Switch', sub: '', mac: '', col: '#95a1b8' },
+    bd: { x: 670, y: 100, label: 'Board', sub: '192.168.0.110', mac: '00:80:E1:00:00:00', col: '#4cd69a' },
+    lp: { x: 380, y: 225, label: 'Laptop khác', sub: '192.168.0.105', mac: 'A4:5E:60:11:22:33', col: '#b48cff' },
+  };
+  const PORT = { pc: 1, bd: 2, lp: 3 };
+  function drawBase() {
+    svg.innerHTML = '';
+    [['pc', 'sw'], ['sw', 'bd'], ['sw', 'lp']].forEach(([a, b]) => svg.appendChild(svgEl('line', { x1: NODES[a].x, y1: NODES[a].y, x2: NODES[b].x, y2: NODES[b].y, stroke: '#2b3750', 'stroke-width': 3 })));
+    for (const [k, n] of Object.entries(NODES)) {
+      const g = svgEl('g', { id: 'pf-n-' + k });
+      g.appendChild(svgEl('rect', { x: n.x - 62, y: n.y - 28, width: 124, height: 56, rx: 9, fill: '#1d2638', stroke: n.col, 'stroke-width': 2 }));
+      g.appendChild(svgEl('text', { x: n.x, y: n.y - 8, 'text-anchor': 'middle', fill: '#e4e9f3', 'font-size': 14, 'font-weight': 700 }, n.label));
+      if (n.sub) g.appendChild(svgEl('text', { x: n.x, y: n.y + 8, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 11 }, n.sub));
+      if (n.mac) g.appendChild(svgEl('text', { x: n.x, y: n.y + 21, 'text-anchor': 'middle', fill: '#6f7c94', 'font-size': 10, 'font-family': 'Consolas, monospace' }, n.mac));
+      svg.appendChild(g);
+    }
+    [['pc', 1, 300, 92], ['bd', 2, 460, 92], ['lp', 3, 392, 150]].forEach(([, p, x, y]) => svg.appendChild(svgEl('text', { x, y, fill: '#6f7c94', 'font-size': 10 }, 'cổng ' + p)));
+    svg.appendChild(svgEl('text', { id: 'pf-note', x: 380, y: 30, 'text-anchor': 'middle', fill: '#ffb84d', 'font-size': 13 }, ''));
+  }
+  function flash(k, col) {
+    const r = svg.querySelector(`#pf-n-${k} rect`); if (!r) return;
+    r.setAttribute('fill', col); setTimeout(() => r.setAttribute('fill', '#1d2638'), 700);
+  }
+  function packet(label, col) {
+    const g = svgEl('g', {});
+    g.appendChild(svgEl('rect', { x: -48, y: -11, width: 96, height: 22, rx: 5, fill: col, opacity: .95 }));
+    g.appendChild(svgEl('text', { x: 0, y: 4, 'text-anchor': 'middle', fill: '#0b101a', 'font-size': 11, 'font-weight': 700 }, label));
+    svg.appendChild(g); return g;
+  }
+  let token = 0;
+  function move(g, from, to, ms, my) {
+    return new Promise(res => {
+      const a = NODES[from], b = NODES[to], t0 = performance.now();
+      const step = now => {
+        if (my !== token) { g.remove(); return res(false); }
+        const t = Math.min(1, (now - t0) / ms), e = t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+        g.setAttribute('transform', `translate(${a.x + (b.x - a.x) * e},${a.y + (b.y - a.y) * e - 34})`);
+        if (t < 1) setTimeout(() => step(performance.now()), 16); else res(true);
+      };
+      step(performance.now());
+    });
+  }
+  async function send(from, to, label, col, my) { const g = packet(label, col); const ok = await move(g, from, to, 900, my); g.remove(); return ok; }
+
+  let S;
+  const note = t => { const n = $('#pf-note'); if (n) n.textContent = t; };
+  function tables() {
+    const row = (cells, isNew) => `<tr class="${isNew ? 'new' : ''}">${cells.map(c => `<td>${c}</td>`).join('')}</tr>`;
+    $('#pf-pc').innerHTML = '<tr><th>IP</th><th>MAC</th><th>Type</th></tr>' + (S.pcArp ? row(['192.168.0.110', '00-80-e1-00-00-00', 'dynamic'], S.fresh === 'pc') : '<tr><td colspan="3" style="color:var(--muted)">(chưa có .110)</td></tr>');
+    $('#pf-sw').innerHTML = '<tr><th>MAC</th><th>Cổng</th></tr>' + (S.sw.length ? S.sw.map(([m, p]) => row([m, p], S.fresh === 'sw' + p)).join('') : '<tr><td colspan="2" style="color:var(--muted)">(trống)</td></tr>');
+    $('#pf-bd').innerHTML = '<tr><th>IP</th><th>MAC</th><th>state</th></tr>' + (S.bdArp ? row(['192.168.0.100', '1C:69:7A:0B:2C:4D', 'STABLE'], S.fresh === 'bd') : '<tr><td colspan="3" style="color:var(--muted)">(chưa có PC)</td></tr>');
+    $('#pf-con').textContent = S.con.join('\n');
+  }
+  function learn(mac, port) { if (!S.sw.some(([m]) => m === mac)) { S.sw.push([mac, port]); S.fresh = 'sw' + port; } }
+  function reset() {
+    token++;
+    const warm = $('#pf-warm').checked;
+    S = { i: -1, pcArp: warm, bdArp: warm, sw: warm ? [['1C:69:7A:0B:2C:4D', 1], ['00:80:E1:00:00:00', 2]] : [], fresh: '', seq: 0, con: ['C:\\> ping 192.168.0.110', '', 'Pinging 192.168.0.110 with 32 bytes of data:'] };
+    drawBase(); tables();
+    $('#pf-cap').innerHTML = warm ? 'PC đã có MAC của board trong cache (ping lần hai). Bấm <b>Bước tiếp</b>: sẽ không có ARP.' : 'Cả ba bảng đều trống. Bấm <b>Bước tiếp</b>.';
+    $('#pf-next').disabled = false;
+  }
+  const COLD = [
+    { cap: 'PC chuẩn bị gửi echo request. 192.168.0.110 AND 255.255.255.0 = 192.168.0.0, trùng mạng của PC, nên gửi thẳng, không qua gateway. Nhưng cache ARP <b>chưa có</b> MAC của .110: gói ICMP phải chờ, PC gửi ARP request trước.',
+      run: async () => { note('PC: 192.168.0.110 cùng mạng, cần MAC → hỏi ARP'); flash('pc', '#2a2210'); await sleep(900); return true; } },
+    { cap: 'ARP request, MAC đích <code>FF:FF:FF:FF:FF:FF</code>. Switch học "MAC của PC ở cổng 1". Vì là broadcast, switch <b>phát ra mọi cổng</b> còn lại.',
+      run: async my => { note('ARP request: Who has 192.168.0.110? Tell 192.168.0.100'); if (!await send('pc', 'sw', 'ARP ? .110', '#b48cff', my)) return false; learn('1C:69:7A:0B:2C:4D', 1); tables();
+        const r = await Promise.all([send('sw', 'bd', 'ARP ? .110', '#b48cff', my), send('sw', 'lp', 'ARP ? .110', '#b48cff', my)]); return r.every(Boolean); } },
+    { cap: 'Laptop thấy TPA không phải IP của mình: bỏ qua. Board: <code>etharp_input()</code> thấy TPA = IP của board (<code>for_us</code>), nên <b>học luôn MAC của PC</b> (<code>ETHARP_FLAG_TRY_HARD</code>) rồi gọi <code>etharp_raw(..., ARP_REPLY)</code>. Bộ đếm <code>l05_rx.arp_req</code> +1.',
+      run: async () => { flash('lp', '#3a1d24'); flash('bd', '#173a2c'); note('Board: hỏi mình → thêm PC vào arp_table, trả lời'); S.bdArp = true; S.fresh = 'bd'; tables(); await sleep(1000); return true; } },
+    { cap: 'ARP reply, <b>unicast</b> tới MAC của PC. Switch học "MAC board ở cổng 2", và vì đã biết PC ở cổng 1 nên chỉ chuyển ra cổng 1. Laptop không thấy gói này. <code>l05_tx.arp_rep</code> +1.',
+      run: async my => { note('ARP reply: 192.168.0.110 is at 00:80:E1:00:00:00'); if (!await send('bd', 'sw', 'ARP .110 =', '#b48cff', my)) return false; learn('00:80:E1:00:00:00', 2); tables(); return send('sw', 'pc', 'ARP .110 =', '#b48cff', my); } },
+    { cap: 'PC ghi vào cache: <code>192.168.0.110 → 00-80-e1-00-00-00 dynamic</code>. Gói ICMP đang chờ giờ được gửi đi.',
+      run: async () => { S.pcArp = true; S.fresh = 'pc'; tables(); flash('pc', '#173a2c'); note('PC: đã có MAC, gửi gói ICMP đang chờ'); await sleep(900); return true; } },
+  ];
+  const PING = [
+    { cap: 'Echo request (type 8), MAC đích = board. Switch đã biết board ở cổng 2 nên chỉ chuyển ra đó. <code>l05_rx.icmp</code> +1.',
+      run: async my => { note(`ICMP echo request seq=${S.seq + 1}`); if (!await send('pc', 'sw', 'ICMP echo ?', '#ffb84d', my)) return false; return send('sw', 'bd', 'ICMP echo ?', '#ffb84d', my); } },
+    { cap: '<code>ip4_input()</code> → <code>icmp_input()</code>: đổi IP nguồn/đích, type = 0, TTL = 255, hai checksum = 0. <code>etharp_output()</code> tìm thấy MAC của PC <b>ngay trong bảng</b>, không cần hỏi ARP. MAC chèn checksum khi gửi.',
+      run: async () => { flash('bd', '#173a2c'); note('Board: icmp_input → echo reply, MAC PC đã có trong arp_table'); await sleep(1000); return true; } },
+    { cap: 'Echo reply tới PC. Windows in dòng kết quả với TTL lấy từ header IP của gói reply. <code>l05_tx.icmp</code> +1.',
+      run: async my => { note('ICMP echo reply'); if (!await send('bd', 'sw', 'ICMP echo ✓', '#4cd69a', my)) return false; if (!await send('sw', 'pc', 'ICMP echo ✓', '#4cd69a', my)) return false;
+        S.seq++; S.con.push('Reply from 192.168.0.110: bytes=32 time<1ms TTL=255'); S.fresh = ''; tables(); return true; } },
+  ];
+  const steps = () => $('#pf-warm').checked ? [...PING, ...PING.map(p => ({ ...p, cap: '(ping tiếp theo) ' + p.cap }))] : [...COLD, ...PING, ...PING.map(p => ({ ...p, cap: '(ping thứ hai: không còn ARP) ' + p.cap }))];
+  let busy = false;
+  async function next() {
+    if (busy) return false;
+    const list = steps();
+    if (S.i + 1 >= list.length) return false;
+    busy = true; const my = token;
+    S.i++; const st = list[S.i];
+    $('#pf-cap').innerHTML = st.cap;
+    const ok = await st.run(my);
+    busy = false;
+    if (my !== token) return false;
+    if (S.i + 1 >= list.length) { $('#pf-next').disabled = true; $('#pf-cap').innerHTML += ' <br>Xong. Đếm lại: lần đầu 4 frame, lần sau 2 frame.'; }
+    return ok;
+  }
+  $('#pf-next').onclick = () => next();
+  $('#pf-reset').onclick = () => { busy = false; reset(); };
+  $('#pf-warm').onchange = () => { busy = false; reset(); };
+  $('#pf-play').onclick = async () => {
+    if (busy) return;
+    const my = token;
+    while (my === token && await next()) await sleep(500);
+  };
+  reset();
+})();
+
+/* =========================================================
+   5a. Header IPv4 dang hang 32 bit (tinh)
+   ========================================================= */
+(() => {
+  const g = $('#ip-grid');
+  let html = '';
+  for (let b = 0; b < 32; b++) html += `<div class="ruler">${b % 8 === 0 || b === 31 ? b : ''}</div>`;
+  const rows = [
+    [['Version', 4, 'L-ip'], ['IHL', 4, 'L-ip'], ['DSCP', 6, ''], ['ECN', 2, ''], ['Total Length', 16, 'L-ip']],
+    [['Identification', 16, ''], ['Flags', 3, ''], ['Fragment Offset', 13, '']],
+    [['TTL', 8, 'L-l4'], ['Protocol', 8, 'L-l4'], ['Header Checksum', 16, 'L-l4']],
+    [['Source Address', 32, 'L-ip']],
+    [['Destination Address', 32, 'L-ip']],
+  ];
+  rows.forEach(r => r.forEach(([n, w, c]) => { html += `<div class="${c}" style="grid-column:span ${w};${c ? 'border-color:var(--c)' : ''}" title="${n}: ${w} bit">${n}</div>`; }));
+  g.innerHTML = html;
+})();
+
+/* =========================================================
+   5b. Tinh checksum header IPv4
+   ========================================================= */
+(() => {
+  let words = [], k = -1, sum = 0;
+  function build() {
+    const len = Math.min(65535, Math.max(20, parseInt($('#ck-len').value, 10) || 20));
+    const id = (parseInt($('#ck-id').value, 16) || 0) & 0xFFFF;
+    const ttl = Math.min(255, Math.max(0, parseInt($('#ck-ttl').value, 10) || 0));
+    const proto = Math.min(255, Math.max(0, parseInt($('#ck-proto').value, 10) || 0));
+    const src = parseIp($('#ck-src').value) || [0, 0, 0, 0], dst = parseIp($('#ck-dst').value) || [0, 0, 0, 0];
+    const df = $('#ck-df').checked ? 0x4000 : 0;
+    const hdr = [0x45, 0x00, ...u16(len), ...u16(id), ...u16(df), ttl, proto, 0, 0, ...src, ...dst];
+    const names = ['Version/IHL · DSCP/ECN', 'Total Length', 'Identification', 'Flags · Fragment Offset', 'TTL · Protocol', 'Header Checksum (đặt = 0)', 'IP nguồn (nửa cao)', 'IP nguồn (nửa thấp)', 'IP đích (nửa cao)', 'IP đích (nửa thấp)'];
+    words = names.map((n, i) => ({ n, v: rd16(hdr, i * 2), b: [hdr[i * 2], hdr[i * 2 + 1]] }));
+    return hdr;
+  }
+  function draw() {
+    let run = 0;
+    const rows = words.map((w, i) => {
+      if (i <= k) run += w.v;
+      const st = i < k ? 'done' : i === k ? 'cur' : 'todo';
+      return `<tr class="${st}${i === 5 ? ' cs' : ''}"><td>${i}</td><td style="font-family:inherit">${w.n}</td><td>${h2(w.b[0])} ${h2(w.b[1])}</td><td>${i <= k ? hex(run, 5) : ''}</td></tr>`;
+    }).join('');
+    $('#ck-tab').innerHTML = '<tr><th>Word</th><th>Nội dung</th><th>Hex</th><th>Tổng tích lũy</th></tr>' + rows;
+    sum = run;
+    if (k >= 9) {
+      let f = sum, folds = [];
+      while (f > 0xFFFF) { const nf = (f & 0xFFFF) + (f >>> 16); folds.push(`${hex(f, 5)} → ${hex(f & 0xFFFF, 4)} + ${hex(f >>> 16, 1)} = ${hex(nf, 4)}`); f = nf; }
+      const cs = (~f) & 0xFFFF;
+      const verify = (() => { let s = 0; words.forEach((w, i) => s += i === 5 ? cs : w.v); while (s > 0xFFFF) s = (s & 0xFFFF) + (s >>> 16); return s; })();
+      $('#ck-res').innerHTML = `<div>Tổng 32 bit<b>${hex(sum, 5)}</b></div><div>Cộng vòng phần nhớ<b style="font-size:13px">${folds.length ? folds.join('<br>') : 'không có nhớ'}</b></div><div>Bù 1 (~) = checksum<b style="color:var(--amber)">${hex(cs, 4)}</b></div><div>Phía nhận: cộng cả checksum<b style="color:var(--green)">${hex(verify, 4)} ${verify === 0xFFFF ? '✓' : '✗'}</b></div>`;
+      $('#ck-cap').innerHTML = `Checksum = <b>${hex(cs, 4)}</b>, ghi vào byte 10–11 của header (byte 24–25 của frame). Bên nhận cộng 10 word, kể cả checksum, được 0xFFFF; lấy bù ra 0, đó là điều kiện "đúng" mà bộ giải mã ở mục 2 và <code>l05_ipcsum</code> dùng.`;
+    } else {
+      $('#ck-res').innerHTML = '';
+      if (k >= 0) $('#ck-cap').innerHTML = `Cộng word ${k}: <code>${hex(words[k].v, 4)}</code> (${words[k].n}). ${k === 5 ? 'Trường checksum được coi là 0 khi tính.' : ''} Tổng có thể vượt 16 bit, phần nhớ sẽ được cộng vòng ở cuối.`;
+    }
+  }
+  function reset() { build(); k = -1; draw(); $('#ck-cap').innerHTML = 'Bấm <b>Cộng word tiếp</b> để cộng từng word 16 bit.'; }
+  function finalCs() { build(); let s = words.reduce((a, w) => a + w.v, 0); while (s > 0xFFFF) s = (s & 0xFFFF) + (s >>> 16); return (~s) & 0xFFFF; }
+  $('#ck-step').onclick = () => { if (k < 9) { k++; draw(); } };
+  $('#ck-all').onclick = () => { build(); k = 9; draw(); };
+  $('#ck-reset').onclick = reset;
+  $('#ck-router').onclick = () => {
+    const before = finalCs();
+    const ttl = parseInt($('#ck-ttl').value, 10) || 0;
+    if (ttl <= 1) { $('#ck-ttl').value = 0; build(); k = 9; draw(); $('#ck-cap').innerHTML = 'TTL về 0: router <b>hủy gói</b> và gửi ICMP Time Exceeded (type 11) về IP nguồn. Lệnh <code>tracert</code> lợi dụng đúng cơ chế này, gửi gói với TTL = 1, 2, 3... để biết từng router trên đường đi.'; return; }
+    $('#ck-ttl').value = ttl - 1; build(); k = 9; draw();
+    const after = finalCs();
+    $('#ck-cap').innerHTML = `Router giảm TTL ${ttl} → ${ttl - 1}, nên phải tính lại checksum: ${hex(before, 4)} → <b>${hex(after, 4)}</b>. TTL là byte cao của word 4, giảm 1 làm tổng giảm 0x0100, nên checksum (phần bù) tăng khoảng 0x0100. Router thật dùng phép cập nhật nhanh này (RFC 1624) thay vì cộng lại cả header.`;
+  };
+  ['#ck-len', '#ck-id', '#ck-ttl', '#ck-proto', '#ck-src', '#ck-dst'].forEach(s => $(s).oninput = () => { build(); k = 9; draw(); });
+  $('#ck-df').onchange = () => { build(); k = 9; draw(); };
+  reset();
+})();
+
+/* =========================================================
+   5c. Quyet dinh duong di (giong etharp_output)
+   ========================================================= */
+(() => {
+  const ME = IPS.board;
+  const toBin = a => a.map(x => x.toString(2).padStart(8, '0')).join('.');
+  const maskOf = n => [0, 1, 2, 3].map(i => { const b = Math.max(0, Math.min(8, n - i * 8)); return (0xFF << (8 - b)) & 0xFF; });
+  function colored(a, n) {
+    const s = toBin(a); let out = '', bit = 0;
+    for (const ch of s) { if (ch === '.') { out += '.'; continue; } out += `<span class="${bit < n ? 'n' : 'h'}">${ch}</span>`; bit++; }
+    return out;
+  }
+  function render() {
+    const d = parseIp($('#rt-dst').value), gw = parseIp($('#rt-gw').value), n = +$('#rt-mask').value, m = maskOf(n);
+    if (!d || !gw) { $('#rt-cap').innerHTML = 'Địa chỉ IP không hợp lệ.'; $('#rt-bin').textContent = ''; $('#rt-kv').innerHTML = ''; return; }
+    const net = a => a.map((x, i) => x & m[i]);
+    const same = net(d).every((x, i) => x === net(ME)[i]);
+    const bcastSubnet = same && d.every((x, i) => (x | m[i]) === 255);
+    const isBc = d.every(x => x === 255) || bcastSubnet;
+    const isMc = d[0] >= 224 && d[0] <= 239;
+    $('#rt-bin').innerHTML =
+      `Board   ${colored(ME, n)}   ${ipStr(ME)}\n` +
+      `Netmask ${toBin(m)}   /${n}\n` +
+      `Đích    ${colored(d, n)}   ${ipStr(d)}\n` +
+      `Mạng board = ${ipStr(net(ME))}   Mạng đích = ${ipStr(net(d))}   (phần màu xanh là phần mạng)`;
+    let arpWho, mac, cap;
+    if (isBc) { arpWho = 'không hỏi'; mac = 'FF:FF:FF:FF:FF:FF'; cap = `Địa chỉ broadcast${bcastSubnet ? ' của mạng con' : ''}: <code>ip4_addr_isbroadcast()</code> đúng, lwIP dùng thẳng MAC broadcast. Không có ARP.`; }
+    else if (isMc) { mac = `01:00:5E:${h2(d[1] & 0x7F)}:${h2(d[2])}:${h2(d[3])}`; arpWho = 'không hỏi'; cap = 'Multicast IPv4: MAC suy ra trực tiếp, <code>01:00:5E</code> + 23 bit thấp của IP. Không có ARP. Board chỉ nhận lại được những frame như vậy nếu bộ lọc MAC cho qua (bài 4, bài 14).'; }
+    else if (same) { arpWho = ipStr(d); mac = 'MAC của ' + ipStr(d); cap = 'Cùng mạng: hỏi ARP <b>chính máy đích</b>, frame gửi thẳng tới nó.'; }
+    else {
+      const gwSame = net(gw).every((x, i) => x === net(ME)[i]);
+      arpWho = ipStr(gw) + ' (gateway)'; mac = 'MAC của gateway';
+      cap = `Khác mạng: hỏi ARP <b>gateway</b>. Frame mang MAC của gateway, nhưng IP đích trong header vẫn là ${ipStr(d)}. Gateway nhận, giảm TTL, rồi chuyển tiếp.${gwSame ? '' : ' <b>Cảnh báo:</b> gateway không nằm cùng mạng với board, không thể tới được.'}`;
+      if (n === 25 && d[0] === 192 && d[1] === 168 && d[2] === 0) cap += ' Chú ý: với /25, .110 thuộc nửa 0–127, còn .200 thuộc nửa 128–255, dù ba số đầu giống nhau.';
+    }
+    $('#rt-kv').innerHTML = `<div>Cùng mạng?<b style="color:${same ? 'var(--green)' : 'var(--amber)'}">${same ? 'có' : 'không'}</b></div><div>ARP hỏi ai<b>${arpWho}</b></div><div>MAC đích của frame<b style="font-size:13px">${mac}</b></div><div>IP đích trong header<b>${ipStr(d)}</b></div>`;
+    $('#rt-cap').innerHTML = cap;
+  }
+  ['#rt-dst', '#rt-gw'].forEach(s => $(s).oninput = render);
+  $('#rt-mask').onchange = render;
+  document.querySelectorAll('[data-rt]').forEach(b => b.onclick = () => { $('#rt-dst').value = b.dataset.rt; if (b.dataset.rt === '192.168.0.200') $('#rt-mask').value = '25'; render(); });
+  render();
+})();
+
+/* =========================================================
+   9. Bai tap code: giai ma dung dac ta ParseEth / ParseArp / ParseIpv4
+   ========================================================= */
+(() => {
+  const hx = (v, w) => '0x' + (v >>> 0).toString(16).toUpperCase().padStart(w, '0');
+  const rd32 = (b, s) => ((b[s] << 24) >>> 0) + (b[s + 1] << 16) + (b[s + 2] << 8) + b[s + 3];
+  const SAMPLES = {
+    arpreq: () => Frames.arpreq[0],
+    pingreq: () => Frames.pingreq[0],
+    garp: () => Frames.garp[0],
+    ip3: () => [0, 0x80, 0xE1, 0, 0, 0, 0x50, 0xC7, 0xBF, 0x11, 0x22, 0x33, 0x08, 0x00,
+      0x46, 0x00, 0x05, 0xDC, 0xAB, 0xCD, 0x20, 0xB9, 0x40, 0x01, 0x91, 0xD6, 0xC0, 0xA8, 0x00, 0x01,
+      0xC0, 0xA8, 0x00, 0x6E, 0x94, 0x04, 0x00, 0x00],
+    bad: () => { const f = Frames.arpreq[0].slice(); f[21] = 3; return f; },
+  };
+  function parseHex(t) {
+    const s = t.replace(/0x/gi, '').replace(/[^0-9a-fA-F]/g, '');
+    const out = [];
+    for (let i = 0; i + 1 < s.length; i += 2) out.push(parseInt(s.substr(i, 2), 16));
+    return out;
+  }
+  const row = (k, v) => `<tr><td>${k}</td><td class="mono">${v}</td></tr>`;
+  const box = (title, ret, rows, why) =>
+    `<div><h5>${title} → <span class="pill ${ret === 1 ? 'g' : 'r'}">${ret}</span></h5>${why ? `<div style="font-size:12px;color:var(--amber)">${why}</div>` : ''}<table>${rows}</table></div>`;
+
+  function eth(b) {
+    if (b.length < 14) return { html: box('ParseEth', 0, '', 'len < 14'), type: -1 };
+    const type = rd16(b, 12);
+    const grp = b[0] & 1;
+    const bc = b.slice(0, 6).every(x => x === 0xFF) ? 1 : 0;
+    const rows = row('dst', macStr(b, 0)) + row('src', macStr(b, 6)) + row('type', hx(type, 4)) +
+      row('is_group', grp) + row('is_bcast', bc);
+    return { html: box('ParseEth', 1, rows, ''), type };
+  }
+  function arp(b) {
+    if (b.length < 42) return box('ParseArp', 0, '', `len = ${b.length} < 42`);
+    const o = { htype: rd16(b, 14), ptype: rd16(b, 16), hlen: b[18], plen: b[19], oper: rd16(b, 20) };
+    const why = [];
+    if (o.htype !== 1) why.push('htype ≠ 1');
+    if (o.ptype !== 0x0800) why.push('ptype ≠ 0x0800');
+    if (o.hlen !== 6) why.push('hlen ≠ 6');
+    if (o.plen !== 4) why.push('plen ≠ 4');
+    if (o.oper !== 1 && o.oper !== 2) why.push('oper không phải 1/2');
+    const rows = row('htype', o.htype) + row('ptype', hx(o.ptype, 4)) + row('hlen', o.hlen) + row('plen', o.plen) +
+      row('oper', o.oper) + row('sha', macStr(b, 22)) + row('spa', `${hx(rd32(b, 28), 8)} (${ipStr(b, 28)})`) +
+      row('tha', macStr(b, 32)) + row('tpa', `${hx(rd32(b, 38), 8)} (${ipStr(b, 38)})`);
+    return box('ParseArp', why.length ? 0 : 1, rows, why.join(', '));
+  }
+  function ipv4(b) {
+    if (b.length < 34) return box('ParseIpv4', 0, '', `len = ${b.length} < 34`);
+    const ver = b[14] >> 4, ihl = (b[14] & 15) * 4, tl = rd16(b, 16), fl = rd16(b, 20);
+    const why = [];
+    if (ver !== 4) why.push('version ≠ 4');
+    if (ihl < 20) why.push(`ihl = ${ihl} < 20`);
+    else if (b.length < 14 + ihl) why.push(`header ${ihl} byte không nằm hết trong ${b.length} byte`);
+    if (tl < ihl) why.push('total_len < ihl');
+    let rows = row('version', ver) + row('ihl (byte)', ihl) + row('total_len', tl) + row('id', hx(rd16(b, 18), 4)) +
+      row('df / mf', `${(fl >> 14) & 1} / ${(fl >> 13) & 1}`) + row('frag_off', `${fl & 0x1FFF} (byte ${(fl & 0x1FFF) * 8})`) +
+      row('ttl', b[22]) + row('proto', b[23]) + row('csum', hx(rd16(b, 24), 4)) +
+      row('src', `${hx(rd32(b, 26), 8)} (${ipStr(b, 26)})`) + row('dst', `${hx(rd32(b, 30), 8)} (${ipStr(b, 30)})`);
+    if (!why.length) {
+      const c = inetSum(b, 14, ihl);
+      rows += row('InetChecksum(header)', `${hx(c, 4)} ${c === 0 ? '(đúng)' : '(sai: phải là 0)'}`);
+    }
+    return box('ParseIpv4', why.length ? 0 : 1, rows, why.join(', '));
+  }
+  function render() {
+    const b = parseHex($('#cx-in').value);
+    const e = eth(b);
+    let html = e.html;
+    let cap = `${b.length} byte. `;
+    if (e.type === 0x0806) { html += arp(b); cap += 'EtherType 0x0806: module gọi ParseArp.'; }
+    else if (e.type === 0x0800) { html += ipv4(b); cap += 'EtherType 0x0800: module gọi ParseIpv4. Dòng InetChecksum là giá trị hàm bài 5.8 phải trả khi tính trên cả header (gồm trường checksum).'; }
+    else if (e.type >= 0) cap += 'EtherType khác ARP/IPv4: module chỉ gọi ParseEth.';
+    else cap += 'Chưa đủ 14 byte.';
+    $('#cx-out').innerHTML = html;
+    $('#cx-cap').innerHTML = cap + ' Giá trị IP hiện ở dạng hex giống Live Expressions.';
+  }
+  function load(arr) { $('#cx-in').value = arr.map(h2).join(' '); render(); }
+  document.querySelectorAll('[data-cx]').forEach(btn => btn.onclick = () => load(SAMPLES[btn.dataset.cx]()));
+  $('#cx-go').onclick = render;
+  load(SAMPLES.pingreq());
+})();
+
+/* =========================================================
+   11. Trac nghiem
+   ========================================================= */
+initQuiz('#quiz', [
+  ['lwIP trên board nhận một echo request 32 byte từ Windows. pbuf dài bao nhiêu byte?', ['78', '74', '64', '60'], 1,
+    '14 + 20 + 8 + 32 = 74. FCS 4 byte đã bị HAL trừ; preamble/SFD không bao giờ tới phần mềm.'],
+  ['Vì sao ARP reply được gửi unicast còn ARP request gửi broadcast?', ['Vì reply quan trọng hơn', 'Người hỏi chưa biết MAC đích nên phải hỏi tất cả; người trả lời đã biết MAC người hỏi (trường SHA)', 'Vì switch không chuyển được broadcast hai lần'], 1,
+    'Request chứa SHA/SPA của người hỏi, nên bên trả lời có sẵn MAC đích.'],
+  ['PC gửi gói tới 8.8.8.8. MAC đích trong frame rời PC là gì?', ['MAC của máy chủ 8.8.8.8', 'MAC của gateway', 'FF:FF:FF:FF:FF:FF'], 1,
+    'Khác mạng: frame tới gateway, IP đích trong header vẫn là 8.8.8.8.'],
+  ['Một router giảm TTL của gói. Header checksum thì sao?', ['Không đổi, vì checksum chỉ tính trên địa chỉ', 'Phải tính lại, vì TTL nằm trong header', 'Bị đặt về 0'], 1,
+    'Header checksum bao toàn bộ header IPv4, kể cả TTL.'],
+  ['Trong dự án, icmp_input() của lwIP gửi echo reply với trường checksum bằng 0. Vì sao ping vẫn đúng?', ['Windows bỏ qua checksum ICMP', 'Descriptor Tx có CIC = 11: MAC tự tính và chèn checksum IPv4 và ICMP khi gửi', 'lwIP tính lại trong low_level_output()'], 1,
+    'CHECKSUM_GEN_* = 0 trong lwipopts.h, TxConfig.ChecksumCtrl = ETH_CHECKSUM_IPHDR_PAYLOAD_INSERT_PHDR_CALC trong ethernetif.c.'],
+  ['Bảng ARP của lwIP trong dự án nhớ được bao nhiêu máy, và một mục không được làm mới sống bao lâu?', ['4 máy, 20 phút', '10 máy, 5 phút', '256 máy, không giới hạn'], 1,
+    'ARP_TABLE_SIZE = 10, ARP_MAXAGE = 300 lần gọi etharp_tmr() mỗi giây.'],
+  ['Trong AUTOSAR, module nào quyết định frame có EtherType 0x0806 được giao cho TcpIp?', ['Eth Driver', 'EthIf, theo cấu hình frame owner (EthIfFrameType)', 'SoAd'], 1,
+    'EthIf phân luồng theo FrameType rồi gọi RxIndication của module sở hữu.'],
+]);
+
+initTocSpy();
+initProgress(5);
+</script>
+</body>
+</html>

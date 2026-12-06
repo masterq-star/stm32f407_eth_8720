@@ -47,6 +47,16 @@
 									<listOptionValue builtIn="false" value="../App"/>
 									<listOptionValue builtIn="false" value="../App/Common"/>
 									<listOptionValue builtIn="false" value="../App/Lessons"/>
+									<listOptionValue builtIn="false" value="../Bsw/General"/>
+									<listOptionValue builtIn="false" value="../Bsw/Mcal/Eth"/>
+									<listOptionValue builtIn="false" value="../Bsw/Ecual/EthTrcv"/>
+									<listOptionValue builtIn="false" value="../Bsw/Ecual/EthSwt"/>
+									<listOptionValue builtIn="false" value="../Bsw/Ecual/EthIf"/>
+									<listOptionValue builtIn="false" value="../Bsw/Services/EthSM"/>
+									<listOptionValue builtIn="false" value="../Bsw/Services/ComM"/>
+									<listOptionValue builtIn="false" value="../Bsw/Services/TcpIp"/>
+									<listOptionValue builtIn="false" value="../Bsw/Services/SoAd"/>
+									<listOptionValue builtIn="false" value="../Bsw/Services/PduR"/>
 									<listOptionValue builtIn="false" value="../LWIP/Target"/>
 									<listOptionValue builtIn="false" value="../Core/Inc"/>
 									<listOptionValue builtIn="false" value="../Middlewares/Third_Party/LwIP/src/include"/>
@@ -147,6 +157,16 @@
 									<listOptionValue builtIn="false" value="../App"/>
 									<listOptionValue builtIn="false" value="../App/Common"/>
 									<listOptionValue builtIn="false" value="../App/Lessons"/>
+									<listOptionValue builtIn="false" value="../Bsw/General"/>
+									<listOptionValue builtIn="false" value="../Bsw/Mcal/Eth"/>
+									<listOptionValue builtIn="false" value="../Bsw/Ecual/EthTrcv"/>
+									<listOptionValue builtIn="false" value="../Bsw/Ecual/EthSwt"/>
+									<listOptionValue builtIn="false" value="../Bsw/Ecual/EthIf"/>
+									<listOptionValue builtIn="false" value="../Bsw/Services/EthSM"/>
+									<listOptionValue builtIn="false" value="../Bsw/Services/ComM"/>
+									<listOptionValue builtIn="false" value="../Bsw/Services/TcpIp"/>
+									<listOptionValue builtIn="false" value="../Bsw/Services/SoAd"/>
+									<listOptionValue builtIn="false" value="../Bsw/Services/PduR"/>
 									<listOptionValue builtIn="false" value="../LWIP/Target"/>
 									<listOptionValue builtIn="false" value="../Core/Inc"/>
 									<listOptionValue builtIn="false" value="../Middlewares/Third_Party/LwIP/src/include"/>

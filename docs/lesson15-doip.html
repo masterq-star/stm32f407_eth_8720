@@ -1,0 +1,1145 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bài 15 · DoIP (ISO 13400-2)</title>
+<link rel="stylesheet" href="assets/style.css?v=3">
+<style>
+  .grid2 > * { min-width: 0; }
+  /* --- Ngan xep --- */
+  .stk { display: grid; gap: 4px; max-width: 560px; }
+  .stk div { display: flex; justify-content: space-between; gap: 10px; padding: 7px 12px; border-radius: 7px; background: var(--panel2); border: 1px solid var(--line); font-size: 13.5px; }
+  .stk div span { color: var(--muted); font-size: 12.5px; }
+  .stk div.hl { border-color: var(--amber); }
+  /* --- Bytes co mau --- */
+  .segs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+  .seg { border: 1px solid var(--line); border-radius: 7px; padding: 4px 7px 5px; background: #111827; min-width: 0; }
+  .seg small { display: block; font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+  .seg code { background: none; padding: 0; font-size: 13px; color: inherit; word-break: break-all; }
+  .seg.c-ver { border-color: #2b7cc0; color: #8fd0ff; }
+  .seg.c-inv { border-color: #6b4fb0; color: var(--violet); }
+  .seg.c-type { border-color: #6a5326; color: var(--amber); }
+  .seg.c-len { border-color: #8a3f6a; color: var(--pink); }
+  .seg.c-p0 { border-color: #2f5a46; color: var(--green); }
+  .seg.c-p1 { border-color: #2c5f66; color: #6fe3e0; }
+  .seg.c-uds { border-color: #7a6a2a; color: #ffe08a; }
+  .seg.c-bad { border-color: var(--red); color: var(--red); }
+  .fields { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); margin: 8px 0; }
+  .fields label { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; color: var(--muted); }
+  .fields input { width: 100%; }
+  .hexline { font-family: var(--mono); font-size: 13px; background: #0a0f18; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; word-break: break-all; }
+  textarea { font: 13px var(--mono); color: var(--text); background: #0d1320; border: 1px solid var(--line); border-radius: 7px; padding: 8px; width: 100%; min-height: 58px; resize: vertical; }
+  .verdict { margin-top: 8px; font-size: 14px; }
+  /* --- So do phien --- */
+  .seqwrap { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 14px; }
+  @media (max-width: 980px) { .seqwrap { grid-template-columns: 1fr; } }
+  .states { display: grid; gap: 5px; }
+  .states div { font-size: 12.5px; padding: 6px 10px; border-radius: 7px; background: var(--panel2); border: 1px solid var(--line); opacity: .45; transition: all .3s; }
+  .states div.on { opacity: 1; border-color: var(--amber); box-shadow: 0 0 0 3px rgba(255, 184, 77, .18); }
+  .states div.bad.on { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 107, 122, .2); }
+  .timers { margin-top: 10px; font-size: 12.5px; color: var(--muted); }
+  .timers b { color: var(--text); font-family: var(--mono); }
+  .msgbytes { margin-top: 10px; }
+  #seq-svg .arrow { transition: stroke-dashoffset .7s ease; }
+  /* --- Dong TCP --- */
+  .stream { display: flex; flex-wrap: wrap; gap: 3px; margin: 10px 0; }
+  .stream span { font-family: var(--mono); font-size: 12px; padding: 4px 5px; border-radius: 4px; background: #121a29; border: 1px solid var(--line); position: relative; transition: all .25s; }
+  .stream span.a { border-color: #2b7cc0; }
+  .stream span.b { border-color: #2f5a46; }
+  .stream span.got { background: #1d2638; color: var(--text); }
+  .stream span.now { outline: 2px solid var(--amber); }
+  .stream span.cut { margin-right: 12px; }
+  .stream span.cut::after { content: "|"; position: absolute; right: -10px; top: 2px; color: var(--amber); font-weight: 700; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-top: 10px; }
+  .stats div { background: var(--panel2); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; color: var(--muted); }
+  .stats b { display: block; color: var(--text); font-family: var(--mono); font-size: 14.5px; }
+  .log { font-family: var(--mono); font-size: 12.5px; background: #0a0f18; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; min-height: 60px; max-height: 190px; overflow-y: auto; }
+  .log div { padding: 1px 0; }
+  .log .okk { color: var(--green); } .log .err { color: var(--red); } .log .inf { color: var(--muted); }
+  /* --- UDS explorer --- */
+  .frames { display: grid; gap: 8px; margin-top: 10px; }
+  .frame { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: #0f1522; }
+  .frame .ttl { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .frame.dir-tx { border-left: 3px solid var(--accent); }
+  .frame.dir-rx { border-left: 3px solid var(--green); }
+  .frame.dir-neg { border-left: 3px solid var(--red); }
+  .frame.dir-none { border-left: 3px solid var(--muted); opacity: .8; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">Bài 15 · DoIP<small>Ethernet trong AUTOSAR</small></div>
+    <div class="progress"><div id="progress-bar"></div></div>
+    <small id="progress-label" style="color:var(--muted);font-size:12px"></small>
+    <nav>
+      <a href="#muc-tieu">Mục tiêu</a>
+      <a href="#vi-sao">1. DoIP để làm gì</a>
+      <a href="#header">2. Header chung và payload type</a>
+      <a href="#dia-chi">3. Địa chỉ logic, VIN, EID</a>
+      <a href="#phat-hien">4. Phát hiện xe qua UDP</a>
+      <a href="#routing">5. TCP và routing activation</a>
+      <a href="#phien">6. Một phiên hoàn chỉnh</a>
+      <a href="#uds">7. UDS chạy trên DoIP</a>
+      <a href="#dong-tcp">8. Ghép message từ dòng TCP</a>
+      <a href="#autosar">9. Liên hệ AUTOSAR</a>
+      <a href="#bai-tap">10. Bài tập trên mạch</a>
+      <a href="#trac-nghiem">11. Tự kiểm tra</a>
+    </nav>
+    <a class="back" href="index.html">← Về lộ trình</a>
+  </aside>
+
+<main>
+  <span class="tag">Phần C · Giao thức ô tô</span><span class="tag">~3 giờ</span><span class="tag">cần bài 6 (UDP/TCP raw API), bài 12 (SoAd, PduR)</span>
+  <h1>Bài 15: DoIP (ISO 13400-2)</h1>
+  <p class="lead">Máy chẩn đoán cắm vào xe qua cổng Ethernet, tìm ra các ECU, mở kết nối TCP rồi gửi lệnh UDS. Giao thức làm việc đó là DoIP (Diagnostics over IP). Trong bài này board STM32 sẽ đóng vai một ECU có DoIP, còn PC đóng vai máy chẩn đoán.</p>
+
+  <section id="muc-tieu" class="card note">
+    <b>Sau bài này bạn sẽ:</b>
+    <ul style="margin:6px 0 0">
+      <li>Đọc và tự ghép được header DoIP 8 byte cùng payload của các message chính.</li>
+      <li>Hiểu trình tự của một phiên: vehicle announcement, vehicle identification, kết nối TCP, routing activation, diagnostic message, alive check.</li>
+      <li>Biết các mã NACK, mã trả lời routing activation và các bộ định thời (T_TCP_Initial_Inactivity, T_TCP_General_Inactivity...).</li>
+      <li>Gửi được các request UDS cơ bản (0x10, 0x3E, 0x22, 0x2E) và đọc được negative response 0x7F với NRC.</li>
+      <li>Viết được một DoIP entity tối giản trên lwIP raw API, xử lý đúng việc header bị cắt giữa hai segment TCP.</li>
+      <li>Biết phần việc này trong AUTOSAR do những module nào làm: SoAd, DoIP, PduR, Dcm.</li>
+    </ul>
+  </section>
+
+  <!-- ============ 1. Vi sao ============ -->
+  <h2 id="vi-sao">1. DoIP để làm gì</h2>
+  <p>Chẩn đoán xe dùng giao thức <b>UDS</b> (Unified Diagnostic Services, ISO 14229-1). UDS chỉ định nghĩa nội dung lệnh, ví dụ <code>22 F1 90</code> nghĩa là "đọc số VIN". Nó không quy định lệnh đi qua đường truyền nào. Trên CAN, UDS đi qua lớp vận chuyển ISO-TP (ISO 15765-2), mỗi frame chỉ mang tối đa 8 byte. Nạp lại phần mềm vài chục MB qua CAN 500 kbit/s mất rất lâu.</p>
+  <p><b>DoIP</b> (ISO 13400) đưa UDS lên TCP/IP. Phần 2 của chuẩn (ISO 13400-2) định nghĩa lớp vận chuyển và lớp mạng: một header nhỏ, cách tìm xe trên mạng, cách mở "đường" tới ECU và cách bọc message UDS. Với Ethernet 100 Mbit/s, việc nạp phần mềm nhanh hơn CAN rất nhiều lần.</p>
+  <div class="grid2">
+    <div class="card tight">
+      <div class="demo-title">Ngăn xếp chẩn đoán qua Ethernet</div>
+      <div class="stk">
+        <div>UDS: <code>22 F1 90</code> → <code>62 F1 90 ...</code><span>ISO 14229-1</span></div>
+        <div class="hl"><b>DoIP</b>: header 8 byte + địa chỉ logic<span>ISO 13400-2</span></div>
+        <div>UDP 13400 (tìm xe) · TCP 13400 (chẩn đoán)<span>bài 6</span></div>
+        <div>IPv4 (hoặc IPv6), DHCP / AutoIP<span>bài 5, 7</span></div>
+        <div>Ethernet 100BASE-TX hoặc 100BASE-T1<span>bài 1–3</span></div>
+      </div>
+    </div>
+    <div class="card tight">
+      <div class="demo-title">Các vai trong DoIP</div>
+      <ul style="margin:4px 0 0;padding-left:18px;font-size:14px">
+        <li><b>External test equipment</b> (tester): máy chẩn đoán, ở đây là PC chạy <code>tools/lesson15_doip_tester.py</code>.</li>
+        <li><b>DoIP entity</b>: thiết bị trong xe hiểu DoIP. Có hai loại: <b>DoIP gateway</b> (chuyển tiếp UDS tới các ECU nằm sau nó, thường qua CAN) và <b>DoIP node</b> (tự xử lý UDS).</li>
+        <li><b>DoIP edge node</b>: entity nối trực tiếp với cổng chẩn đoán của xe, thường chính là gateway.</li>
+        <li>Board của chúng ta là một <b>DoIP node</b>, IP <code>192.168.0.110</code>.</li>
+      </ul>
+    </div>
+  </div>
+  <table>
+    <tr><th>Cổng</th><th>Giao thức</th><th>Dùng cho</th></tr>
+    <tr><td class="mono">13400</td><td>UDP (UDP_DISCOVERY)</td><td>Tìm xe: vehicle announcement, vehicle identification, entity status, power mode.</td></tr>
+    <tr><td class="mono">13400</td><td>TCP (TCP_DATA)</td><td>Routing activation, alive check, diagnostic message mang UDS.</td></tr>
+    <tr><td class="mono">3496</td><td>TCP + TLS</td><td>Bản ISO 13400-2:2019 thêm cổng có mã hóa TLS. Chỉ nhắc để biết, bài này không dùng.</td></tr>
+  </table>
+
+  <!-- ============ 2. Header ============ -->
+  <h2 id="header">2. Header chung và payload type</h2>
+  <p>Mọi message DoIP, dù đi trên UDP hay TCP, đều bắt đầu bằng cùng một <b>generic DoIP header</b> 8 byte. Mọi trường nhiều byte đều theo thứ tự <b>big-endian</b> (byte cao trước).</p>
+  <table>
+    <tr><th>Byte</th><th>Trường</th><th>Giá trị</th></tr>
+    <tr><td class="mono">0</td><td>Protocol version</td><td><code>0x02</code> = ISO 13400-2:2012, <code>0x03</code> = ISO 13400-2:2019 (<code>0x01</code> là bản nháp 2010). Riêng vehicle identification request được dùng <code>0xFF</code> nghĩa là "version mặc định", vì tester chưa biết xe dùng bản nào.</td></tr>
+    <tr><td class="mono">1</td><td>Inverse protocol version</td><td>Đảo bit của byte 0: <code>0x02</code> → <code>0xFD</code>, <code>0xFF</code> → <code>0x00</code>. Cặp byte này giúp phát hiện ngay dữ liệu rác hoặc lệch khung.</td></tr>
+    <tr><td class="mono">2–3</td><td>Payload type</td><td>Loại message (bảng dưới).</td></tr>
+    <tr><td class="mono">4–7</td><td>Payload length</td><td>Số byte payload ngay sau header, <b>không</b> tính 8 byte header.</td></tr>
+  </table>
+  <table>
+    <tr><th>Payload type</th><th>Tên</th><th>Chiều · cổng</th><th>Payload</th></tr>
+    <tr><td class="mono">0x0000</td><td>Generic DoIP header NACK</td><td>entity → tester · UDP/TCP</td><td>mã NACK (1)</td></tr>
+    <tr><td class="mono">0x0001</td><td>Vehicle identification request</td><td>tester → xe · UDP</td><td>không có</td></tr>
+    <tr><td class="mono">0x0002</td><td>Vehicle identification request with EID</td><td>tester → xe · UDP</td><td>EID (6)</td></tr>
+    <tr><td class="mono">0x0003</td><td>Vehicle identification request with VIN</td><td>tester → xe · UDP</td><td>VIN (17)</td></tr>
+    <tr><td class="mono">0x0004</td><td>Vehicle announcement / identification response</td><td>entity → tester · UDP</td><td>VIN (17) · logical address (2) · EID (6) · GID (6) · further action (1) · VIN/GID sync status (1, tùy chọn)</td></tr>
+    <tr><td class="mono">0x0005</td><td>Routing activation request</td><td>tester → entity · TCP</td><td>source address (2) · activation type (1) · reserved ISO (4) · OEM (4, tùy chọn)</td></tr>
+    <tr><td class="mono">0x0006</td><td>Routing activation response</td><td>entity → tester · TCP</td><td>địa chỉ tester (2) · địa chỉ entity (2) · response code (1) · reserved (4) · OEM (4, tùy chọn)</td></tr>
+    <tr><td class="mono">0x0007</td><td>Alive check request</td><td>entity → tester · TCP</td><td>không có</td></tr>
+    <tr><td class="mono">0x0008</td><td>Alive check response</td><td>tester → entity · TCP</td><td>source address (2)</td></tr>
+    <tr><td class="mono">0x4001</td><td>DoIP entity status request</td><td>tester → entity · UDP</td><td>không có</td></tr>
+    <tr><td class="mono">0x4002</td><td>DoIP entity status response</td><td>entity → tester · UDP</td><td>node type (1) · số socket TCP tối đa (1) · số socket đang mở (1) · max data size (4, tùy chọn)</td></tr>
+    <tr><td class="mono">0x4003</td><td>Diagnostic power mode information request</td><td>tester → entity · UDP</td><td>không có</td></tr>
+    <tr><td class="mono">0x4004</td><td>Diagnostic power mode information response</td><td>entity → tester · UDP</td><td>power mode (1): 0x00 not ready, 0x01 ready, 0x02 not supported</td></tr>
+    <tr><td class="mono">0x8001</td><td>Diagnostic message</td><td>hai chiều · TCP</td><td>source address (2) · target address (2) · dữ liệu UDS</td></tr>
+    <tr><td class="mono">0x8002</td><td>Diagnostic message positive acknowledgement</td><td>entity → tester · TCP</td><td>SA (2) · TA (2) · ACK code 0x00 (1) · message trước đó (tùy chọn)</td></tr>
+    <tr><td class="mono">0x8003</td><td>Diagnostic message negative acknowledgement</td><td>entity → tester · TCP</td><td>SA (2) · TA (2) · NACK code (1) · message trước đó (tùy chọn)</td></tr>
+  </table>
+  <div class="grid2">
+    <div class="card tight">
+      <div class="demo-title">Mã generic header NACK (0x0000)</div>
+      <table>
+        <tr><td class="mono">0x00</td><td>Incorrect pattern format: sai version hoặc inverse version. <b>Đóng socket.</b></td></tr>
+        <tr><td class="mono">0x01</td><td>Unknown payload type: bỏ message, giữ socket.</td></tr>
+        <tr><td class="mono">0x02</td><td>Message too large: lớn hơn mức entity xử lý được.</td></tr>
+        <tr><td class="mono">0x03</td><td>Out of memory: lúc này không đủ bộ nhớ.</td></tr>
+        <tr><td class="mono">0x04</td><td>Invalid payload length: độ dài không hợp với loại message. <b>Đóng socket.</b></td></tr>
+      </table>
+    </div>
+    <div class="card tight">
+      <div class="demo-title">Thứ tự kiểm tra header (ISO 13400-2)</div>
+      <ol style="margin:4px 0 0;padding-left:18px;font-size:14px">
+        <li>Version có hỗ trợ và byte 1 đúng là đảo bit của byte 0? Sai → NACK 0x00.</li>
+        <li>Payload type có hỗ trợ? Sai → NACK 0x01.</li>
+        <li>Payload length vượt mức tối đa? → NACK 0x02.</li>
+        <li>Hiện có đủ bộ nhớ để nhận? Không → NACK 0x03.</li>
+        <li>Payload length có hợp lệ cho loại message này? Sai → NACK 0x04.</li>
+      </ol>
+      <p style="font-size:13.5px;color:var(--muted);margin:6px 0 0">Hàm <code>HeaderCheck()</code> trong <code>l15_doip.c</code> làm đúng thứ tự này (board không có bước 4 vì bộ đệm cấp tĩnh).</p>
+    </div>
+  </div>
+
+  <div class="demo">
+    <div class="demo-title">Minh họa 1 · Ghép và giải mã message DoIP ở mức byte</div>
+    <div class="controls">
+      <label>Payload type <select id="b-type"></select></label>
+      <label>Version <select id="b-ver"><option value="2">0x02 (2012)</option><option value="3">0x03 (2019)</option><option value="255">0xFF (mặc định, chỉ cho 0x0001–0x0003)</option></select></label>
+    </div>
+    <div class="fields" id="b-fields"></div>
+    <div class="segs" id="b-segs"></div>
+    <div class="hexline" id="b-hex"></div>
+    <table id="b-table"><thead><tr><th>Offset</th><th>Trường</th><th>Byte</th><th>Ý nghĩa</th></tr></thead><tbody></tbody></table>
+    <div class="controls"><button id="b-to-dec">Chuyển sang bộ giải mã ↓</button></div>
+    <hr style="border:0;border-top:1px solid var(--line);margin:14px 0">
+    <div class="demo-title">Bộ giải mã: dán byte hex (từ Wireshark, từ tool Python...)</div>
+    <textarea id="d-in" spellcheck="false">02 FD 80 01 00 00 00 07 0E 80 10 01 22 F1 90</textarea>
+    <div class="controls">
+      <label>Nhận qua <select id="d-tr"><option value="tcp">TCP</option><option value="udp">UDP</option></select></label>
+      <button data-dx="FF 00 00 01 00 00 00 00|udp">Vehicle ident. request</button>
+      <button data-dx="02 FD 00 05 00 00 00 07 0E 80 00 00 00 00 00|tcp">Routing activation</button>
+      <button data-dx="02 FD 80 01 00 00 00 07 10 01 0E 80 7F 2E 7F|tcp">UDS âm</button>
+      <button data-dx="02 FC 80 01 00 00 00 07 0E 80 10 01 22 F1 90|tcp">Sai inverse</button>
+      <button data-dx="02 FD 00 05 00 00 00 05 0E 80 00 00 00|tcp">Sai độ dài</button>
+      <button data-dx="02 FD 80 01 00 00 00 07 0E 80 10 01 22|tcp">Chưa trọn</button>
+    </div>
+    <div class="segs" id="d-segs"></div>
+    <table id="d-table"><thead><tr><th>Offset</th><th>Trường</th><th>Byte</th><th>Ý nghĩa</th></tr></thead><tbody></tbody></table>
+    <div class="caption" id="d-cap">Bộ giải mã kiểm tra header theo đúng thứ tự của chuẩn rồi tách từng trường của payload.</div>
+  </div>
+
+  <!-- ============ 3. Dia chi ============ -->
+  <h2 id="dia-chi">3. Địa chỉ logic, VIN, EID</h2>
+  <p>IP chỉ đưa gói tới đúng thiết bị. Bên trong DoIP còn một lớp địa chỉ nữa: <b>logical address</b> 16 bit. Mỗi ECU có một địa chỉ (target address, TA), mỗi tester cũng có một địa chỉ (source address, SA). Nhờ vậy một gateway có một IP vẫn chuyển được UDS tới hàng chục ECU nằm sau nó trên CAN.</p>
+  <div class="grid2">
+    <div class="card tight">
+      <div class="demo-title">Dải địa chỉ (tóm tắt theo ISO 13400-2)</div>
+      <table>
+        <tr><td class="mono">0x0001–0x0DFF</td><td>ECU, do hãng xe tự gán</td></tr>
+        <tr><td class="mono">0x0E00–0x0FFF</td><td>Dành cho tester. Ví dụ hay gặp: <code>0x0E00</code>, <code>0x0E80</code></td></tr>
+        <tr><td class="mono">0x1000–0x7FFF</td><td>ECU, do hãng xe tự gán</td></tr>
+        <tr><td class="mono">0xE000–0xE3FF</td><td>Địa chỉ chức năng (functional) theo luật OBD</td></tr>
+        <tr><td class="mono">0xE400–0xEFFF</td><td>Địa chỉ chức năng do hãng xe định nghĩa</td></tr>
+      </table>
+      <p style="font-size:13px;color:var(--muted);margin:4px 0 0">Các dải còn lại là reserved. Mỗi hãng xe có quy ước chi tiết riêng trong dải được phép.</p>
+    </div>
+    <div class="card tight">
+      <div class="demo-title">Cấu hình của board trong bài</div>
+      <table>
+        <tr><td>Logical address ECU</td><td class="mono">0x1001</td></tr>
+        <tr><td>Địa chỉ functional</td><td class="mono">0xE400</td></tr>
+        <tr><td>Tester được chấp nhận</td><td class="mono">0x0E00–0x0FFF (tool dùng 0x0E80)</td></tr>
+        <tr><td>VIN (giả)</td><td class="mono">WSTM32F4LAN872001</td></tr>
+        <tr><td>EID = GID</td><td class="mono">00:80:E1:00:00:00 (MAC)</td></tr>
+        <tr><td>Số socket TCP</td><td class="mono">1</td></tr>
+      </table>
+    </div>
+  </div>
+  <ul>
+    <li><b>VIN</b> (Vehicle Identification Number) có đúng 17 ký tự, không dùng các chữ I, O, Q để khỏi nhầm với số 1 và 0. VIN của board là giả, chỉ cần đúng 17 ký tự ASCII.</li>
+    <li><b>EID</b> (Entity ID) 6 byte, định danh một DoIP entity. Chuẩn gợi ý dùng địa chỉ MAC, nên board dùng luôn <code>00:80:E1:00:00:00</code> (lấy từ <code>gnetif.hwaddr</code>, gốc ở <code>heth.Init.MACAddr</code>).</li>
+    <li><b>GID</b> (Group ID) 6 byte, định danh nhóm entity trong một xe, thường do gateway chọn. Board đứng một mình nên đặt GID = EID.</li>
+    <li><b>Địa chỉ functional</b> dùng để gửi một request tới nhiều ECU cùng lúc, ví dụ TesterPresent cho cả xe.</li>
+  </ul>
+
+  <!-- ============ 4. Phat hien ============ -->
+  <h2 id="phat-hien">4. Phát hiện xe qua UDP</h2>
+  <p>Tester cắm vào xe chưa biết IP của ai. Có hai cách để hai bên biết nhau, cả hai đều qua UDP 13400:</p>
+  <div class="grid2">
+    <div class="card tight">
+      <b>Xe tự giới thiệu: vehicle announcement.</b> Ngay khi có IP (DHCP xong hoặc AutoIP), entity chờ ngẫu nhiên 0 đến <code>A_DoIP_Announce_Wait</code> (500 ms) rồi gửi message 0x0004 <b>broadcast</b> tới cổng 13400, lặp lại <code>A_DoIP_Announce_Num</code> = <b>3</b> lần, cách nhau <code>A_DoIP_Announce_Interval</code> = <b>500 ms</b>. Thời gian chờ ngẫu nhiên giúp nhiều ECU cùng có IP không broadcast trùng một lúc.
+    </div>
+    <div class="card tight">
+      <b>Tester hỏi: vehicle identification request.</b> Tester gửi 0x0001 (tới mọi xe), 0x0002 (chỉ entity có EID này) hoặc 0x0003 (chỉ xe có VIN này), broadcast hoặc unicast, từ một cổng UDP tạm. Entity khớp điều kiện trả lời 0x0004 <b>unicast về đúng IP và cổng nguồn</b> của tester. Tester thường chờ trả lời trong <code>A_DoIP_Ctrl</code> = 2 s.
+    </div>
+  </div>
+  <p>Byte <b>further action</b> trong 0x0004 báo tester có cần làm thêm gì không: <code>0x00</code> là không cần, <code>0x10</code> là cần routing activation để kích hoạt "central security" (bảo mật tập trung), các giá trị lớn hơn do hãng xe dùng. Byte cuối <b>VIN/GID sync status</b> là tùy chọn, chỉ entity làm nhiệm vụ đồng bộ VIN/GID mới gửi. Board không gửi byte này, nên payload dài <b>32</b> byte.</p>
+  <div class="card note tight">Trên board, việc "đã có IP" được phát hiện trong <code>L15_MainFunction()</code>: so địa chỉ trong <code>gnetif</code> với lần trước, và kiểm tra <code>netif_is_up()</code> và <code>netif_is_link_up()</code>. IP đổi từ 0 sang 192.168.0.110 thì bắt đầu chuỗi 3 announcement. Gói được gửi bằng <code>udp_sendto_if(..., IP_ADDR_BROADCAST, 13400, &amp;gnetif)</code>, tức tới 255.255.255.255.</div>
+
+  <!-- ============ 5. Routing ============ -->
+  <h2 id="routing">5. TCP và routing activation</h2>
+  <p>Biết IP rồi, tester mở kết nối TCP tới cổng 13400. Kết nối TCP xong <b>chưa</b> gửi UDS được. Tester phải gửi <b>routing activation request</b> (0x0005) để khai báo địa chỉ của mình. Entity kiểm tra: địa chỉ có được phép không, loại activation có hỗ trợ không, socket này đã đăng ký tester khác chưa. Nếu được thì trả mã <code>0x10</code> và từ đó socket ở trạng thái <b>registered</b>: diagnostic message mới được chuyển tới ứng dụng chẩn đoán.</p>
+  <div class="grid2">
+    <div class="card tight">
+      <div class="demo-title">Activation type (byte thứ 3 của 0x0005)</div>
+      <table>
+        <tr><td class="mono">0x00</td><td>Default</td></tr>
+        <tr><td class="mono">0x01</td><td>WWH-OBD (chẩn đoán theo luật)</td></tr>
+        <tr><td class="mono">0xE0</td><td>Central security</td></tr>
+        <tr><td class="mono">khác</td><td>Reserved hoặc OEM-specific</td></tr>
+      </table>
+      <p style="font-size:13px;color:var(--muted);margin:4px 0 0">Board nhận 0x00 và 0x01, loại khác trả mã 0x06.</p>
+    </div>
+    <div class="card tight">
+      <div class="demo-title">Response code (byte thứ 5 của 0x0006)</div>
+      <table>
+        <tr><td class="mono">0x00</td><td>Từ chối: source address không được biết</td></tr>
+        <tr><td class="mono">0x01</td><td>Từ chối: mọi socket đã được dùng</td></tr>
+        <tr><td class="mono">0x02</td><td>Từ chối: SA khác SA đã đăng ký trên socket này</td></tr>
+        <tr><td class="mono">0x03</td><td>Từ chối: SA đã đăng ký trên socket khác</td></tr>
+        <tr><td class="mono">0x04</td><td>Từ chối: thiếu xác thực</td></tr>
+        <tr><td class="mono">0x05</td><td>Từ chối: xác nhận bị từ chối</td></tr>
+        <tr><td class="mono">0x06</td><td>Từ chối: activation type không hỗ trợ</td></tr>
+        <tr><td class="mono" style="color:var(--green)">0x10</td><td><b>Routing activation thành công</b></td></tr>
+        <tr><td class="mono">0x11</td><td>Sẽ kích hoạt, cần xác nhận thêm</td></tr>
+      </table>
+    </div>
+  </div>
+  <p>Khi đã registered, mỗi diagnostic message (0x8001) tester gửi sẽ được entity trả <b>ACK 0x8002</b> trước (nghĩa là "đã nhận, đang chuyển tới ECU đích"), rồi mới tới message 0x8001 chứa phản hồi UDS. Nếu không chuyển được thì entity trả <b>NACK 0x8003</b>:</p>
+  <table>
+    <tr><th>NACK code</th><th>Ý nghĩa</th><th>Trên board khi nào</th></tr>
+    <tr><td class="mono">0x02</td><td>Invalid source address</td><td>SA chưa routing activation trên socket này. Board đóng socket sau NACK.</td></tr>
+    <tr><td class="mono">0x03</td><td>Unknown target address</td><td>TA không phải 0x1001 hoặc 0xE400.</td></tr>
+    <tr><td class="mono">0x04</td><td>Diagnostic message too large</td><td>Dữ liệu UDS dài hơn 255 byte.</td></tr>
+    <tr><td class="mono">0x05</td><td>Out of memory</td><td>Không dùng.</td></tr>
+    <tr><td class="mono">0x06–0x08</td><td>Target unreachable, unknown network, transport protocol error</td><td>Dành cho gateway khi ECU phía sau (ví dụ trên CAN) không trả lời.</td></tr>
+  </table>
+  <div class="demo-title" style="margin-top:18px">Các bộ định thời chính (giá trị mặc định trong ISO 13400-2)</div>
+  <table>
+    <tr><th>Tên</th><th>Giá trị</th><th>Ý nghĩa</th></tr>
+    <tr><td><code>A_DoIP_Announce_Wait</code></td><td>0–500 ms ngẫu nhiên</td><td>Chờ trước announcement đầu tiên.</td></tr>
+    <tr><td><code>A_DoIP_Announce_Interval</code> / <code>_Num</code></td><td>500 ms / 3 lần</td><td>Khoảng cách và số lần announcement.</td></tr>
+    <tr><td><code>A_DoIP_Ctrl</code></td><td>2 s</td><td>Tester chờ trả lời các request điều khiển (vehicle identification...).</td></tr>
+    <tr><td><code>A_DoIP_Diagnostic_Message</code></td><td>50 ms</td><td>Hạn để entity gửi ACK/NACK cho một diagnostic message.</td></tr>
+    <tr><td><code>T_TCP_Initial_Inactivity</code></td><td>2 s</td><td>Mở TCP xong mà không routing activation trong thời gian này thì entity đóng socket.</td></tr>
+    <tr><td><code>T_TCP_General_Inactivity</code></td><td>5 phút</td><td>Socket đã registered mà không có dữ liệu trong 5 phút thì đóng.</td></tr>
+    <tr><td><code>T_TCP_Alive_Check</code></td><td>500 ms</td><td>Entity gửi alive check request, tester phải trả 0x0008 trong thời gian này.</td></tr>
+  </table>
+  <div class="card warn tight"><b>Alive check dùng khi nào?</b> Theo chuẩn, khi tester mới kết nối mà mọi socket đã bận, entity gửi alive check tới các socket cũ. Socket nào không trả lời thì bị đóng để nhường chỗ. Như vậy một tester bị rút cáp không chiếm socket mãi. Board của bài chỉ có 1 socket và làm bản đơn giản: kết nối thứ hai bị từ chối ngay (RST); alive check chỉ gửi khi bạn ra lệnh <code>l15_cmd = 2</code>.</div>
+
+  <!-- ============ 6. Phien ============ -->
+  <h2 id="phien">6. Một phiên hoàn chỉnh</h2>
+  <p>Ghép các phần trên lại. Chọn kịch bản rồi bấm <b>Bước tiếp</b> hoặc <b>Chạy hết</b>. Bên phải là trạng thái của DoIP entity (board) và các bộ định thời đang chạy.</p>
+  <div class="demo">
+    <div class="demo-title">Minh họa 2 · Trình tự một phiên DoIP giữa PC và board</div>
+    <div class="controls">
+      <label>Kịch bản <select id="q-scn">
+        <option value="ok">Bình thường: tìm xe, đọc VIN, alive check</option>
+        <option value="nora">Quên routing activation: hết T_TCP_Initial_Inactivity</option>
+        <option value="badsa">Gửi UDS trước khi routing activation</option>
+        <option value="alive">Tester không trả lời alive check</option>
+      </select></label>
+      <button id="q-reset">↺ Làm lại</button>
+      <button id="q-prev">‹ Lùi</button>
+      <button id="q-next">Bước tiếp ›</button>
+      <button class="primary" id="q-play">▶ Chạy hết</button>
+    </div>
+    <div class="seqwrap">
+      <div class="svg-scroll"><svg id="seq-svg" viewBox="0 0 640 560" style="min-width:560px;width:100%"></svg></div>
+      <div>
+        <div class="demo-title">Trạng thái DoIP entity</div>
+        <div class="states" id="q-states"></div>
+        <div class="timers" id="q-timers"></div>
+      </div>
+    </div>
+    <div class="msgbytes"><div class="segs" id="q-bytes"></div></div>
+    <div class="caption" id="q-cap">Bấm <b>Bước tiếp</b>.</div>
+  </div>
+
+  <!-- ============ 7. UDS ============ -->
+  <h2 id="uds">7. UDS chạy trên DoIP</h2>
+  <p>DoIP chỉ là "phong bì". Bên trong diagnostic message là request UDS. Byte đầu là <b>SID</b> (service identifier). Phản hồi dương có SID cộng thêm <code>0x40</code>. Phản hồi âm luôn có dạng <code>7F &lt;SID&gt; &lt;NRC&gt;</code>.</p>
+  <div class="grid2">
+    <div class="card tight">
+      <div class="demo-title">Các service board hỗ trợ</div>
+      <table>
+        <tr><th>SID</th><th>Tên</th><th>Ví dụ</th></tr>
+        <tr><td class="mono">0x10</td><td>DiagnosticSessionControl</td><td><code>10 03</code> → <code>50 03 00 32 01 F4</code></td></tr>
+        <tr><td class="mono">0x3E</td><td>TesterPresent</td><td><code>3E 00</code> → <code>7E 00</code></td></tr>
+        <tr><td class="mono">0x22</td><td>ReadDataByIdentifier</td><td><code>22 F1 90</code> → <code>62 F1 90</code> + 17 byte VIN</td></tr>
+        <tr><td class="mono">0x2E</td><td>WriteDataByIdentifier</td><td><code>2E 01 01 11 22 33 44</code> → <code>6E 01 01</code></td></tr>
+      </table>
+      <p style="font-size:13.5px;margin:6px 0 0">Response <code>50 03 00 32 01 F4</code>: session 0x03, <b>P2server_max</b> = 0x0032 = 50 ms (đơn vị 1 ms), <b>P2*server_max</b> = 0x01F4 × 10 ms = 5000 ms. Đó là thời gian tối đa ECU hứa sẽ trả lời, và thời gian tối đa sau khi đã báo "đang xử lý" (NRC 0x78).</p>
+    </div>
+    <div class="card tight">
+      <div class="demo-title">DID board có</div>
+      <table>
+        <tr><td class="mono">0xF190</td><td>VIN, 17 byte ASCII</td></tr>
+        <tr><td class="mono">0xF18C</td><td>ECU serial number: <code>SN-F407-000001</code></td></tr>
+        <tr><td class="mono">0x0100</td><td>Bộ đếm diagnostic message đã nhận (4 byte, <code>l15_diag_rx</code>)</td></tr>
+        <tr><td class="mono">0x0101</td><td>Dữ liệu người dùng 4 byte (<code>l15_user_data</code>). Đọc lúc nào cũng được, ghi chỉ trong extended session</td></tr>
+        <tr><td class="mono">0xF186</td><td>Active diagnostic session: <b>bài tập 15.4</b>, ban đầu chưa có</td></tr>
+      </table>
+    </div>
+  </div>
+  <table>
+    <tr><th>NRC</th><th>Tên</th><th>Board trả khi</th></tr>
+    <tr><td class="mono">0x11</td><td>serviceNotSupported</td><td>SID không có trong danh sách, ví dụ <code>11 01</code> (ECUReset)</td></tr>
+    <tr><td class="mono">0x12</td><td>subFunctionNotSupported</td><td><code>10 02</code> (programming session), <code>3E 01</code></td></tr>
+    <tr><td class="mono">0x13</td><td>incorrectMessageLengthOrInvalidFormat</td><td>Sai độ dài, ví dụ <code>22 F1</code></td></tr>
+    <tr><td class="mono">0x14</td><td>responseTooLong</td><td>Đọc nhiều DID cùng lúc vượt 64 byte</td></tr>
+    <tr><td class="mono">0x22</td><td>conditionsNotCorrect</td><td>Board không dùng. ECU thật hay trả khi điều kiện xe không cho phép (ví dụ xe đang chạy)</td></tr>
+    <tr><td class="mono">0x31</td><td>requestOutOfRange</td><td>DID không hỗ trợ, ví dụ <code>22 12 34</code></td></tr>
+    <tr><td class="mono">0x33</td><td>securityAccessDenied</td><td>Board không dùng. Cần SecurityAccess (0x27) trước</td></tr>
+    <tr><td class="mono">0x78</td><td>responsePending</td><td>Board không dùng. ECU báo "đã nhận, cần thêm thời gian"</td></tr>
+    <tr><td class="mono">0x7F</td><td>serviceNotSupportedInActiveSession</td><td><code>2E</code> khi đang ở default session</td></tr>
+  </table>
+  <div class="card note tight">
+    <b>Ba quy tắc UDS hay bị quên.</b>
+    <ol style="margin:4px 0 0">
+      <li><b>Bit suppressPosRspMsgIndicationBit</b> (bit 7 của sub-function): <code>3E 80</code> nghĩa là "đừng trả lời nếu thành công". Qua DoIP, tester vẫn nhận ACK 0x8002, chỉ không có 0x8001 phản hồi.</li>
+      <li><b>S3 server timer</b> (ISO 14229-2) = 5 s: ở session khác default mà không nhận request nào trong 5 s, ECU tự về default session. Tester giữ session bằng cách gửi <code>3E 80</code> định kỳ.</li>
+      <li><b>Request functional</b> (TA = 0xE400): ECU không gửi NRC 0x11, 0x12, 0x31, 0x7E, 0x7F để tránh hàng loạt ECU cùng báo "không hỗ trợ".</li>
+    </ol>
+  </div>
+
+  <div class="demo">
+    <div class="demo-title">Minh họa 3 · Thử request UDS với board ảo (cùng logic với l15_doip.c)</div>
+    <div class="controls">
+      <label>Request <select id="u-pre"></select></label>
+      <label>hoặc hex <input class="mono" id="u-hex" size="22" value="22 F1 90"></label>
+      <label><input type="checkbox" id="u-func"> TA = 0xE400 (functional)</label>
+      <label><input type="checkbox" id="u-todo"> Đã làm TODO F186</label>
+      <button class="primary" id="u-send">Gửi</button>
+      <button id="u-wait">Chờ 6 s (S3)</button>
+    </div>
+    <div class="stats">
+      <div>Session hiện tại<b id="u-sess">0x01 default</b></div>
+      <div>DID 0x0101<b id="u-ud">0x12345678</b></div>
+      <div>Bộ đếm DID 0x0100<b id="u-cnt">0</b></div>
+    </div>
+    <div class="frames" id="u-frames"></div>
+    <div class="caption" id="u-cap">Chọn một request hoặc gõ hex rồi bấm <b>Gửi</b>. Thử <code>2E 01 01 ...</code> trước và sau <code>10 03</code>.</div>
+  </div>
+
+  <!-- ============ 8. Dong TCP ============ -->
+  <h2 id="dong-tcp">8. Ghép message từ dòng TCP</h2>
+  <p>UDP giữ ranh giới datagram: mỗi lần nhận là đúng một message DoIP. TCP thì không. TCP là một <b>dòng byte</b>: một lần <code>recv</code> có thể chứa nửa header, hoặc một message rưỡi, hoặc ba message dính nhau. Đây là lỗi phổ biến nhất khi tự viết DoIP. Code chạy đúng khi thử trên bàn (mỗi lệnh một segment) nhưng hỏng khi tester gửi nhanh hoặc mạng chậm.</p>
+  <div class="demo">
+    <div class="demo-title">Minh họa 4 · Hai message liền nhau, cắt thành các segment TCP</div>
+    <div class="controls">
+      <label>Cách cắt <select id="t-cut">
+        <option value="one">Cả 2 message trong 1 segment</option>
+        <option value="msg" selected>Mỗi message 1 segment (trường hợp "đẹp")</option>
+        <option value="hdr">Cắt ngang header</option>
+        <option value="small">Mỗi segment 5 byte</option>
+        <option value="rand">Ngẫu nhiên</option>
+      </select></label>
+      <button id="t-reset">↺ Làm lại</button>
+      <button class="primary" id="t-next">Segment tiếp ›</button>
+    </div>
+    <div class="stream" id="t-stream"></div>
+    <div class="grid2">
+      <div>
+        <div class="demo-title">Bộ ghép trong l15_doip.c (Feed)</div>
+        <div class="stats">
+          <div>s_hdrFill<b id="t-hf">0</b></div>
+          <div>s_inPayload<b id="t-ip">0</b></div>
+          <div>s_payLen<b id="t-pl">0</b></div>
+          <div>s_payFill<b id="t-pf">0</b></div>
+        </div>
+        <div class="log" id="t-log1"></div>
+      </div>
+      <div>
+        <div class="demo-title">Code ngây thơ: coi mỗi pbuf là một message</div>
+        <div class="log" id="t-log2" style="margin-top:10px"></div>
+      </div>
+    </div>
+    <div class="caption" id="t-cap">Message A: <code>22 F1 90</code> (15 byte), message B: <code>3E 00</code> (14 byte). Bấm <b>Segment tiếp</b>.</div>
+  </div>
+  <div class="card warn">
+    <b>Quy tắc lwIP raw API dùng trong bài (đã học ở bài 6):</b>
+    <ul style="margin:4px 0 0">
+      <li>Trong callback <code>recv</code>: <code>p == NULL</code> nghĩa là phía kia đã đóng (FIN). Còn không thì phải gọi <code>tcp_recved(pcb, p-&gt;tot_len)</code> để mở lại cửa sổ nhận, và <code>pbuf_free(p)</code> sau khi đã chép dữ liệu. Quên <code>tcp_recved</code> thì sau vài message cửa sổ về 0, tester bị treo.</li>
+      <li>Duyệt cả chuỗi pbuf (<code>q = q-&gt;next</code>), không chỉ <code>p-&gt;payload</code>.</li>
+      <li>Gọi <code>tcp_abort()</code> trong callback thì callback phải trả <code>ERR_ABRT</code>. Code dùng biến <code>s_cbResult</code> để mang giá trị này ra ngoài.</li>
+      <li>Trong callback <code>err</code>, pcb đã bị lwIP giải phóng: chỉ xóa trạng thái, không gọi hàm <code>tcp_*</code> nào.</li>
+      <li>Gửi bằng <code>tcp_write(..., TCP_WRITE_FLAG_COPY)</code> vì bộ đệm gửi là biến cục bộ, rồi <code>tcp_output()</code>. Kiểm tra <code>tcp_sndbuf()</code> trước.</li>
+      <li>Callback <code>accept</code> trả lỗi khác <code>ERR_OK</code> thì lwIP tự abort kết nối mới. Board dùng cách này để từ chối kết nối thứ hai.</li>
+    </ul>
+  </div>
+
+  <!-- ============ 9. AUTOSAR ============ -->
+  <h2 id="autosar">9. Liên hệ AUTOSAR</h2>
+  <p>Trong AUTOSAR Classic, những gì <code>l15_doip.c</code> làm trong một file được chia cho bốn module:</p>
+  <div class="demo">
+    <div class="demo-title">Đường đi của request 22 F1 90 trong một ECU AUTOSAR</div>
+    <div class="stk" style="max-width:none">
+      <div><b>Dcm</b>: xử lý UDS (session, DID, NRC, S3, P2)<span>ứng với hàm <code>Uds()</code></span></div>
+      <div><b>PduR</b>: chuyển PDU giữa DoIP và Dcm theo bảng định tuyến<span>trên board là lời gọi hàm trực tiếp</span></div>
+      <div class="hl"><b>DoIP</b>: header, announcement, routing activation, ACK/NACK, alive check, các timer<span>phần còn lại của <code>l15_doip.c</code></span></div>
+      <div><b>SoAd</b>: socket UDP/TCP 13400, báo socket mở/đóng, báo IP được gán<span>ứng với <code>udp_new</code>, <code>tcp_listen</code>, callback</span></div>
+      <div><b>TcpIp</b> → EthIf → Eth<span>lwIP + HAL trên board</span></div>
+    </div>
+  </div>
+  <table>
+    <tr><th>Việc</th><th>Board (bài này)</th><th>AUTOSAR</th></tr>
+    <tr><td>Biết khi đã có IP để announce</td><td>So IP của <code>gnetif</code> trong MainFunction</td><td>SoAd gọi <code>DoIP_LocalIpAddrAssignmentChg()</code></td></tr>
+    <tr><td>Socket TCP mở/đóng</td><td>Callback <code>accept</code>, <code>err</code>, <code>recv(p = NULL)</code></td><td>SoAd gọi <code>DoIP_SoConModeChg()</code></td></tr>
+    <tr><td>Nhận UDP 13400</td><td><code>UdpRecv()</code></td><td>Interface PDU: <code>DoIP_SoAdIfRxIndication()</code></td></tr>
+    <tr><td>Nhận TCP 13400</td><td><code>TcpRecv()</code> + <code>Feed()</code></td><td>Transport protocol API: <code>DoIP_SoAdTpStartOfReception()</code>, <code>DoIP_SoAdTpCopyRxData()</code>, <code>DoIP_SoAdTpRxIndication()</code></td></tr>
+    <tr><td>Đưa UDS lên ứng dụng chẩn đoán</td><td>Gọi <code>Uds()</code></td><td>DoIP → PduR → <code>Dcm_StartOfReception()</code>, <code>Dcm_CopyRxData()</code>, <code>Dcm_TpRxIndication()</code></td></tr>
+    <tr><td>Gửi phản hồi UDS</td><td><code>TcpSend()</code></td><td>Dcm → PduR → <code>DoIP_TpTransmit()</code> → SoAd; dữ liệu được lấy ra qua các hàm <code>CopyTxData</code></td></tr>
+    <tr><td>Bộ định thời, announcement</td><td><code>L15_MainFunction()</code></td><td><code>DoIP_MainFunction()</code> chạy theo chu kỳ cố định</td></tr>
+    <tr><td>VIN</td><td>Hằng số trong code</td><td>Module DoIP lấy VIN từ Dcm (<code>Dcm_GetVin()</code>) hoặc dùng giá trị cấu hình khi chưa có</td></tr>
+  </table>
+  <p><b>Cấu hình</b> (ECUC của module DoIP) chứa đúng những thứ đang là <code>#define</code> trong code: logical address của entity, EID/GID (có tùy chọn lấy EID từ MAC), danh sách tester được phép (<code>DoIPTester</code> với <code>DoIPTesterSA</code>), các routing activation và target address mà mỗi tester được dùng, các channel nối cặp SA/TA với PDU của PduR, số kết nối tester tối đa, và các thời gian (initial inactivity, general inactivity, alive check timeout, chu kỳ và số lần announcement). Tên chính xác của từng tham số khác nhau một chút giữa các bản AUTOSAR, hãy tra SWS DoIP của bản bạn dùng.</p>
+  <div class="card note tight">Điểm khác lớn nhất so với board: trong AUTOSAR, Dcm không thấy byte DoIP nào. Dcm chỉ nhận một PDU chứa <code>22 F1 90</code> và trả về một PDU khác. Cùng một Dcm có thể phục vụ request đến từ CAN (qua CanTp) và từ Ethernet (qua DoIP). Hàm <code>Uds()</code> trong bài cũng không biết gì về DoIP, chỉ nhận mảng byte và trả mảng byte. Đó là ranh giới giữa DoIP và Dcm.</div>
+
+  <!-- ============ 10. Bai tap ============ -->
+  <h2 id="bai-tap">10. Bài tập trên mạch</h2>
+  <p>Đánh dấu các mục khi làm xong. Tiến độ được lưu trong trình duyệt và hiện trên trang lộ trình.</p>
+  <div class="card note tight">
+    Đặt <code>LESSON_ID 15</code> trong <code>App/lesson_select.h</code>. Code ở <code>App/Lessons/L15_Doip/l15_doip.c</code>, ra lệnh bằng <code>l15_cmd</code>. Trên PC mở cửa sổ <code>cmd</code> tại thư mục dự án và chạy <code>python tools/lesson15_doip_tester.py -h</code>. Lần đầu chạy, Windows Firewall có thể hỏi quyền cho Python: chọn cho phép trên mạng Private, nếu không sẽ không nhận được gói UDP trả lời.
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="15.1">Tìm xe trên mạng</h3>
+    <p>Chạy <code>python tools/lesson15_doip_tester.py discover</code> (broadcast), rồi <code>discover --ip 192.168.0.110</code> (unicast). Thử thêm <code>discover --eid 00:80:E1:00:00:00</code> và <code>discover --vin WSTM32F4LAN872001</code>, rồi một VIN sai.</p>
+    <label class="check"><input type="checkbox" id="e151a"><span>Nhận được 0x0004 với VIN, LA = 0x1001, EID = MAC. <code>l15_vir_rx</code> tăng mỗi lần hỏi</span></label>
+    <label class="check"><input type="checkbox" id="e151b"><span>Với VIN sai, board không trả lời gì, nhưng <code>l15_vir_rx</code> vẫn tăng. Vì sao chuẩn chọn "im lặng" thay vì NACK?</span></label>
+    <details><summary>Đáp án</summary><p>Request với VIN/EID thường được broadcast tới mọi entity trên mạng. Nếu mọi entity không khớp đều trả NACK, tester sẽ bị ngập gói vô ích. Chỉ entity khớp mới trả lời.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="15.2">Xem vehicle announcement</h3>
+    <p>Chạy <code>python tools/lesson15_doip_tester.py listen</code> rồi nhấn nút reset trên board (hoặc ghi <code>l15_cmd = 1</code>). Tool in thời điểm nhận từng gói.</p>
+    <label class="check"><input type="checkbox" id="e152a"><span>Thấy đúng 3 gói 0x0004 cách nhau khoảng 500 ms; <code>l15_announce_sent</code> tăng 3</span></label>
+    <label class="check"><input type="checkbox" id="e152b"><span>Sau khi reset, đo khoảng thời gian từ lúc board có IP (<code>l15_ip_bound = 1</code>) tới gói đầu. Giá trị đó nằm trong khoảng nào và do đâu?</span></label>
+    <details><summary>Gợi ý</summary><p>Nếu tool không thấy gói nào: Windows chỉ cho một chương trình bind cổng UDP 13400. Tắt các tool chẩn đoán khác. Khoảng chờ trước gói đầu là <code>A_DoIP_Announce_Wait</code> ngẫu nhiên 0–500 ms (<code>Rand() % 500</code> trong code).</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="15.3">Routing activation, đọc và ghi DID</h3>
+    <p>Chạy lần lượt:</p>
+<pre><code>python tools/lesson15_doip_tester.py uds 22F190 22F18C 220100 22F1900100
+python tools/lesson15_doip_tester.py uds 2E010111223344
+python tools/lesson15_doip_tester.py uds 1003 2E010111223344 220101
+python tools/lesson15_doip_tester.py uds 1101 22F1 221234 1002 3E80</code></pre>
+    <label class="check"><input type="checkbox" id="e153a"><span>Lệnh đầu: routing activation trả 0x10, mỗi request có ACK 0x8002 rồi 0x8001. <code>l15_tcp_state</code> lên 2 trong lúc kết nối, về 0 khi tool thoát</span></label>
+    <label class="check"><input type="checkbox" id="e153b"><span>Lệnh 2 nhận <code>7F 2E 7F</code>; lệnh 3 ghi được và đọc lại <code>11 22 33 44</code>; lệnh 4 lần lượt ra NRC 0x11, 0x13, 0x31, 0x12 và chỉ có ACK cho <code>3E 80</code></span></label>
+    <label class="check"><input type="checkbox" id="e153c"><span>Gửi <code>1003</code>, chờ hơn 5 s, rồi gửi <code>2E010111223344</code>. Giải thích kết quả</span></label>
+    <details><summary>Đáp án 15.3c</summary><p>Nhận <code>7F 2E 7F</code>. Sau 5 s không có request nào, S3 server timer đưa board về default session (<code>l15_session</code> từ 3 về 1). Đó là lý do tester thật gửi <code>3E 80</code> định kỳ khi đang ở extended session.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="15.4">TODO: entity status và DID 0xF186</h3>
+    <p>Trong <code>l15_doip.c</code> có hai hàm TODO, bản gốc trả 0 nên board vẫn chạy an toàn:</p>
+    <ul>
+      <li><code>EntityStatus_Student()</code>: điền payload 0x4002. Khi trả 0, board gửi generic NACK 0x01. Kiểm tra bằng <code>python tools/lesson15_doip_tester.py status</code>.</li>
+      <li><code>ReadDid_Student()</code>: thêm DID 0xF186 trả session hiện tại (1 byte). Khi trả 0, <code>22 F1 86</code> nhận NRC 0x31. Kiểm tra bằng <code>uds 22F186 1003 22F186</code>.</li>
+    </ul>
+    <label class="check"><input type="checkbox" id="e154a"><span><code>status</code> in ra node type 0x01, max sockets 1, open sockets 0 (vì <code>status</code> không mở TCP)</span></label>
+    <label class="check"><input type="checkbox" id="e154b"><span><code>22 F1 86</code> trả <code>62 F1 86 01</code>, sau <code>10 03</code> thì trả <code>62 F1 86 03</code></span></label>
+    <details><summary>Lời giải (chỉ mở khi đã tự thử)</summary>
+<pre><code>static uint32_t EntityStatus_Student(uint8_t *out, uint32_t max)
+{
+  if (max &lt; 7U) return 0U;
+  out[0] = 0x01U;                                  /* node type: DoIP node (0x00 = gateway) */
+  out[1] = 1U;                                     /* max concurrent TCP sockets */
+  out[2] = (s_conn != NULL) ? 1U : 0U;             /* currently open sockets */
+  Put32(&amp;out[3], DOIP_HDR_LEN + L15_TCP_MAX_PAYLOAD); /* max data size (tuy chon) */
+  return 7U;
+}
+
+static uint32_t ReadDid_Student(uint16_t did, uint8_t *out, uint32_t max)
+{
+  if (did == 0xF186U &amp;&amp; max &gt;= 1U)
+  {
+    out[0] = (uint8_t)l15_session;
+    return 1U;
+  }
+  return 0U;
+}</code></pre>
+      <p><code>s_conn</code> được khai báo sau hàm TODO, nên cần chuyển khai báo <code>static struct tcp_pcb *s_conn</code> lên trước, hoặc dùng <code>l15_tcp_state != 0</code>. Max data size là kích thước lớn nhất của một message mà entity xử lý được; ở đây chọn header + 512 byte payload cho khớp <code>L15_TCP_MAX_PAYLOAD</code>.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="15.5">Phá luật để xem entity phản ứng</h3>
+    <p>Mỗi lệnh dưới đây vi phạm một quy định. Xem tool in gì và đọc <code>l15_close_reason</code> (1 = tester gửi FIN, 3 = initial inactivity, 5 = alive check timeout, 6 = lỗi header, 8 = diag message sai SA).</p>
+<pre><code>python tools/lesson15_doip_tester.py uds --no-ra 22F190          # UDS khi chua routing activation
+python tools/lesson15_doip_tester.py uds --delay-ra 3 22F190     # cho qua 2 s moi routing activation
+python tools/lesson15_doip_tester.py uds --sa 0x1234 22F190      # SA ngoai dai tester
+python tools/lesson15_doip_tester.py raw 02FC00050000000700000000000000   # sai inverse version
+python tools/lesson15_doip_tester.py raw 02FD0005000000050E8000000000      # sai payload length
+python tools/lesson15_doip_tester.py uds --hold 20 --ignore-alive  # trong 20 s nay ghi l15_cmd = 2</code></pre>
+    <label class="check"><input type="checkbox" id="e155a"><span>Ghi lại với mỗi lệnh: message board gửi về (NACK nào, mã nào) và <code>l15_close_reason</code></span></label>
+    <label class="check"><input type="checkbox" id="e155b"><span>Chạy <code>uds --hold 20</code> (không có <code>--ignore-alive</code>) rồi ghi <code>l15_cmd = 2</code>: <code>l15_alive_rx</code> tăng và kết nối vẫn còn</span></label>
+    <details><summary>Kết quả mong đợi</summary>
+      <table>
+        <tr><td><code>--no-ra</code></td><td>Diag NACK 0x8003 mã 0x02, board đóng socket, reason 8.</td></tr>
+        <tr><td><code>--delay-ra 3</code></td><td>Sau 2 s board đóng socket (reason 3). Tool báo board đã đóng kết nối khi gửi routing activation.</td></tr>
+        <tr><td><code>--sa 0x1234</code></td><td>Routing activation response mã 0x00, board đóng socket (reason 7).</td></tr>
+        <tr><td>sai inverse</td><td>Generic NACK mã 0x00, đóng socket (reason 6).</td></tr>
+        <tr><td>sai length</td><td>Generic NACK mã 0x04 (routing activation phải dài 7 hoặc 11 byte), đóng socket (reason 6).</td></tr>
+        <tr><td><code>--ignore-alive</code></td><td>Board gửi 0x0007, sau 500 ms không có 0x0008 thì đóng socket (reason 5).</td></tr>
+      </table>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="15.6">Header bị cắt giữa hai segment</h3>
+    <p>Gửi một request <code>22 F1 90</code> thành 4 segment cách nhau 300 ms, cắt ngay giữa header:</p>
+<pre><code>python tools/lesson15_doip_tester.py raw 02FD0005000000070E800000000000 02FD80 0100000007 0E801001 22F190</code></pre>
+    <label class="check"><input type="checkbox" id="e156a"><span>Board vẫn trả ACK và VIN. Đặt breakpoint ở dòng <code>if (s_hdrFill &lt; DOIP_HDR_LEN) break;</code> trong <code>Feed()</code> để thấy nó dừng chờ segment sau</span></label>
+    <details><summary>Câu hỏi thêm: nếu xóa <code>tcp_recved()</code> thì sao?</summary><p>Mỗi segment nhận được làm cửa sổ nhận của board nhỏ lại (TCP_WND = 4 × 536 = 2144 byte). Sau khoảng 2 KB dữ liệu, cửa sổ về 0, PC không gửi tiếp được nữa: tool đứng chờ dù board vẫn chạy bình thường.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="15.7">(Tùy chọn) Xem bằng Wireshark</h3>
+    <p>Nếu cài Wireshark, dùng bộ lọc <code>doip || udp.port == 13400 || tcp.port == 13400</code>. Wireshark có sẵn bộ giải mã DoIP và UDS, so với kết quả của Minh họa 1.</p>
+    <label class="check"><input type="checkbox" id="e157a"><span>Thấy rõ thứ tự: SYN/SYN-ACK/ACK → 0x0005 → 0x0006 → 0x8001 → 0x8002 → 0x8001</span></label>
+  </div>
+
+  <!-- ============ 11. Trac nghiem ============ -->
+  <h2 id="trac-nghiem">11. Tự kiểm tra</h2>
+  <div class="card quiz" id="quiz"></div>
+
+  <footer>Bài trước: <a href="lesson14-someip.html">Bài 14 · SOME/IP và SOME/IP-SD</a> · Bài sau: <a href="lesson16-udpnm-tsyn.html">Bài 16 · UdpNm và EthTSyn</a> · <a href="index.html">Về lộ trình</a></footer>
+</main>
+</div>
+
+<script src="assets/common.js?v=3"></script>
+<script>
+const $ = s => document.querySelector(s);
+const h2s = v => (v & 0xFF).toString(16).toUpperCase().padStart(2, '0');
+const hexStr = arr => arr.map(h2s).join(' ');
+const u16 = v => [(v >> 8) & 0xFF, v & 0xFF];
+const u32 = v => [(v >>> 24) & 0xFF, (v >>> 16) & 0xFF, (v >>> 8) & 0xFF, v & 0xFF];
+const ascii = s => [...s].map(c => c.charCodeAt(0) & 0xFF);
+const parseHex = s => (s.replace(/0x/gi, '').replace(/[^0-9a-fA-F]/g, '').match(/.{1,2}/g) || []).filter(x => x.length === 2).map(x => parseInt(x, 16));
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+function hdr(type, len, ver = 2) { return [ver, (~ver) & 0xFF, ...u16(type), ...u32(len)]; }
+
+const PT = {
+  0x0000: 'Generic DoIP header NACK', 0x0001: 'Vehicle identification request', 0x0002: 'Vehicle identification request with EID',
+  0x0003: 'Vehicle identification request with VIN', 0x0004: 'Vehicle announcement / identification response',
+  0x0005: 'Routing activation request', 0x0006: 'Routing activation response', 0x0007: 'Alive check request', 0x0008: 'Alive check response',
+  0x4001: 'DoIP entity status request', 0x4002: 'DoIP entity status response', 0x4003: 'Diagnostic power mode info request',
+  0x4004: 'Diagnostic power mode info response', 0x8001: 'Diagnostic message', 0x8002: 'Diagnostic message positive ACK', 0x8003: 'Diagnostic message negative ACK',
+};
+const GNACK = { 0: 'incorrect pattern format', 1: 'unknown payload type', 2: 'message too large', 3: 'out of memory', 4: 'invalid payload length' };
+const RA = { 0: 'từ chối: SA không được biết', 1: 'từ chối: hết socket', 2: 'từ chối: SA khác SA đã đăng ký', 3: 'từ chối: SA đã đăng ký ở socket khác', 4: 'từ chối: thiếu xác thực', 5: 'từ chối: xác nhận bị từ chối', 6: 'từ chối: activation type không hỗ trợ', 0x10: 'thành công', 0x11: 'sẽ kích hoạt, cần xác nhận' };
+const DNACK = { 2: 'invalid source address', 3: 'unknown target address', 4: 'diagnostic message too large', 5: 'out of memory', 6: 'target unreachable', 7: 'unknown network', 8: 'transport protocol error' };
+const NRC = { 0x10: 'generalReject', 0x11: 'serviceNotSupported', 0x12: 'subFunctionNotSupported', 0x13: 'incorrectMessageLengthOrInvalidFormat', 0x14: 'responseTooLong', 0x22: 'conditionsNotCorrect', 0x31: 'requestOutOfRange', 0x33: 'securityAccessDenied', 0x78: 'responsePending', 0x7E: 'subFunctionNotSupportedInActiveSession', 0x7F: 'serviceNotSupportedInActiveSession' };
+const SID = { 0x10: 'DiagnosticSessionControl', 0x11: 'ECUReset', 0x22: 'ReadDataByIdentifier', 0x27: 'SecurityAccess', 0x2E: 'WriteDataByIdentifier', 0x31: 'RoutineControl', 0x3E: 'TesterPresent', 0x19: 'ReadDTCInformation', 0x14: 'ClearDiagnosticInformation' };
+const DIDN = { 0xF190: 'VIN', 0xF18C: 'ECU serial number', 0xF186: 'active diagnostic session', 0x0100: 'bộ đếm diag message', 0x0101: 'dữ liệu người dùng' };
+
+function udsText(d) {
+  if (!d.length) return '(rỗng)';
+  if (d[0] === 0x7F && d.length >= 3) return `phản hồi âm cho ${SID[d[1]] || hex(d[1], 2)}: NRC ${hex(d[2], 2)} ${NRC[d[2]] || ''}`;
+  if (d[0] >= 0x40 && SID[d[0] - 0x40] && d[0] !== 0x7F) return `phản hồi dương ${SID[d[0] - 0x40]} (${hex(d[0] - 0x40, 2)} + 0x40)`;
+  if (SID[d[0]]) return `request ${SID[d[0]]}`;
+  return `SID ${hex(d[0], 2)}`;
+}
+function segHtml(segs) {
+  return segs.map(s => `<div class="seg ${s.c}" title="${esc(s.t || '')}"><small>${esc(s.l)}</small><code>${hexStr(s.b)}</code></div>`).join('');
+}
+
+/* =========================================================
+   1. Builder / decoder
+   ========================================================= */
+const FIELDS = {
+  0x0000: [{ k: 'code', l: 'NACK code', n: 1, def: '00', d: v => GNACK[v[0]] || 'reserved' }],
+  0x0001: [],
+  0x0002: [{ k: 'eid', l: 'EID', n: 6, def: '00 80 E1 00 00 00', d: () => 'chỉ entity có EID này trả lời' }],
+  0x0003: [{ k: 'vin', l: 'VIN', n: 17, a: true, def: 'WSTM32F4LAN872001', d: () => 'chỉ xe có VIN này trả lời' }],
+  0x0004: [
+    { k: 'vin', l: 'VIN', n: 17, a: true, def: 'WSTM32F4LAN872001', d: v => '"' + String.fromCharCode(...v) + '"' },
+    { k: 'la', l: 'Logical address', n: 2, def: '10 01', d: v => 'địa chỉ logic của entity' },
+    { k: 'eid', l: 'EID', n: 6, def: '00 80 E1 00 00 00', d: () => 'Entity ID, thường là MAC' },
+    { k: 'gid', l: 'GID', n: 6, def: '00 80 E1 00 00 00', d: () => 'Group ID' },
+    { k: 'fa', l: 'Further action', n: 1, def: '00', d: v => v[0] === 0 ? 'không cần làm thêm' : v[0] === 0x10 ? 'cần routing activation cho central security' : 'OEM / reserved' },
+    { k: 'sync', l: 'VIN/GID sync status', n: 1, def: '00', opt: true, d: v => v[0] === 0 ? 'đã đồng bộ' : v[0] === 0x10 ? 'chưa đồng bộ xong' : 'reserved' },
+  ],
+  0x0005: [
+    { k: 'sa', l: 'Source address', n: 2, def: '0E 80', d: v => 'địa chỉ tester' },
+    { k: 'at', l: 'Activation type', n: 1, def: '00', d: v => ({ 0: 'default', 1: 'WWH-OBD', 0xE0: 'central security' })[v[0]] || 'reserved / OEM' },
+    { k: 'res', l: 'Reserved ISO', n: 4, def: '00 00 00 00', d: () => 'phải là 0' },
+    { k: 'oem', l: 'OEM specific', n: 4, def: '00 00 00 00', opt: true, d: () => 'tùy chọn, do hãng xe dùng' },
+  ],
+  0x0006: [
+    { k: 'tla', l: 'Logical address tester', n: 2, def: '0E 80', d: () => 'lặp lại SA của tester' },
+    { k: 'ela', l: 'Logical address entity', n: 2, def: '10 01', d: () => 'địa chỉ entity' },
+    { k: 'code', l: 'Response code', n: 1, def: '10', d: v => RA[v[0]] || 'reserved / OEM' },
+    { k: 'res', l: 'Reserved ISO', n: 4, def: '00 00 00 00', d: () => 'phải là 0' },
+    { k: 'oem', l: 'OEM specific', n: 4, def: '00 00 00 00', opt: true, d: () => 'tùy chọn' },
+  ],
+  0x0007: [],
+  0x0008: [{ k: 'sa', l: 'Source address', n: 2, def: '0E 80', d: () => 'địa chỉ tester' }],
+  0x4001: [],
+  0x4002: [
+    { k: 'nt', l: 'Node type', n: 1, def: '01', d: v => v[0] === 0 ? 'DoIP gateway' : v[0] === 1 ? 'DoIP node' : 'reserved' },
+    { k: 'mcts', l: 'Max TCP sockets', n: 1, def: '01', d: v => v[0] + ' socket' },
+    { k: 'ncts', l: 'Open TCP sockets', n: 1, def: '00', d: v => v[0] + ' đang mở' },
+    { k: 'mds', l: 'Max data size', n: 4, def: '00 00 02 08', opt: true, d: v => (((v[0] << 24) | (v[1] << 16) | (v[2] << 8) | v[3]) >>> 0) + ' byte' },
+  ],
+  0x4003: [],
+  0x4004: [{ k: 'pm', l: 'Power mode', n: 1, def: '01', d: v => ({ 0: 'not ready', 1: 'ready', 2: 'not supported' })[v[0]] || 'reserved' }],
+  0x8001: [
+    { k: 'sa', l: 'Source address', n: 2, def: '0E 80', d: () => 'người gửi' },
+    { k: 'ta', l: 'Target address', n: 2, def: '10 01', d: v => (v[0] << 8 | v[1]) >= 0xE000 ? 'địa chỉ functional' : 'người nhận' },
+    { k: 'uds', l: 'Dữ liệu UDS', n: -1, def: '22 F1 90', d: v => udsText(v) },
+  ],
+  0x8002: [
+    { k: 'sa', l: 'Source address', n: 2, def: '10 01', d: () => 'entity (địa chỉ tester đã gửi tới)' },
+    { k: 'ta', l: 'Target address', n: 2, def: '0E 80', d: () => 'tester' },
+    { k: 'code', l: 'ACK code', n: 1, def: '00', d: v => v[0] === 0 ? 'routing confirmation ACK' : 'reserved' },
+    { k: 'prev', l: 'Message trước (tùy chọn)', n: -1, def: '', d: v => v.length ? 'một phần request gốc' : '(không có)' },
+  ],
+  0x8003: [
+    { k: 'sa', l: 'Source address', n: 2, def: '10 01', d: () => 'entity' },
+    { k: 'ta', l: 'Target address', n: 2, def: '0E 80', d: () => 'tester' },
+    { k: 'code', l: 'NACK code', n: 1, def: '03', d: v => DNACK[v[0]] || 'reserved' },
+    { k: 'prev', l: 'Message trước (tùy chọn)', n: -1, def: '', d: v => v.length ? 'một phần request gốc' : '(không có)' },
+  ],
+};
+/* Do dai payload hop le (giong LenValid trong code + cac message entity gui) */
+const LEN_OK = {
+  0x0000: n => n === 1, 0x0001: n => n === 0, 0x0002: n => n === 6, 0x0003: n => n === 17, 0x0004: n => n === 32 || n === 33,
+  0x0005: n => n === 7 || n === 11, 0x0006: n => n === 9 || n === 13, 0x0007: n => n === 0, 0x0008: n => n === 2,
+  0x4001: n => n === 0, 0x4002: n => n === 3 || n === 7, 0x4003: n => n === 0, 0x4004: n => n === 1,
+  0x8001: n => n >= 5, 0x8002: n => n >= 5, 0x8003: n => n >= 5,
+};
+const PCLS = ['c-p0', 'c-p1'];
+
+/* Tach payload thanh cac truong theo FIELDS; tra ve mang {f, bytes} */
+function splitPayload(type, p) {
+  const out = []; let o = 0;
+  for (const f of FIELDS[type] || []) {
+    if (f.n < 0) { out.push({ f, b: p.slice(o) }); o = p.length; break; }
+    if (o + f.n > p.length) { if (f.opt) break; out.push({ f, b: p.slice(o), short: true }); o = p.length; break; }
+    out.push({ f, b: p.slice(o, o + f.n) }); o += f.n;
+  }
+  if (o < p.length) out.push({ f: { l: 'Byte thừa', d: () => 'không thuộc trường nào' }, b: p.slice(o), extra: true });
+  return out;
+}
+(() => {
+  const sel = $('#b-type');
+  Object.keys(FIELDS).map(Number).sort((a, b) => a - b).forEach(t => {
+    const o = document.createElement('option'); o.value = t; o.textContent = hex(t, 4) + ' · ' + PT[t]; sel.appendChild(o);
+  });
+  sel.value = 0x8001;
+  function buildInputs() {
+    const t = +sel.value;
+    $('#b-fields').innerHTML = (FIELDS[t] || []).map(f => `<label>${esc(f.l)}${f.n > 0 ? ` (${f.n} byte${f.a ? ', ASCII' : ''})` : ' (hex, độ dài tùy ý)'}
+      ${f.opt ? `<span><input type="checkbox" data-opt="${f.k}"> có gửi</span>` : ''}
+      <input class="mono" data-k="${f.k}" value="${esc(f.def)}"></label>`).join('') || '<span style="color:var(--muted);font-size:13px">Message này không có payload: chỉ có 8 byte header với payload length = 0.</span>';
+    $('#b-fields').querySelectorAll('input').forEach(i => i.oninput = render);
+    $('#b-fields').querySelectorAll('input[type=checkbox]').forEach(i => i.onchange = render);
+    if (t === 0x0001 || t === 0x0002 || t === 0x0003) $('#b-ver').value = '255';
+    else if ($('#b-ver').value === '255') $('#b-ver').value = '2';
+    render();
+  }
+  let last = [];
+  function render() {
+    const t = +sel.value, ver = +$('#b-ver').value;
+    const segs = [], rows = []; let payload = [];
+    for (const f of FIELDS[t] || []) {
+      if (f.opt && !$(`#b-fields input[data-opt="${f.k}"]`).checked) continue;
+      const raw = $(`#b-fields input[data-k="${f.k}"]`).value;
+      let b = f.a ? ascii(raw) : parseHex(raw);
+      if (f.n > 0) { b = b.slice(0, f.n); while (b.length < f.n) b.push(f.a ? 0x20 : 0); }
+      payload = payload.concat(b);
+      segs.push({ l: f.l, b, c: f.k === 'uds' ? 'c-uds' : PCLS[segs.length % 2], t: f.d(b) });
+    }
+    const h = hdr(t, payload.length, ver);
+    const all = [{ l: 'version', b: [h[0]], c: 'c-ver' }, { l: 'inverse', b: [h[1]], c: 'c-inv' }, { l: 'payload type', b: h.slice(2, 4), c: 'c-type' }, { l: 'payload length', b: h.slice(4, 8), c: 'c-len' }, ...segs];
+    $('#b-segs').innerHTML = segHtml(all);
+    last = h.concat(payload);
+    $('#b-hex').textContent = hexStr(last) + `   (${last.length} byte)`;
+    let off = 0;
+    const desc = [`${hex(ver, 2)}: ${ver === 2 ? 'ISO 13400-2:2012' : ver === 3 ? 'ISO 13400-2:2019' : 'mặc định, chỉ hợp lệ cho vehicle identification request'}`, 'đảo bit của version', PT[t], `${payload.length} byte payload theo sau`];
+    all.forEach((s, i) => {
+      rows.push(`<tr><td class="mono">${off}</td><td>${esc(s.l)}</td><td class="mono">${hexStr(s.b)}</td><td>${esc(i < 4 ? desc[i] : s.t)}</td></tr>`);
+      off += s.b.length;
+    });
+    $('#b-table tbody').innerHTML = rows.join('');
+  }
+  sel.onchange = buildInputs; $('#b-ver').onchange = render;
+  $('#b-to-dec').onclick = () => {
+    const t = +sel.value;
+    $('#d-in').value = hexStr(last);
+    $('#d-tr').value = [0x0001, 0x0002, 0x0003, 0x0004, 0x4001, 0x4002, 0x4003, 0x4004].includes(t) ? 'udp' : 'tcp';
+    decode();
+    $('#d-in').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+  buildInputs();
+
+  /* ---------- Decoder ---------- */
+  const UDP_TYPES = [0x0000, 0x0001, 0x0002, 0x0003, 0x0004, 0x4001, 0x4002, 0x4003, 0x4004];
+  const TCP_TYPES = [0x0000, 0x0005, 0x0006, 0x0007, 0x0008, 0x8001, 0x8002, 0x8003];
+  function decode() {
+    const b = parseHex($('#d-in').value), tcp = $('#d-tr').value === 'tcp';
+    const cap = $('#d-cap'), segs = [], rows = [];
+    $('#d-table tbody').innerHTML = ''; $('#d-segs').innerHTML = '';
+    if (b.length < 8) { cap.innerHTML = `Mới có ${b.length} byte. Cần đủ <b>8 byte header</b>. ${tcp ? 'Trên TCP: chờ thêm byte từ segment sau.' : 'Trên UDP: datagram ngắn hơn header thì bỏ qua.'}`; return; }
+    const ver = b[0], inv = b[1], type = (b[2] << 8) | b[3], len = ((b[4] << 24) | (b[5] << 16) | (b[6] << 8) | b[7]) >>> 0;
+    const p = b.slice(8, 8 + len);
+    const badPat = ((~ver) & 0xFF) !== inv || !(ver === 2 || ver === 3 || (ver === 0xFF && !tcp && type >= 1 && type <= 3));
+    segs.push({ l: 'version', b: [ver], c: badPat ? 'c-bad' : 'c-ver' }, { l: 'inverse', b: [inv], c: badPat ? 'c-bad' : 'c-inv' });
+    const known = PT[type] !== undefined, onTr = (tcp ? TCP_TYPES : UDP_TYPES).includes(type);
+    segs.push({ l: 'payload type', b: b.slice(2, 4), c: known ? 'c-type' : 'c-bad' }, { l: 'payload length', b: b.slice(4, 8), c: 'c-len' });
+    rows.push([0, 'Protocol version', [ver], ver === 2 ? 'ISO 13400-2:2012' : ver === 3 ? 'ISO 13400-2:2019' : ver === 0xFF ? 'mặc định' : 'không hỗ trợ']);
+    rows.push([1, 'Inverse version', [inv], ((~ver) & 0xFF) === inv ? 'đúng là đảo bit của version' : `<b style="color:var(--red)">sai</b>: phải là ${hex((~ver) & 0xFF, 2)}`]);
+    rows.push([2, 'Payload type', b.slice(2, 4), known ? PT[type] : 'không biết']);
+    rows.push([4, 'Payload length', b.slice(4, 8), `${len} byte`]);
+    let verdict;
+    if (badPat) verdict = `<span class="pill r">NACK 0x00</span> Sai pattern: ${((~ver) & 0xFF) !== inv ? 'inverse version không khớp' : ver === 0xFF ? '0xFF chỉ dùng cho vehicle identification request trên UDP' : 'version không hỗ trợ'}. ${tcp ? 'Entity gửi generic NACK 0x00 rồi <b>đóng socket</b>, vì không còn tin được ranh giới message trong dòng TCP.' : 'Entity trả generic NACK 0x00.'}`;
+    else if (!known || !onTr) verdict = `<span class="pill r">NACK 0x01</span> Payload type ${hex(type, 4)} ${known ? `(${PT[type]}) không được nhận trên ${tcp ? 'TCP' : 'UDP'} bởi entity` : 'không biết'}. Entity bỏ qua ${len} byte payload và giữ socket.`;
+    else if (b.length < 8 + len) verdict = tcp ? `<span class="pill a">chờ</span> Header hợp lệ, cần ${len} byte payload nhưng mới có ${b.length - 8}. Trên TCP đây là chuyện bình thường: <b>đợi segment sau</b> (mục 8).` : `<span class="pill r">NACK 0x04</span> Datagram UDP ngắn hơn độ dài khai báo.`;
+    else if (!LEN_OK[type](len)) verdict = `<span class="pill r">NACK 0x04</span> Payload length ${len} không hợp lệ cho ${PT[type]}. ${tcp ? 'Entity gửi NACK rồi <b>đóng socket</b>.' : ''}`;
+    else verdict = `<span class="pill g">hợp lệ</span> ${PT[type]}.` + (b.length > 8 + len ? ` Còn dư ${b.length - 8 - len} byte: ${tcp ? 'đó là đầu của message tiếp theo trong dòng TCP.' : 'UDP chỉ được chứa đúng một message, entity trả NACK 0x04.'}` : '');
+    if (!badPat && known) {
+      splitPayload(type, p).forEach((x, i) => {
+        segs.push({ l: x.f.l, b: x.b, c: x.extra ? 'c-bad' : x.f.k === 'uds' ? 'c-uds' : PCLS[i % 2] });
+        rows.push([0, x.f.l, x.b, x.short ? 'thiếu byte' : x.f.d(x.b)]);
+      });
+      let off = 8; for (let i = 4; i < rows.length; i++) { rows[i][0] = off; off += rows[i][2].length; }
+      if (b.length > 8 + len) segs.push({ l: 'message sau', b: b.slice(8 + len), c: 'c-bad' });
+    }
+    $('#d-segs').innerHTML = segHtml(segs);
+    $('#d-table tbody').innerHTML = rows.map(r => `<tr><td class="mono">${r[0]}</td><td>${esc(r[1])}</td><td class="mono">${hexStr(r[2])}</td><td>${r[3]}</td></tr>`).join('');
+    cap.innerHTML = verdict;
+  }
+  $('#d-in').oninput = decode; $('#d-tr').onchange = decode;
+  document.querySelectorAll('[data-dx]').forEach(btn => btn.onclick = () => { const [h, tr] = btn.dataset.dx.split('|'); $('#d-in').value = h; $('#d-tr').value = tr; decode(); });
+  decode();
+})();
+
+/* =========================================================
+   2. Trinh tu phien
+   ========================================================= */
+(() => {
+  const VIN = ascii('WSTM32F4LAN872001'), MAC = [0x00, 0x80, 0xE1, 0x00, 0x00, 0x00];
+  const ANN = hdr(4, 32).concat(VIN, u16(0x1001), MAC, MAC, [0]);
+  const VIR = hdr(1, 0, 0xFF);
+  const RAQ = hdr(5, 7).concat(u16(0x0E80), [0], [0, 0, 0, 0]);
+  const RAR = hdr(6, 9).concat(u16(0x0E80), u16(0x1001), [0x10], [0, 0, 0, 0]);
+  const DQ = hdr(0x8001, 7).concat(u16(0x0E80), u16(0x1001), [0x22, 0xF1, 0x90]);
+  const DA = hdr(0x8002, 5).concat(u16(0x1001), u16(0x0E80), [0]);
+  const DR = hdr(0x8001, 24).concat(u16(0x1001), u16(0x0E80), [0x62, 0xF1, 0x90], VIN);
+  const DN = hdr(0x8003, 5).concat(u16(0x1001), u16(0x0E80), [0x02]);
+  const AQ = hdr(7, 0), AR = hdr(8, 2).concat(u16(0x0E80));
+  const STATES = [
+    ['noip', 'Chưa có IP (DHCP đang chạy)'], ['wait', 'Có IP, chờ ngẫu nhiên A_DoIP_Announce_Wait'], ['ann', 'Đang gửi vehicle announcement'],
+    ['listen', 'Sẵn sàng: nghe UDP 13400 + TCP 13400'], ['init', 'Socket initialized: chờ routing activation'],
+    ['reg', 'Registered: routing đã kích hoạt'], ['alive', 'Chờ alive check response'], ['closed', 'Socket bị entity đóng', true],
+  ];
+  $('#q-states').innerHTML = STATES.map(([k, t, bad]) => `<div data-s="${k}" class="${bad ? 'bad' : ''}">${t}</div>`).join('');
+
+  const C = { f: 'T', t: 'E' }, S = { f: 'E', t: 'T' };
+  const pre = [
+    { st: 'noip', cap: 'Board vừa khởi động. lwIP chạy DHCP. Chưa có IP nên chưa gửi gì. Trên board: <code>l15_ip_bound = 0</code>.' },
+    { st: 'wait', tm: 'A_DoIP_Announce_Wait: ngẫu nhiên 0–500 ms', cap: 'DHCP cấp <b>192.168.0.110</b>. <code>L15_MainFunction()</code> thấy IP đổi, đặt <code>s_annLeft = 3</code> và hẹn thời điểm gửi sau một khoảng ngẫu nhiên.' },
+    { ...S, t: 'B', st: 'ann', pr: 'UDP', lb: '0x0004 announcement #1 (broadcast)', b: ANN, tm: 'Lần tiếp sau 500 ms', cap: 'Announcement thứ nhất: UDP từ cổng 13400 tới <b>255.255.255.255:13400</b>. Mọi tester trên mạng đang nghe cổng 13400 đều nhận được VIN, logical address 0x1001 và EID.' },
+    { ...S, t: 'B', st: 'ann', pr: 'UDP', lb: '0x0004 announcement #2', b: ANN, tm: 'Lần tiếp sau 500 ms', cap: 'Lần 2, cách lần 1 đúng A_DoIP_Announce_Interval = 500 ms. UDP không đảm bảo tới nơi, nên gửi lặp lại.' },
+    { ...S, t: 'B', st: 'listen', pr: 'UDP', lb: '0x0004 announcement #3', b: ANN, cap: 'Lần 3 (A_DoIP_Announce_Num = 3). Sau đó entity im lặng và chỉ trả lời khi được hỏi.' },
+    { ...C, t: 'B', st: 'listen', pr: 'UDP', lb: '0x0001 vehicle ident. request (ver 0xFF)', b: VIR, tm: 'Tester chờ A_DoIP_Ctrl = 2 s', cap: 'Tester khởi động sau, đã lỡ các announcement, nên tự hỏi: gửi 0x0001 broadcast từ một cổng UDP tạm (ví dụ 50123). Version 0xFF vì chưa biết xe dùng bản DoIP nào.' },
+    { ...S, st: 'listen', pr: 'UDP', lb: '0x0004 identification response (unicast)', b: ANN, cap: 'Board trả 0x0004, cùng nội dung với announcement, nhưng <b>unicast</b> về đúng IP và cổng nguồn của tester. Giờ tester biết IP của ECU 0x1001.' },
+    { ...C, st: 'listen', pr: 'TCP', lb: 'SYN', cap: 'Tester mở kết nối TCP tới 192.168.0.110:13400.' },
+    { ...S, st: 'listen', pr: 'TCP', lb: 'SYN-ACK', cap: 'lwIP trả SYN-ACK (pcb listen của board).' },
+    { ...C, st: 'init', pr: 'TCP', lb: 'ACK', tm: 'T_TCP_Initial_Inactivity: 2 s', cap: 'Bắt tay xong. lwIP gọi <code>TcpAccept()</code>: <code>l15_tcp_state = 1</code> (socket initialized). Bộ đếm <b>2 s</b> bắt đầu: không routing activation kịp thì board đóng socket.' },
+  ];
+  const ra = [
+    { ...C, st: 'init', pr: 'TCP', lb: '0x0005 routing activation (SA 0x0E80)', b: RAQ, tm: 'T_TCP_Initial_Inactivity: còn chạy', cap: 'Tester khai báo địa chỉ 0x0E80, activation type 0x00 (default).' },
+    { ...S, st: 'reg', pr: 'TCP', lb: '0x0006 response code 0x10', b: RAR, tm: 'T_TCP_General_Inactivity: 5 phút', cap: '0x0E80 nằm trong dải tester được phép: trả mã <b>0x10</b>. Socket thành <b>registered</b>: <code>l15_tcp_state = 2</code>, <code>l15_tester_sa = 0x0E80</code>. Từ giờ timer 5 phút thay cho timer 2 s.' },
+  ];
+  const diag = [
+    { ...C, st: 'reg', pr: 'TCP', lb: '0x8001 UDS 22 F1 90', b: DQ, tm: 'T_TCP_General_Inactivity: đặt lại 5 phút', cap: 'Diagnostic message: SA 0x0E80 → TA 0x1001, bên trong là UDS <code>22 F1 90</code> (đọc VIN).' },
+    { ...S, st: 'reg', pr: 'TCP', lb: '0x8002 ACK', b: DA, cap: 'Entity kiểm tra SA đã đăng ký, TA có tồn tại: gửi <b>ACK 0x8002</b> ngay (chuẩn cho phép tối đa A_DoIP_Diagnostic_Message = 50 ms). ACK chỉ nói "đã nhận và chuyển tới ECU", chưa phải câu trả lời.' },
+    { ...S, st: 'reg', pr: 'TCP', lb: '0x8001 UDS 62 F1 90 + VIN', b: DR, cap: 'Hàm <code>Uds()</code> trả <code>62 F1 90</code> + 17 byte VIN. Entity bọc vào 0x8001 với SA = 0x1001, TA = 0x0E80 (đảo chiều so với request).' },
+  ];
+  const SCN = {
+    ok: [...pre, ...ra, ...diag,
+      { ...S, st: 'alive', pr: 'TCP', lb: '0x0007 alive check request', b: AQ, tm: 'T_TCP_Alive_Check: 500 ms', cap: 'Entity hỏi "còn đó không?" (trên board: <code>l15_cmd = 2</code>). Tester phải trả lời trong 500 ms.' },
+      { ...C, st: 'reg', pr: 'TCP', lb: '0x0008 alive check response', b: AR, cap: 'Tester trả 0x0008 kèm SA của nó. Socket vẫn giữ. <code>l15_alive_rx</code> tăng.' },
+      { ...C, st: 'listen', pr: 'TCP', lb: 'FIN', cap: 'Tester xong việc, đóng kết nối. lwIP gọi <code>TcpRecv()</code> với <code>p = NULL</code>: board đóng phía mình, <code>l15_close_reason = 1</code>, về trạng thái chờ tester mới.' }],
+    nora: [...pre,
+      { st: 'init', tm: 'T_TCP_Initial_Inactivity: đã quá 2 s', cap: 'Tester kết nối TCP xong nhưng không gửi routing activation (ví dụ chương trình lỗi, hoặc <code>--delay-ra 3</code>).' },
+      { ...S, st: 'closed', pr: 'TCP', lb: 'FIN (entity đóng)', cap: 'Quá 2 s, <code>L15_MainFunction()</code> gọi <code>ConnClose(CLOSE_INITIAL_INACT)</code>: <code>l15_close_reason = 3</code>. Nhờ vậy một kết nối "treo" không chiếm socket duy nhất của board.' },
+      { ...C, st: 'closed', pr: 'TCP', lb: '0x0005 (quá muộn) → RST', b: RAQ, cap: 'Tester gửi routing activation lúc socket đã đóng: TCP trả RST. Tool Python báo board đã đóng kết nối.' }],
+    badsa: [...pre,
+      { ...C, st: 'init', pr: 'TCP', lb: '0x8001 UDS 22 F1 90 (chưa RA)', b: DQ, cap: 'Tester bỏ qua bước routing activation, gửi UDS luôn (<code>--no-ra</code>).' },
+      { ...S, st: 'closed', pr: 'TCP', lb: '0x8003 NACK 0x02', b: DN, cap: 'SA 0x0E80 chưa được kích hoạt trên socket này: entity trả <b>NACK 0x02 (invalid source address)</b>, không chuyển UDS đi.' },
+      { ...S, st: 'closed', pr: 'TCP', lb: 'FIN (entity đóng)', cap: 'Theo chuẩn, sau NACK 0x02 entity đóng socket. Trên board: <code>l15_close_reason = 8</code>, <code>l15_diag_nack</code> tăng.' }],
+    alive: [...pre, ...ra,
+      { ...S, st: 'alive', pr: 'TCP', lb: '0x0007 alive check request', b: AQ, tm: 'T_TCP_Alive_Check: 500 ms', cap: 'Board gửi alive check (<code>l15_cmd = 2</code>). Tester đã bị rút cáp hoặc treo (<code>--ignore-alive</code>).' },
+      { st: 'alive', tm: 'T_TCP_Alive_Check: hết 500 ms', cap: 'Không có 0x0008 trong 500 ms.' },
+      { ...S, st: 'closed', pr: 'TCP', lb: 'FIN (entity đóng)', cap: 'Board đóng socket: <code>l15_close_reason = 5</code>. Socket được giải phóng cho tester khác.' }],
+  };
+
+  const svg = $('#seq-svg');
+  const XT = 110, XE = 530, Y0 = 70, DY = 27;
+  function base() {
+    svg.innerHTML = '';
+    const defs = svgEl('defs');
+    [['ah-tcp', '#4fb3ff'], ['ah-udp', '#4cd69a'], ['ah-red', '#ff6b7a']].forEach(([id, col]) => {
+      const m = svgEl('marker', { id, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' });
+      m.appendChild(svgEl('path', { d: 'M0,0 L10,5 L0,10 z', fill: col })); defs.appendChild(m);
+    });
+    svg.appendChild(defs);
+    [[XT, 'Tester (PC)', '192.168.0.x · SA 0x0E80'], [XE, 'DoIP entity (board)', '192.168.0.110 · LA 0x1001']].forEach(([x, a, b]) => {
+      svg.appendChild(svgEl('rect', { x: x - 85, y: 8, width: 170, height: 42, rx: 8, fill: '#1d2638', stroke: '#2b3750' }));
+      svg.appendChild(svgEl('text', { x, y: 26, 'text-anchor': 'middle', fill: '#e4e9f3', 'font-size': 13, 'font-weight': 700 }, a));
+      svg.appendChild(svgEl('text', { x, y: 42, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 11 }, b));
+      svg.appendChild(svgEl('line', { x1: x, y1: 50, x2: x, y2: 552, stroke: '#2b3750', 'stroke-dasharray': '4 4' }));
+    });
+  }
+  let steps = [], cur = -1;
+  function drawRow(i, s, animate) {
+    const y = Y0 + i * DY;
+    if (!s.f) {
+      const t = svgEl('text', { x: 320, y: y + 4, 'text-anchor': 'middle', fill: '#ffb84d', 'font-size': 11.5, 'font-style': 'italic' }, '● ' + (s.tm || STATES.find(x => x[0] === s.st)[1]));
+      svg.appendChild(t); return;
+    }
+    const red = /NACK|đóng|RST/.test(s.lb), col = red ? '#ff6b7a' : s.pr === 'UDP' ? '#4cd69a' : '#4fb3ff';
+    const x1 = s.f === 'T' ? XT : XE;
+    const x2 = s.t === 'B' ? (s.f === 'T' ? XE : XT) : (s.t === 'T' ? XT : XE);
+    const len = Math.abs(x2 - x1);
+    const ln = svgEl('line', { x1, y1: y, x2: x1 + (x2 > x1 ? 1 : -1) * (len - 2), y2: y, stroke: col, 'stroke-width': 2, 'marker-end': `url(#${red ? 'ah-red' : s.pr === 'UDP' ? 'ah-udp' : 'ah-tcp'})`, class: 'arrow', 'stroke-dasharray': s.t === 'B' ? '7 4' : len, 'stroke-dashoffset': 0 });
+    if (animate && s.t !== 'B') { ln.setAttribute('stroke-dashoffset', len); requestAnimationFrame(() => requestAnimationFrame(() => ln.setAttribute('stroke-dashoffset', 0))); }
+    svg.appendChild(ln);
+    svg.appendChild(svgEl('text', { x: (x1 + x2) / 2, y: y - 5, 'text-anchor': 'middle', fill: red ? '#ff9aa6' : '#e4e9f3', 'font-size': 11.5 }, s.lb));
+    svg.appendChild(svgEl('text', { x: s.f === 'T' ? x1 - 8 : x1 + 8, y: y + 4, 'text-anchor': s.f === 'T' ? 'end' : 'start', fill: col, 'font-size': 10 }, s.pr));
+    if (animate) {
+      const dot = svgEl('circle', { cx: x1, cy: y, r: 5, fill: col });
+      svg.appendChild(dot);
+      const t0 = performance.now();
+      const mv = now => { const k = Math.min(1, (now - t0) / 700); dot.setAttribute('cx', x1 + (x2 - x1) * k); if (k < 1) requestAnimationFrame(mv); else dot.remove(); };
+      requestAnimationFrame(mv);
+    }
+  }
+  function show(i, animate = true) {
+    cur = i; base();
+    for (let k = 0; k <= i; k++) drawRow(k, steps[k], animate && k === i);
+    const s = i >= 0 ? steps[i] : null;
+    document.querySelectorAll('#q-states div').forEach(d => d.classList.toggle('on', !!s && d.dataset.s === s.st));
+    $('#q-timers').innerHTML = s && s.tm ? `Bộ định thời: <b>${s.tm}</b>` : '';
+    $('#q-bytes').innerHTML = s && s.b ? segHtml([{ l: 'header', b: s.b.slice(0, 8), c: 'c-type' }, { l: `payload ${s.b.length - 8} byte`, b: s.b.slice(8), c: 'c-p0' }]) : '';
+    $('#q-cap').innerHTML = s ? `<b>Bước ${i + 1}/${steps.length}.</b> ${s.cap}` : 'Bấm <b>Bước tiếp</b>.';
+    $('#q-next').disabled = i >= steps.length - 1; $('#q-prev').disabled = i < 0;
+  }
+  let token = 0;
+  function load() { token++; steps = SCN[$('#q-scn').value]; show(-1); }
+  $('#q-scn').onchange = load;
+  $('#q-reset').onclick = load;
+  $('#q-next').onclick = () => { token++; show(cur + 1); };
+  $('#q-prev').onclick = () => { token++; show(cur - 1, false); };
+  $('#q-play').onclick = async () => {
+    const my = ++token;
+    if (cur >= steps.length - 1) show(-1);
+    while (cur < steps.length - 1 && my === token) { show(cur + 1); await sleep(2300); }
+  };
+  load();
+})();
+
+/* =========================================================
+   3. UDS explorer (cung logic voi Uds() trong l15_doip.c)
+   ========================================================= */
+(() => {
+  const VIN = ascii('WSTM32F4LAN872001'), SER = ascii('SN-F407-000001');
+  const B = { sess: 1, ud: 0x12345678, cnt: 0 };
+  const PRE = [
+    ['22 F1 90', 'Đọc VIN'], ['22 F1 8C', 'Đọc serial number'], ['22 01 00', 'Đọc bộ đếm'], ['22 F1 90 01 00', 'Đọc 2 DID một lần'],
+    ['22 F1 86', 'Đọc session hiện tại (TODO)'], ['22 12 34', 'DID không có'], ['22 F1', 'Sai độ dài'],
+    ['10 03', 'Vào extended session'], ['10 01', 'Về default session'], ['10 02', 'Programming session'], ['10 83', 'Extended, không cần trả lời'],
+    ['3E 00', 'TesterPresent'], ['3E 80', 'TesterPresent, không cần trả lời'],
+    ['2E 01 01 11 22 33 44', 'Ghi DID 0x0101'], ['2E F1 90 41 41', 'Ghi VIN'], ['11 01', 'ECUReset (không hỗ trợ)'], ['27 01', 'SecurityAccess (không hỗ trợ)'],
+  ];
+  const sel = $('#u-pre');
+  PRE.forEach(([h, t]) => { const o = document.createElement('option'); o.value = h; o.textContent = `${h} · ${t}`; sel.appendChild(o); });
+  sel.onchange = () => { $('#u-hex').value = sel.value; send(); };
+  function readDid(did) {
+    if (did === 0xF190) return VIN;
+    if (did === 0xF18C) return SER;
+    if (did === 0x0100) return u32(B.cnt);
+    if (did === 0x0101) return u32(B.ud);
+    if (did === 0xF186 && $('#u-todo').checked) return [B.sess];
+    return null;
+  }
+  const nrc = (sid, c, why) => ({ r: [0x7F, sid, c], why });
+  function uds(q) {
+    const sid = q[0], len = q.length;
+    switch (sid) {
+      case 0x10: {
+        if (len !== 2) return nrc(sid, 0x13, 'DiagnosticSessionControl phải dài đúng 2 byte.');
+        const sub = q[1] & 0x7F;
+        if (sub !== 1 && sub !== 3) return nrc(sid, 0x12, `Board chỉ có session 0x01 và 0x03. Session ${hex(sub, 2)}${sub === 2 ? ' (programming, dùng khi nạp phần mềm)' : ''} không hỗ trợ.`);
+        B.sess = sub;
+        if (q[1] & 0x80) return { r: null, why: 'Bit 7 = 1 (suppressPosRspMsgIndicationBit): đổi session xong nhưng không gửi phản hồi dương.' };
+        return { r: [0x50, sub, 0x00, 0x32, 0x01, 0xF4], why: `Đã vào session ${hex(sub, 2)}. P2server_max = 0x0032 = 50 ms, P2*server_max = 0x01F4 × 10 ms = 5000 ms.${sub === 3 ? ' Chú ý S3: 5 s không có request thì tự về default.' : ''}` };
+      }
+      case 0x3E:
+        if (len !== 2) return nrc(sid, 0x13, 'TesterPresent phải dài đúng 2 byte.');
+        if ((q[1] & 0x7F) !== 0) return nrc(sid, 0x12, 'TesterPresent chỉ có sub-function 0x00.');
+        if (q[1] & 0x80) return { r: null, why: 'Không có phản hồi UDS, chỉ có ACK 0x8002. Đây là cách giữ session mà không tốn băng thông.' };
+        return { r: [0x7E, 0x00], why: 'TesterPresent: đặt lại S3 timer.' };
+      case 0x22: {
+        if (len < 3 || ((len - 1) & 1)) return nrc(sid, 0x13, 'ReadDataByIdentifier cần SID + một hay nhiều DID 2 byte.');
+        let r = [0x62], got = 0; const skipped = [];
+        for (let i = 1; i + 1 < len; i += 2) {
+          const did = (q[i] << 8) | q[i + 1], d = readDid(did);
+          if (!d) { skipped.push(hex(did, 4)); continue; }
+          if (r.length + 2 + d.length > 64) return nrc(sid, 0x14, 'Tổng response vượt 64 byte (bộ đệm L15_UDS_RESP_MAX).');
+          r = r.concat(u16(did), d); got++;
+        }
+        if (!got) return nrc(sid, 0x31, `Không DID nào được hỗ trợ (${skipped.join(', ')}).${skipped.includes('0xF186') ? ' 0xF186 cần làm TODO ở bài tập 15.4.' : ''}`);
+        return { r, why: `Đọc ${got} DID.${skipped.length ? ' DID không hỗ trợ bị bỏ qua: ' + skipped.join(', ') + '.' : ''} UDS không có trường độ dài cho từng DID: tester phải biết trước độ dài.` };
+      }
+      case 0x2E: {
+        if (B.sess !== 3) return nrc(sid, 0x7F, 'WriteDataByIdentifier chỉ được phép trong extended session. Gửi <code>10 03</code> trước.');
+        if (len < 4) return nrc(sid, 0x13, 'Thiếu DID hoặc dữ liệu.');
+        const did = (q[1] << 8) | q[2];
+        if (did !== 0x0101) return nrc(sid, 0x31, `DID ${hex(did, 4)} không ghi được trên board.`);
+        if (len !== 7) return nrc(sid, 0x13, 'DID 0x0101 cần đúng 4 byte dữ liệu.');
+        B.ud = ((q[3] << 24) | (q[4] << 16) | (q[5] << 8) | q[6]) >>> 0;
+        return { r: [0x6E, 0x01, 0x01], why: 'Đã ghi. Phản hồi chỉ lặp lại DID, không lặp lại dữ liệu.' };
+      }
+      default:
+        return nrc(sid, 0x11, `${SID[sid] || 'SID ' + hex(sid, 2)} không có trên board.`);
+    }
+  }
+  function frame(cls, title, bytes, note) {
+    return `<div class="frame ${cls}"><div class="ttl">${title}</div>${bytes ? `<div class="segs" style="margin:4px 0">${segHtml(bytes)}</div>` : ''}${note ? `<div style="font-size:13.5px">${note}</div>` : ''}</div>`;
+  }
+  function refresh() {
+    $('#u-sess').textContent = B.sess === 3 ? '0x03 extended' : '0x01 default';
+    $('#u-ud').textContent = hex(B.ud, 8); $('#u-cnt').textContent = B.cnt;
+  }
+  function send() {
+    const q = parseHex($('#u-hex').value);
+    if (!q.length) { $('#u-cap').innerHTML = 'Chưa có byte nào.'; return; }
+    const func = $('#u-func').checked, ta = func ? 0xE400 : 0x1001;
+    B.cnt++;
+    const res = uds(q);
+    let r = res.r, why = res.why, suppressed = false;
+    if (r && r[0] === 0x7F && func && [0x11, 0x12, 0x31, 0x7E, 0x7F].includes(r[2])) { suppressed = true; }
+    const req = hdr(0x8001, 4 + q.length);
+    let html = frame('dir-tx', `Tester → board · 0x8001 diagnostic message (SA 0x0E80, TA ${hex(ta, 4)})`, [
+      { l: 'header', b: req, c: 'c-type' }, { l: 'SA', b: u16(0x0E80), c: 'c-p0' }, { l: 'TA', b: u16(ta), c: 'c-p1' }, { l: 'UDS request', b: q, c: 'c-uds' }], udsText(q));
+    html += frame('dir-rx', 'Board → tester · 0x8002 ACK', [{ l: 'header', b: hdr(0x8002, 5), c: 'c-type' }, { l: 'SA', b: u16(ta), c: 'c-p0' }, { l: 'TA', b: u16(0x0E80), c: 'c-p1' }, { l: 'ACK', b: [0], c: 'c-p0' }], 'Luôn có ACK khi SA/TA hợp lệ, trước cả khi UDS được xử lý.');
+    if (suppressed) {
+      html += frame('dir-none', 'Không có phản hồi UDS', null, `Board tính ra <code>${hexStr(r)}</code> (${NRC[r[2]]}) nhưng request là <b>functional</b>, nên NRC này bị giấu.`);
+    } else if (!r) {
+      html += frame('dir-none', 'Không có phản hồi UDS', null, why);
+    } else {
+      const neg = r[0] === 0x7F;
+      html += frame(neg ? 'dir-neg' : 'dir-rx', `Board → tester · 0x8001 diagnostic message (SA 0x1001, TA 0x0E80) · ${neg ? 'phản hồi âm' : 'phản hồi dương'}`, [
+        { l: 'header', b: hdr(0x8001, 4 + r.length), c: 'c-type' }, { l: 'SA', b: u16(0x1001), c: 'c-p0' }, { l: 'TA', b: u16(0x0E80), c: 'c-p1' }, { l: 'UDS response', b: r, c: neg ? 'c-bad' : 'c-uds' }], udsText(r));
+    }
+    $('#u-frames').innerHTML = html;
+    $('#u-cap').innerHTML = suppressed ? 'Request functional: ECU im lặng thay vì báo "không hỗ trợ".' : why;
+    refresh();
+  }
+  $('#u-send').onclick = send;
+  $('#u-hex').onkeydown = e => { if (e.key === 'Enter') send(); };
+  $('#u-wait').onclick = () => {
+    const was = B.sess; B.sess = 1; refresh();
+    $('#u-cap').innerHTML = was === 3 ? 'Hết S3 server timer (5 s không có request): board tự về <b>default session</b>. Thử lại <code>2E 01 01 ...</code> sẽ bị <code>7F 2E 7F</code>.' : 'Đang ở default session, S3 không làm gì.';
+  };
+  refresh();
+})();
+
+/* =========================================================
+   4. Ghep message tu dong TCP
+   ========================================================= */
+(() => {
+  const A = hdr(0x8001, 7).concat(u16(0x0E80), u16(0x1001), [0x22, 0xF1, 0x90]);
+  const Bm = hdr(0x8001, 6).concat(u16(0x0E80), u16(0x1001), [0x3E, 0x00]);
+  const ALL = A.concat(Bm), NA = A.length;
+  let cuts = [], seg = 0, P, logs1 = [], logs2 = [];
+  function makeCuts() {
+    const v = $('#t-cut').value, n = ALL.length;
+    if (v === 'one') return [n];
+    if (v === 'msg') return [NA, n];
+    if (v === 'hdr') return [5, NA + 3, n];
+    if (v === 'small') { const r = []; for (let i = 5; i < n; i += 5) r.push(i); r.push(n); return r; }
+    const r = []; let i = 0; while (i < n) { i = Math.min(n, i + 1 + Math.floor(Math.random() * 12)); r.push(i); } return r;
+  }
+  function reset() {
+    cuts = makeCuts(); seg = 0; logs1 = []; logs2 = [];
+    P = { hdr: [], inPay: 0, payLen: 0, pay: [], done: 0 };
+    draw(-1, -1);
+    $('#t-cap').innerHTML = `Dòng byte gồm message A (${NA} byte, viền xanh dương) và B (${ALL.length - NA} byte, viền xanh lá), bị cắt thành <b>${cuts.length}</b> segment. Bấm <b>Segment tiếp</b>.`;
+  }
+  function draw(from, to) {
+    const ends = new Set(cuts.slice(0, -1).map(c => c - 1));
+    $('#t-stream').innerHTML = ALL.map((b, i) => `<span class="${i < NA ? 'a' : 'b'} ${i < (seg ? cuts[seg - 1] : 0) ? 'got' : ''} ${i >= from && i < to ? 'now' : ''} ${ends.has(i) ? 'cut' : ''}">${h2s(b)}</span>`).join('');
+    $('#t-hf').textContent = P.hdr.length; $('#t-ip').textContent = P.inPay;
+    $('#t-pl').textContent = P.inPay ? P.payLen : '–'; $('#t-pf').textContent = P.inPay ? P.pay.length : '–';
+    $('#t-log1').innerHTML = logs1.map(l => `<div class="${l[0]}">${l[1]}</div>`).join('');
+    $('#t-log2').innerHTML = logs2.map(l => `<div class="${l[0]}">${l[1]}</div>`).join('');
+    $('#t-log1').scrollTop = 1e6; $('#t-log2').scrollTop = 1e6;
+    $('#t-next').disabled = seg >= cuts.length;
+  }
+  function feed(bytes, k) {
+    for (const x of bytes) {
+      if (!P.inPay) {
+        P.hdr.push(x);
+        if (P.hdr.length === 8) {
+          const len = ((P.hdr[4] << 24) | (P.hdr[5] << 16) | (P.hdr[6] << 8) | P.hdr[7]) >>> 0;
+          logs1.push(['inf', `seg ${k}: đủ 8 byte header → type ${hex((P.hdr[2] << 8) | P.hdr[3], 4)}, cần ${len} byte payload`]);
+          P.payLen = len; P.inPay = 1; P.pay = []; P.hdr = [];
+        }
+      } else {
+        P.pay.push(x);
+        if (P.pay.length === P.payLen) {
+          P.done++; P.inPay = 0;
+          logs1.push(['okk', `seg ${k}: message ${P.done === 1 ? 'A' : 'B'} trọn vẹn → xử lý UDS ${hexStr(P.pay.slice(4))}`]);
+        }
+      }
+    }
+    if (P.hdr.length) logs1.push(['inf', `seg ${k}: hết dữ liệu, header mới có ${P.hdr.length}/8 byte → chờ (break)`]);
+    else if (P.inPay) logs1.push(['inf', `seg ${k}: hết dữ liệu, payload ${P.pay.length}/${P.payLen} → chờ`]);
+  }
+  function naive(bytes, k) {
+    if (bytes.length < 8) { logs2.push(['err', `seg ${k}: ${bytes.length} byte < 8 → "không phải DoIP", bỏ đi. Mất dữ liệu!`]); return; }
+    const ok = bytes[1] === ((~bytes[0]) & 0xFF);
+    if (!ok) { logs2.push(['err', `seg ${k}: byte 0–1 = ${h2s(bytes[0])} ${h2s(bytes[1])} không phải version/inverse → NACK 0x00 và đóng socket!`]); return; }
+    const len = ((bytes[4] << 24) | (bytes[5] << 16) | (bytes[6] << 8) | bytes[7]) >>> 0;
+    if (bytes.length < 8 + len) { logs2.push(['err', `seg ${k}: khai báo ${len} byte payload, chỉ có ${bytes.length - 8} → đọc lố ra ngoài pbuf hoặc báo NACK 0x04`]); return; }
+    logs2.push(['okk', `seg ${k}: xử lý 1 message (UDS ${hexStr(bytes.slice(12, 8 + len))})`]);
+    if (bytes.length > 8 + len) logs2.push(['err', `seg ${k}: ${bytes.length - 8 - len} byte còn lại bị bỏ qua → mất message sau!`]);
+  }
+  $('#t-next').onclick = () => {
+    if (seg >= cuts.length) return;
+    const from = seg ? cuts[seg - 1] : 0, to = cuts[seg];
+    const bytes = ALL.slice(from, to); seg++;
+    feed(bytes, seg); naive(bytes, seg);
+    draw(from, to);
+    $('#t-cap').innerHTML = `Segment ${seg}/${cuts.length}: ${bytes.length} byte (<code>p-&gt;tot_len = ${bytes.length}</code>). ` +
+      (seg === cuts.length ? (P.done === 2 ? 'Bộ ghép xử lý đủ <b>2 message</b> dù cắt kiểu nào. Đổi cách cắt để xem code ngây thơ hỏng ra sao.' : 'Hết dữ liệu.') : 'Bộ ghép giữ lại phần còn dở giữa hai lần gọi <code>TcpRecv()</code>.');
+  };
+  $('#t-reset').onclick = reset; $('#t-cut').onchange = reset;
+  reset();
+})();
+
+/* =========================================================
+   11. Trac nghiem
+   ========================================================= */
+initQuiz('#quiz', [
+  ['Header DoIP của một routing activation request (ISO 13400-2:2012, không có trường OEM) là gì?', ['02 FD 00 05 00 00 00 0F', '02 FD 00 05 00 00 00 07', 'FD 02 00 05 00 07 00 00'], 1,
+    'Version 0x02, inverse 0xFD, payload type 0x0005, payload length = SA 2 + activation type 1 + reserved 4 = 7 byte. Độ dài không tính 8 byte header.'],
+  ['Board nhận <code>02 FC ...</code> trên TCP. Board làm gì?', ['Bỏ qua byte đầu và đọc tiếp', 'Gửi generic NACK 0x00 (incorrect pattern format) rồi đóng socket', 'Gửi diagnostic NACK 0x02'], 1,
+    '0xFC không phải đảo bit của 0x02. Khi header sai, entity không còn biết ranh giới message trong dòng TCP nên phải đóng socket.'],
+  ['Vì sao tester phải gửi routing activation sau khi đã kết nối TCP thành công?', ['Để TCP tăng cửa sổ', 'Để entity biết logical address của tester, kiểm tra quyền và đăng ký socket; chưa có thì diagnostic message bị NACK 0x02', 'Để đổi sang UDP'], 1,
+    'Kết nối TCP chỉ cho biết IP/cổng. DoIP cần địa chỉ logic để định tuyến UDS tới đúng ECU.'],
+  ['Tester gửi <code>22 F1 90</code>. Thứ tự các message board trả về là?', ['0x8001 phản hồi, rồi 0x8002', '0x8002 ACK, rồi 0x8001 chứa 62 F1 90 + VIN', 'Chỉ 0x8001'], 1,
+    'ACK báo entity đã nhận và chuyển message tới ECU đích; phản hồi UDS tới sau, trong một diagnostic message riêng.'],
+  ['Board đang ở extended session, tester im lặng 6 giây rồi gửi <code>2E 01 01 11 22 33 44</code>. Kết quả?', ['6E 01 01', '7F 2E 7F, vì S3 server timer đã đưa ECU về default session', '7F 2E 31'], 1,
+    'S3 = 5 s. Tester thật gửi 3E 80 định kỳ để giữ session.'],
+  ['Một lần TcpRecv() nhận 5 byte <code>02 FD 80 01 00</code>. Code đúng làm gì?', ['Trả generic NACK 0x04', 'Lưu 5 byte vào bộ đệm header, gọi tcp_recved, pbuf_free, rồi chờ segment sau', 'Đóng socket vì message hỏng'], 1,
+    'TCP là dòng byte. Header có thể bị cắt ở bất kỳ đâu; phải ghép lại qua nhiều lần recv.'],
+  ['Trong AUTOSAR, module nào xử lý <code>22 F1 90</code> và tạo ra <code>62 F1 90 ...</code>?', ['DoIP', 'SoAd', 'Dcm, nhận PDU qua PduR từ DoIP'], 2,
+    'DoIP chỉ lo phong bì (header, địa chỉ, ACK). Dcm không thấy byte DoIP nào.'],
+]);
+
+initTocSpy();
+initProgress(15);
+</script>
+</body>
+</html>

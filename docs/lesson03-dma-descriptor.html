@@ -1,0 +1,875 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bài 3 · DMA descriptor của ETH</title>
+<link rel="stylesheet" href="assets/style.css?v=3">
+<style>
+  /* --- So do bo nho / DMA --- */
+  .flow { display: flex; align-items: stretch; gap: 8px; flex-wrap: nowrap; min-width: 760px; }
+  .flow .blk { flex: 1; background: var(--panel2); border: 1px solid var(--line); border-radius: 9px; padding: 10px; text-align: center; font-size: 13px; transition: all .3s; }
+  .flow .blk b { display: block; font-size: 14px; }
+  .flow .blk small { color: var(--muted); }
+  .flow .arr { align-self: center; color: var(--muted); font-size: 18px; }
+  .flow .blk.on { border-color: var(--amber); box-shadow: 0 0 0 3px rgba(255, 184, 77, .2); }
+  /* --- Descriptor layout --- */
+  .words { display: grid; gap: 4px; margin: 10px 0; }
+  .grid2 > * { min-width: 0; }
+  .word { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 8px; align-items: stretch; }
+  .word .fields, .word .f { min-width: 0; }
+  .word .nm { font-family: var(--mono); font-size: 13px; color: var(--accent); display: flex; align-items: center; }
+  .word .fields { display: flex; gap: 2px; }
+  .word .f { background: var(--panel2); border: 1px solid var(--line); border-radius: 5px; padding: 6px 6px; font-size: 12px; text-align: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .word .f.key { border-color: var(--amber); color: #ffe2b0; }
+  /* --- Vong Rx --- */
+  .ring { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 26px 0 8px; position: relative; }
+  .desc { position: relative; border-radius: 10px; border: 2px solid var(--line); background: var(--panel2); padding: 10px 10px 8px; font-size: 12.5px; transition: border-color .3s, background .3s; min-height: 118px; }
+  .desc.dma { border-color: #2b7cc0; background: #13283d; }
+  .desc.cpu { border-color: #2f8a62; background: #13301f; }
+  .desc.filling { box-shadow: 0 0 0 4px rgba(255, 184, 77, .35); }
+  .desc h5 { margin: 0 0 4px; font-size: 13px; font-family: var(--mono); }
+  .desc .own { font-family: var(--mono); font-size: 12px; }
+  .desc .bufid { font-family: var(--mono); color: var(--muted); font-size: 11.5px; }
+  .desc .frame { margin-top: 6px; height: 18px; border-radius: 4px; background: #0b101a; overflow: hidden; }
+  .desc .frame div { height: 100%; width: 0; background: var(--amber); transition: width .35s; }
+  .desc .nx { position: absolute; right: -14px; top: 46px; color: var(--muted); font-size: 14px; }
+  .ptr { position: absolute; left: 6px; top: -21px; font-size: 11px; font-weight: 700; font-family: var(--mono); white-space: nowrap; }
+  .ptr.dma { color: #4fb3ff; } .ptr.cpu { color: var(--green); top: auto; bottom: -22px; }
+  .loopback { text-align: center; color: var(--muted); font-size: 12px; margin-top: 18px; }
+  .pool { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
+  .pool span { width: 26px; height: 22px; border-radius: 4px; background: #173a2c; border: 1px solid #2f5a46; font-size: 10.5px; text-align: center; line-height: 20px; font-family: var(--mono); transition: all .3s; }
+  .pool span.used { background: #2a1d10; border-color: #6a5326; color: var(--amber); }
+  .pool span.desc-own { background: #13283d; border-color: #2b7cc0; color: #4fb3ff; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 12px; }
+  .stats div { background: var(--panel2); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; color: var(--muted); }
+  .stats b { display: block; color: var(--text); font-family: var(--mono); font-size: 15px; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+  /* --- Tx --- */
+  .txrow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 10px; }
+  .txd { border: 2px solid var(--line); border-radius: 9px; padding: 8px; font-size: 12.5px; background: var(--panel2); transition: all .3s; min-height: 92px; }
+  .txd.dma { border-color: #2b7cc0; background: #13283d; }
+  .txd.cpu { border-color: #2f8a62; background: #13301f; }
+  .pbufs { display: flex; gap: 6px; align-items: center; margin: 6px 0; flex-wrap: wrap; }
+  .pbufs span { padding: 5px 10px; border-radius: 6px; font-size: 12.5px; font-family: var(--mono); border: 1px solid var(--line); background: var(--panel2); }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">Bài 03 · DMA descriptor<small>Ethernet trong AUTOSAR</small></div>
+    <div class="progress"><div id="progress-bar"></div></div>
+    <small id="progress-label" style="color:var(--muted);font-size:12px"></small>
+    <nav>
+      <a href="#muc-tieu">Mục tiêu</a>
+      <a href="#vi-sao">1. Vì sao cần DMA</a>
+      <a href="#descriptor">2. Descriptor là gì</a>
+      <a href="#rx-ring">3. Vòng descriptor Rx</a>
+      <a href="#tx">4. Đường gửi Tx</a>
+      <a href="#zero-copy">5. Zero-copy và pool buffer</a>
+      <a href="#thanh-ghi">6. Thanh ghi DMA</a>
+      <a href="#autosar">7. Liên hệ AUTOSAR</a>
+      <a href="#bai-tap-code">8. Bài tập code</a>
+      <a href="#bai-tap">9. Bài tập trên mạch</a>
+      <a href="#trac-nghiem">10. Tự kiểm tra</a>
+    </nav>
+    <a class="back" href="index.html">← Về lộ trình</a>
+  </aside>
+
+<main>
+  <span class="tag">Phần A · Nền tảng phần cứng</span><span class="tag">~2.5 giờ</span><span class="tag">cần bài 1</span>
+  <h1>Bài 3: DMA descriptor của ETH</h1>
+  <p class="lead">Frame từ dây cáp vào RAM mà CPU không chép một byte nào. Bài này giải thích cơ chế đó: các descriptor, bit OWN, và chuyện gì xảy ra khi CPU xử lý không kịp.</p>
+
+  <section id="muc-tieu" class="card note">
+    <b>Sau bài này bạn sẽ:</b>
+    <ul style="margin:6px 0 0">
+      <li>Hiểu vì sao Ethernet 100 Mbps bắt buộc phải dùng DMA, và FIFO của MAC nhỏ cỡ nào.</li>
+      <li>Đọc được cấu trúc descriptor (DESC0–DESC3) và giải mã được từng bit trạng thái.</li>
+      <li>Theo dõi được bit <b>OWN</b> chuyền qua lại giữa DMA và CPU trong vòng descriptor Rx/Tx.</li>
+      <li>Giải thích được lỗi <b>RBUS</b> (hết descriptor) và bộ đếm frame bị bỏ.</li>
+      <li>Hiểu zero-copy trong lwIP và khác biệt với mô hình buffer của <code>Eth_Receive</code> / <code>Eth_ProvideTxBuffer</code> trong AUTOSAR.</li>
+      <li>Tự viết được code giải mã DESC0 và DMASR, đếm descriptor theo bit OWN, đi theo chain DESC3 và chuẩn bị một descriptor Tx, có board tự chấm trên descriptor thật.</li>
+    </ul>
+  </section>
+
+  <!-- ============ 1. Vi sao ============ -->
+  <h2 id="vi-sao">1. Vì sao cần DMA</h2>
+  <table>
+    <tr><th>Con số</th><th>Giá trị</th><th>Hệ quả</th></tr>
+    <tr><td>Tốc độ dây</td><td>100 Mbit/s = 12.5 MB/s</td><td>Mỗi byte tới cách nhau 80 ns, tức 13 chu kỳ CPU ở 168 MHz.</td></tr>
+    <tr><td>Frame nhỏ nhất</td><td>64 byte + 20 byte preamble/khoảng nghỉ</td><td>Tối đa <b>148 809 frame/giây</b>, mỗi frame chỉ có ~1100 chu kỳ CPU.</td></tr>
+    <tr><td>FIFO nhận của MAC</td><td><b>2 KB</b> (FIFO gửi cũng 2 KB)</td><td>Chỉ chứa được khoảng <b>một</b> frame 1518 byte. Không chuyển ra RAM kịp là mất frame tiếp theo.</td></tr>
+  </table>
+  <p>Nếu CPU tự chép từng byte từ FIFO ra RAM, nó gần như không làm được việc gì khác. Vì vậy khối ETH có <b>DMA riêng</b>, là một bus master trên AHB giống như CPU. DMA tự chuyển dữ liệu giữa FIFO và RAM, còn CPU chỉ cần nói cho DMA biết <b>chép vào đâu</b> và <b>đã chép xong chưa</b>. Thứ dùng để nói chuyện đó là <b>descriptor</b>.</p>
+  <div class="demo">
+    <div class="demo-title">Đường đi của một frame nhận được</div>
+    <div class="svg-scroll"><div class="flow" id="flow">
+      <div class="blk"><b>RJ45</b><small>tín hiệu MLT-3</small></div><span class="arr">→</span>
+      <div class="blk"><b>LAN8720A</b><small>giải mã, RMII 2 bit</small></div><span class="arr">→</span>
+      <div class="blk"><b>MAC</b><small>kiểm CRC, lọc địa chỉ</small></div><span class="arr">→</span>
+      <div class="blk"><b>Rx FIFO 2 KB</b><small>chờ DMA</small></div><span class="arr">→</span>
+      <div class="blk"><b>DMA</b><small>đọc descriptor, chép</small></div><span class="arr">→</span>
+      <div class="blk"><b>RAM</b><small>buffer do descriptor chỉ</small></div><span class="arr">→</span>
+      <div class="blk"><b>CPU</b><small>thấy OWN = 0, xử lý</small></div>
+    </div></div>
+    <div class="controls"><button class="primary" id="flow-play">▶ Chạy</button></div>
+    <div class="caption" id="flow-cap">CPU chỉ xuất hiện ở bước cuối cùng.</div>
+  </div>
+
+  <!-- ============ 2. Descriptor ============ -->
+  <h2 id="descriptor">2. Descriptor là gì</h2>
+  <p>Descriptor là một struct nằm trong <b>RAM</b> (không phải thanh ghi). CPU điền vào, DMA đọc và cập nhật lại. Mỗi descriptor quản lý một buffer. Trong HAL là kiểu <code>ETH_DMADescTypeDef</code>, gồm 8 word (4 word chính, 4 word mở rộng cho timestamp) cộng 2 word HAL tự dùng:</p>
+  <div>
+    <div class="card tight">
+      <div class="demo-title">Descriptor nhận (Rx)</div>
+      <div class="words">
+        <div class="word"><span class="nm">DESC0</span><div class="fields"><span class="f key" style="flex:1">OWN</span><span class="f" style="flex:5">FL [29:16] độ dài frame</span><span class="f key" style="flex:1">ES</span><span class="f" style="flex:5">FS · LS · lỗi chi tiết</span></div></div>
+        <div class="word"><span class="nm">DESC1</span><div class="fields"><span class="f" style="flex:2">DIC</span><span class="f" style="flex:4">RBS2</span><span class="f" style="flex:2">RER</span><span class="f key" style="flex:2">RCH</span><span class="f" style="flex:4">RBS1 = 1536</span></div></div>
+        <div class="word"><span class="nm">DESC2</span><div class="fields"><span class="f key" style="flex:1">Địa chỉ buffer 1 (trong RAM)</span></div></div>
+        <div class="word"><span class="nm">DESC3</span><div class="fields"><span class="f key" style="flex:1">Địa chỉ descriptor tiếp theo (chế độ chain)</span></div></div>
+      </div>
+    </div>
+    <div class="card tight">
+      <div class="demo-title">Descriptor gửi (Tx)</div>
+      <div class="words">
+        <div class="word"><span class="nm">DESC0</span><div class="fields"><span class="f key" style="flex:1">OWN</span><span class="f" style="flex:1">IC</span><span class="f key" style="flex:1">LS</span><span class="f key" style="flex:1">FS</span><span class="f" style="flex:2">CIC</span><span class="f" style="flex:1">TCH</span><span class="f" style="flex:5">trạng thái sau khi gửi</span></div></div>
+        <div class="word"><span class="nm">DESC1</span><div class="fields"><span class="f" style="flex:1">TBS2</span><span class="f key" style="flex:1">TBS1 = độ dài buffer</span></div></div>
+        <div class="word"><span class="nm">DESC2</span><div class="fields"><span class="f key" style="flex:1">Địa chỉ dữ liệu cần gửi</span></div></div>
+        <div class="word"><span class="nm">DESC3</span><div class="fields"><span class="f key" style="flex:1">Địa chỉ descriptor tiếp theo</span></div></div>
+      </div>
+    </div>
+  </div>
+  <div class="card warn">
+    <b>Quy tắc vàng: bit OWN (DESC0 bit 31).</b> OWN = 1: descriptor thuộc về <b>DMA</b>, CPU không được đụng vào. OWN = 0: thuộc về <b>CPU</b>, DMA bỏ qua. Bên nào xong việc thì trao quyền cho bên kia bằng cách đổi bit này. Đây là cách hai bus master dùng chung bộ nhớ mà không cần khóa.
+  </div>
+  <p><b>Ring hay chain?</b> DMA của STM32 hỗ trợ hai cách nối các descriptor. <b>Ring</b>: các descriptor nằm liền nhau, descriptor cuối có bit RER/TER để quay về đầu. <b>Chain</b>: mỗi descriptor chứa địa chỉ descriptor kế tiếp ở DESC3 (bit RCH/TCH = 1). HAL của dự án dùng <b>chain</b>, và descriptor cuối trỏ về descriptor đầu, nên kết quả vẫn là một vòng tròn.</p>
+
+  <div class="demo">
+    <div class="demo-title">Bộ giải mã DESC0</div>
+    <div class="controls">
+      <label>Loại <select id="d-type"><option value="rx">Rx</option><option value="tx">Tx</option></select></label>
+      <label>DESC0 <input class="mono" id="d-val" value="0x004A0320" size="11"></label>
+      <button data-d="rx:0x80000000">Rx trống, DMA giữ</button>
+      <button data-d="rx:0x004A0320">Rx: ping 32 byte</button>
+      <button data-d="rx:0x00408322">Rx: lỗi CRC</button>
+      <button data-d="tx:0xB0D00000">Tx: chờ gửi</button>
+      <button data-d="tx:0x30D00000">Tx: đã gửi xong</button>
+    </div>
+    <div class="bits" id="d-bits" style="grid-template-columns:repeat(16,1fr)"></div>
+    <div class="bits" id="d-bits2" style="grid-template-columns:repeat(16,1fr)"></div>
+    <table id="d-table"><thead><tr><th>Bit</th><th>Tên</th><th>Giá trị</th><th>Ý nghĩa</th></tr></thead><tbody></tbody></table>
+  </div>
+
+  <!-- ============ 3. Rx ring ============ -->
+  <h2 id="rx-ring">3. Vòng descriptor Rx: OWN chuyền qua lại</h2>
+  <p>Dự án có <b>4 descriptor Rx</b> (<code>ETH_RX_DESC_CNT</code>) và một pool <b>12 buffer</b> 1536 byte (<code>RX_POOL</code> trong <code>ethernetif.c</code>). Vòng đời của một descriptor:</p>
+  <ol>
+    <li>CPU lấy một buffer trống từ pool, ghi địa chỉ vào DESC2, đặt <b>OWN = 1</b>, rồi ghi thanh ghi <code>DMARPDR</code> để đánh thức DMA.</li>
+    <li>Frame tới. DMA chép từ FIFO vào buffer, ghi độ dài vào DESC0, đặt <b>OWN = 0</b>, rồi chuyển sang descriptor kế tiếp.</li>
+    <li>CPU (trong <code>MX_LWIP_Process()</code> → <code>HAL_ETH_ReadData()</code>) thấy OWN = 0: gói buffer thành pbuf đưa cho lwIP. Descriptor giờ trống, quay lại bước 1.</li>
+  </ol>
+  <div class="demo">
+    <div class="demo-title">Mô phỏng: 4 descriptor Rx, pool 12 buffer, CPU hỏi định kỳ</div>
+    <div class="controls">
+      <label>Frame tới <input type="range" id="r-rate" min="1" max="10" value="3"></label>
+      <label><input type="checkbox" id="r-cpu" checked> CPU chạy <code>MX_LWIP_Process()</code></label>
+      <label><input type="checkbox" id="r-hold"> Ứng dụng giữ pbuf không trả</label>
+      <button id="r-one">+1 frame</button>
+      <button class="primary" id="r-run">▶ Chạy</button>
+      <button id="r-stop">■ Dừng</button>
+      <button id="r-reset">↺ Làm lại</button>
+    </div>
+    <div class="ring" id="ring"></div>
+    <div class="loopback">↻ DESC3 của descriptor 3 trỏ về descriptor 0 (chain thành vòng tròn)</div>
+    <div class="legend">
+      <span><i style="background:#13283d;border:1px solid #2b7cc0"></i>OWN = 1: DMA giữ, sẵn sàng nhận</span>
+      <span><i style="background:#13301f;border:1px solid #2f8a62"></i>OWN = 0: CPU giữ (có frame chờ xử lý, hoặc chưa có buffer)</span>
+    </div>
+    <div style="margin-top:12px;font-size:13px;color:var(--muted)">Pool RX_POOL (12 buffer): <span style="color:var(--green)">■ trống</span> · <span style="color:#4fb3ff">■ gắn vào descriptor</span> · <span style="color:var(--amber)">■ lwIP đang giữ</span></div>
+    <div class="pool" id="pool"></div>
+    <div class="stats">
+      <div>Trạng thái DMA nhận (RPS)<b id="s-rps">3 · chờ frame</b></div>
+      <div>RBUS (hết descriptor)<b id="s-rbus">0</b></div>
+      <div>Frame trong FIFO<b id="s-fifo">0</b></div>
+      <div>Frame bị bỏ (DMAMFBOCR)<b id="s-miss" style="color:var(--red)">0</b></div>
+      <div>Frame đã giao lwIP<b id="s-ok" style="color:var(--green)">0</b></div>
+    </div>
+    <div class="caption" id="r-cap">Bấm <b>Chạy</b>. Sau đó thử bỏ dấu "CPU chạy" để thấy cả 4 descriptor chuyển sang CPU giữ, rồi DMA báo RBUS và bắt đầu bỏ frame.</div>
+  </div>
+  <div class="card note tight">Hai thí nghiệm trong mô phỏng tương ứng hai lỗi thật: <b>CPU bận</b> (vòng lặp chính bị block quá lâu, không gọi <code>MX_LWIP_Process()</code>) và <b>rò pbuf</b> (ứng dụng quên <code>pbuf_free()</code>, pool cạn, <code>RxAllocStatus</code> thành <code>RX_ALLOC_ERROR</code>, không còn buffer để trả cho descriptor). Cả hai đều dẫn tới RBUS và mất frame, dù dây cáp hoàn toàn bình thường.</div>
+
+  <!-- ============ 4. Tx ============ -->
+  <h2 id="tx">4. Đường gửi Tx</h2>
+  <p>Một gói lwIP thường là <b>chuỗi pbuf</b>: một pbuf chứa header (Ethernet + IP + UDP), một pbuf chứa dữ liệu. <code>low_level_output()</code> chuyển mỗi pbuf thành một phần tử <code>ETH_BufferTypeDef</code>, rồi <code>HAL_ETH_Transmit()</code> đặt mỗi phần tử vào một descriptor. Descriptor đầu có <b>FS</b> (first segment), descriptor cuối có <b>LS</b> (last segment). DMA ghép chúng lại thành một frame trên dây.</p>
+  <div class="demo">
+    <div class="demo-title">Minh họa: gửi một gói UDP gồm 2 pbuf</div>
+    <div class="controls">
+      <button id="x-reset">↺ Làm lại</button>
+      <button id="x-next">Bước tiếp ›</button>
+      <button class="primary" id="x-play">▶ Chạy hết</button>
+    </div>
+    <div class="pbufs" id="x-pbufs"></div>
+    <div class="txrow" id="x-row"></div>
+    <div class="stats"><div>Trạng thái DMA gửi (TPS)<b id="x-tps">0 · dừng</b></div><div>Thanh ghi vừa ghi<b id="x-reg">–</b></div></div>
+    <div class="caption" id="x-cap">Bấm <b>Bước tiếp</b>.</div>
+  </div>
+  <div class="card warn tight"><code>HAL_ETH_Transmit()</code> trong dự án là bản <b>polling</b>: nó đứng chờ tới khi DMA trả OWN = 0 rồi mới return. Một frame 1518 byte ở 100 Mbps mất ~123 µs; ở 10 Mbps là ~1.2 ms. Trong thời gian đó vòng lặp chính bị chặn. Bản <code>HAL_ETH_Transmit_IT()</code> không chờ, mà báo xong qua ngắt.</div>
+
+  <!-- ============ 5. Zero-copy ============ -->
+  <h2 id="zero-copy">5. Zero-copy và pool buffer</h2>
+  <p>"Zero-copy" nghĩa là dữ liệu chỉ được chép <b>một lần</b>: do DMA, từ FIFO vào RAM. Sau đó CPU không chép nữa mà truyền con trỏ đi khắp nơi:</p>
+<pre><code>HAL_ETH_ReadData()
+  ├─ HAL_ETH_RxLinkCallback(&amp;start, &amp;end, buff, len)   <span style="color:#7f8ea8">/* ethernetif.c: buff da nam san trong RxBuff_t */</span>
+  │     └─ tao pbuf_custom tro thang vao buff, KHONG memcpy
+  └─ (sau do) ETH_UpdateDescriptor()
+        └─ HAL_ETH_RxAllocateCallback(&amp;buff)           <span style="color:#7f8ea8">/* lay buffer moi tu RX_POOL cho descriptor */</span>
+               └─ het buffer: RxAllocStatus = RX_ALLOC_ERROR
+
+lwIP xu ly xong -> pbuf_free(p)
+  └─ pbuf_free_custom() -> LWIP_MEMPOOL_FREE(RX_POOL, ...)   <span style="color:#7f8ea8">/* buffer ve lai pool */</span></code></pre>
+  <div class="grid2">
+    <div class="card tight ok"><b>Ưu điểm.</b> Không tốn CPU để chép. Bộ nhớ RX chỉ cần 12 × 1.5 KB ≈ 19 KB.</div>
+    <div class="card tight warn"><b>Cái giá.</b> Ai giữ pbuf là giữ luôn một buffer của DMA. Giữ lâu (ví dụ xếp hàng gói chờ xử lý) thì pool cạn và Ethernet ngừng nhận.</div>
+  </div>
+  <div class="card note">
+    <b>Bộ nhớ nào DMA đọc được?</b> STM32F407 có 64 KB <b>CCM RAM</b> tại <code>0x1000_0000</code>. Vùng này chỉ nối với CPU, <b>DMA không truy cập được</b>. Nếu descriptor hoặc buffer nằm ở CCM, DMA báo lỗi bus (bit FBES trong DMASR) và không nhận gì cả. Descriptor và buffer phải nằm trong SRAM1/SRAM2 (<code>0x2000_0000</code>). F407 không có cache dữ liệu nên không cần dọn cache. Trên F7/H7 thì phải xử lý thêm phần này.
+  </div>
+
+  <!-- ============ 6. Thanh ghi ============ -->
+  <h2 id="thanh-ghi">6. Thanh ghi DMA cần biết</h2>
+  <table>
+    <tr><th>Thanh ghi</th><th>Ý nghĩa</th></tr>
+    <tr><td><code>DMARDLAR</code> / <code>DMATDLAR</code></td><td>Địa chỉ descriptor Rx/Tx đầu tiên. HAL ghi một lần lúc khởi tạo (<code>&amp;DMARxDscrTab[0]</code>).</td></tr>
+    <tr><td><code>DMACHRDR</code> / <code>DMACHTDR</code></td><td>Descriptor mà DMA <b>đang</b> dùng (chỉ đọc). So với <code>heth.RxDescList.RxDescIdx</code> để biết DMA và CPU cách nhau bao xa.</td></tr>
+    <tr><td><code>DMARPDR</code> / <code>DMATPDR</code></td><td>"Poll demand": ghi bất kỳ giá trị nào để đánh thức DMA đọc lại descriptor.</td></tr>
+    <tr><td><code>DMASR</code></td><td>Trạng thái: RPS [19:17], TPS [22:20], RBUS (bit 7), TBUS (bit 2), FBES (bit 13, lỗi bus). Các bit cờ xóa bằng cách ghi 1.</td></tr>
+    <tr><td><code>DMAMFBOCR</code></td><td>Số frame bị bỏ do hết descriptor (MFC [15:0]) và do tràn FIFO (MFA [27:17]). <b>Tự xóa khi đọc.</b></td></tr>
+  </table>
+  <div class="grid2">
+    <div class="card tight">
+      <div class="demo-title">RPS: máy trạng thái nhận</div>
+      <table>
+        <tr><td class="mono">0</td><td>Dừng</td></tr>
+        <tr><td class="mono">1</td><td>Đang đọc descriptor</td></tr>
+        <tr><td class="mono">3</td><td>Chờ frame (bình thường lúc rảnh)</td></tr>
+        <tr><td class="mono" style="color:var(--red)">4</td><td><b>Tạm dừng: hết descriptor (RBUS)</b></td></tr>
+        <tr><td class="mono">5</td><td>Đang đóng descriptor (ghi trạng thái)</td></tr>
+        <tr><td class="mono">7</td><td>Đang chép frame từ FIFO vào RAM</td></tr>
+      </table>
+    </div>
+    <div class="card tight">
+      <div class="demo-title">TPS: máy trạng thái gửi</div>
+      <table>
+        <tr><td class="mono">0</td><td>Dừng</td></tr>
+        <tr><td class="mono">1</td><td>Đang đọc descriptor</td></tr>
+        <tr><td class="mono">2</td><td>Chờ trạng thái gửi</td></tr>
+        <tr><td class="mono">3</td><td>Đang đọc dữ liệu từ RAM vào FIFO</td></tr>
+        <tr><td class="mono" style="color:var(--amber)">6</td><td>Tạm dừng: không còn descriptor OWN = 1 (bình thường lúc rảnh)</td></tr>
+        <tr><td class="mono">7</td><td>Đang đóng descriptor</td></tr>
+      </table>
+    </div>
+  </div>
+
+  <!-- ============ 7. AUTOSAR ============ -->
+  <h2 id="autosar">7. Liên hệ AUTOSAR</h2>
+  <p>Toàn bộ phần descriptor nằm trong <b>Eth Driver (MCAL)</b>. Tầng trên không bao giờ thấy descriptor, chỉ thấy chỉ số buffer và con trỏ:</p>
+  <table>
+    <tr><th>API AUTOSAR</th><th>Bên trong làm gì</th><th>Tương ứng trong dự án</th></tr>
+    <tr><td><code>Eth_ProvideTxBuffer(Ctrl, Prio, &amp;BufIdx, &amp;BufPtr, &amp;Len)</code></td><td>Cấp một buffer gửi còn trống (thuộc pool của driver) cho tầng trên điền dữ liệu</td><td>Không có: lwIP tự cấp pbuf</td></tr>
+    <tr><td><code>Eth_Transmit(Ctrl, BufIdx, FrameType, TxConfirmation, Len, DstMac)</code></td><td>Điền header Ethernet, đặt FS/LS, OWN = 1, ghi DMATPDR</td><td><code>HAL_ETH_Transmit()</code></td></tr>
+    <tr><td><code>Eth_TxConfirmation(Ctrl)</code> → <code>EthIf_TxConfirmation()</code></td><td>Quét descriptor đã OWN = 0, trả buffer về pool, báo tầng trên</td><td><code>HAL_ETH_ReleaseTxPacket()</code></td></tr>
+    <tr><td><code>Eth_Receive(Ctrl, Fifo, &amp;RxStatus)</code></td><td>Xem descriptor kế tiếp: OWN = 0 thì gọi <code>EthIf_RxIndication(..., DataPtr, Len)</code>, sau đó <b>trả descriptor cho DMA ngay</b></td><td><code>HAL_ETH_ReadData()</code></td></tr>
+  </table>
+  <div class="card warn">
+    <b>Khác biệt quan trọng.</b> Trong AUTOSAR, <code>DataPtr</code> truyền vào <code>EthIf_RxIndication()</code> chỉ hợp lệ <b>trong lúc hàm đang chạy</b>. Tầng trên phải xử lý hoặc chép ra ngay, vì khi hàm return, driver trả buffer lại cho DMA. Mô hình này đơn giản và có thời gian xác định, nhưng tốn một lần chép. lwIP ngược lại: giữ pbuf bao lâu cũng được, đổi lại có nguy cơ cạn pool (mục 5). Khi viết Eth Driver ở bài 8, bạn sẽ phải chọn giữa hai mô hình này.
+  </div>
+  <p>Cấu hình tĩnh trong <code>Eth_Cfg</code> có số buffer và kích thước buffer cho từng FIFO, ví dụ <code>EthCtrlConfigIngressFifoBufTotal</code>, <code>EthCtrlConfigIngressFifoBufLenByte</code> (Rx) và các tham số Egress tương ứng (Tx), cùng <code>EthCtrlEnableRxInterrupt</code> / <code>EthCtrlEnableTxInterrupt</code> để chọn ngắt hay polling trong <code>Eth_MainFunction()</code>.</p>
+
+  <!-- ============ 8. Bai tap code ============ -->
+  <h2 id="bai-tap-code">8. Bài tập code</h2>
+  <p>Mục 9 chủ yếu là quan sát. Ở mục này bạn tự viết sáu hàm nhỏ mà Eth Driver nào cũng phải có: đọc DESC0, đọc DMASR, đếm descriptor theo bit OWN, đi theo chain DESC3, và chuẩn bị một descriptor Tx. Board tự chấm. Khi khởi động, nó chạy từng hàm qua một bộ test vector có sẵn đáp án. Hàm nào đúng thì được kiểm tiếp trên descriptor <b>thật</b> của vòng Rx/Tx, và kết quả của nó được hiện ra Live Expressions.</p>
+  <div class="card note tight">
+    <b>Cách làm.</b>
+    <ol style="margin:6px 0">
+      <li>Đặt <code>LESSON_ID 3</code>. Mở <code>App/Lessons/L03_Dma/l03_dma.c</code>, tìm khu vực <code>BAI TAP CODE</code> ở đầu file. Comment trên mỗi hàm ghi đầu vào, đầu ra và macro nên dùng.</li>
+      <li>Thay dòng <code>return ...UNIMPL...;</code> bằng code của bạn. Build, nạp.</li>
+      <li>Thêm vào Live Expressions: <code>l03_ex</code>, <code>l03_ex_done</code>, <code>l03_ex_bad</code>, <code>l03_ex_online</code>. Ô <code>l03_ex[0]</code> là Bài code 3.1, <code>l03_ex[1]</code> là 3.2, và cứ thế.</li>
+      <li>Ghi <code>l03_cmd = 99</code> để chấm lại mà không cần reset (chạy lại test vector, xóa kết quả kiểm trên dữ liệu thật).</li>
+    </ol>
+    <table>
+      <tr><th>Giá trị <code>l03_ex[i]</code></th><th>Ý nghĩa</th></tr>
+      <tr><td class="mono">0</td><td>Chưa chấm (chỉ thấy trong tích tắc trước khi bộ chấm chạy)</td></tr>
+      <tr><td class="mono" style="color:var(--green)">1</td><td><b>ĐẠT</b>: đúng mọi test vector, và chưa sai lần nào trên dữ liệu thật</td></tr>
+      <tr><td class="mono" style="color:var(--red)">2</td><td><b>SAI</b>. <code>l03_ex_bad[i]</code> cho biết vector sai đầu tiên (1, 2, ... theo thứ tự trong hàm <code>Check3x()</code>), hoặc <code>100</code> nếu đúng test vector nhưng sai trên dữ liệu thật</td></tr>
+      <tr><td class="mono" style="color:var(--amber)">3</td><td>Hàm còn <b>TODO</b> (vẫn trả về giá trị "chưa làm")</td></tr>
+    </table>
+    <p style="margin:6px 0 0"><code>l03_ex_online[i]</code> đếm số lần hàm của bạn được kiểm đúng trên dữ liệu thật. Số này tăng nghĩa là code của bạn đang chạy trên descriptor thật của board, không chỉ trên ví dụ.</p>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="code 3.1">Độ dài frame và cờ lỗi <span class="pill g">cơ bản</span></h3>
+    <p><b>Mục tiêu:</b> lấy được trường FL [29:16] và bit ES (15) trong DESC0. Đây là TODO cũ của bài 9 · 3.4.</p>
+<pre><code>static uint16_t RxFrameLength(uint32_t desc0);   /* tra FL, 0..16383 */
+static uint8_t  RxHasError(uint32_t desc0);      /* 1 neu ES = 1 */</code></pre>
+    <table>
+      <tr><th>DESC0</th><th>RxFrameLength</th><th>RxHasError</th><th>Ghi chú</th></tr>
+      <tr><td class="mono">0x004A0320</td><td class="mono">74</td><td class="mono">0</td><td>ping 32 byte, FS + LS + FT</td></tr>
+      <tr><td class="mono">0x00408322</td><td class="mono">64</td><td class="mono">1</td><td>lỗi CRC</td></tr>
+      <tr><td class="mono">0xBFFF8000</td><td class="mono">16383</td><td class="mono">1</td><td>bit 30, 31 không thuộc FL</td></tr>
+    </table>
+    <p><b>Kiểm trên board:</b> mỗi frame giao cho lwIP, module lấy DESC0 mà HAL lưu lại (<code>heth.RxDescList.pRxLastRxDesc</code>) và so <code>RxFrameLength()</code> với <code>p-&gt;tot_len</code> của pbuf thật. Chạy <code>ping 192.168.0.110</code> để có frame.</p>
+    <label class="check"><input type="checkbox" id="c31"><span><code>l03_ex[0] = 1</code> và <code>l03_ex_online[0]</code> tăng khi ping</span></label>
+    <details><summary>Gợi ý</summary><ol style="margin:4px 0"><li>FL nằm ở bit 29..16: AND với mặt nạ <code>ETH_DMARXDESC_FL</code> trước, rồi mới dịch.</li><li>Dịch phải bao nhiêu bit để bit 16 về bit 0?</li><li>Hàm trả <code>uint8_t</code> nên trả đúng 0 hoặc 1, không trả <code>0x8000</code>.</li></ol></details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint16_t RxFrameLength(uint32_t desc0)
+{
+  return (uint16_t)((desc0 &amp; ETH_DMARXDESC_FL) &gt;&gt; 16);
+}
+
+static uint8_t RxHasError(uint32_t desc0)
+{
+  return (desc0 &amp; ETH_DMARXDESC_ES) ? 1U : 0U;
+}</code></pre>
+      <p>Mặt nạ <code>0x3FFF0000</code> giữ đúng 14 bit FL, bỏ OWN (31) và AFM (30). Vì <code>MACCR.CSTF = 1</code>, FL đã không còn 4 byte FCS và bằng đúng độ dài pbuf mà lwIP nhận, nên phép so online khớp từng byte.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="code 3.2">Máy DMA đang ở trạng thái nào? <span class="pill g">cơ bản</span></h3>
+    <p><b>Mục tiêu:</b> tách đúng trường RPS [19:17] và TPS [22:20] của <code>DMASR</code>, rồi phân loại theo bảng ở mục 6. Điểm dễ nhầm: <b>RPS = 4</b> (Rx tạm dừng) là sự cố, còn <b>TPS = 6</b> (Tx tạm dừng) là bình thường lúc rảnh.</p>
+<pre><code>/* isTx = 0: xet RPS, isTx = 1: xet TPS */
+static uint32_t DmaStateClass(uint32_t dmasr, uint32_t isTx);
+/* tra L03_ST_STOPPED (0) / L03_ST_RUNNING (1) / L03_ST_SUSPENDED (2) / L03_ST_RESERVED (3) */</code></pre>
+    <table>
+      <tr><th>DMASR</th><th>RPS / TPS</th><th>Rx</th><th>Tx</th></tr>
+      <tr><td class="mono">0x00660000</td><td class="mono">3 / 6</td><td>1 RUNNING</td><td>2 SUSPENDED</td></tr>
+      <tr><td class="mono">0x006900C0</td><td class="mono">4 / 6</td><td>2 SUSPENDED</td><td>2 SUSPENDED</td></tr>
+      <tr><td class="mono">0x00440000</td><td class="mono">2 / 4</td><td>3 RESERVED</td><td>3 RESERVED</td></tr>
+    </table>
+    <div class="demo">
+      <div class="demo-title">Tự kiểm: dán giá trị DMASR</div>
+      <div class="controls"><label>DMASR <input class="mono" id="cx-sr" value="0x00660000" size="11"></label>
+        <button data-sr="0x00660000">Rảnh</button><button data-sr="0x006900C0">Hết descriptor Rx</button><button data-sr="0x003E0004">Đang nhận + gửi</button></div>
+      <table><tr><th></th><th>Trường</th><th>Giá trị</th><th>Lớp (giá trị hàm phải trả)</th></tr>
+        <tr><td>Rx</td><td class="mono">RPS [19:17]</td><td class="mono" id="cx-rps"></td><td id="cx-rcl"></td></tr>
+        <tr><td>Tx</td><td class="mono">TPS [22:20]</td><td class="mono" id="cx-tps"></td><td id="cx-tcl"></td></tr></table>
+      <div class="caption">Bảng tra giống hệt bộ chấm. Lấy <code>ETH-&gt;DMASR</code> thật bằng cửa sổ SFRs của CubeIDE (ETH → DMASR) rồi so với <code>l03_rx_state</code>, <code>l03_tx_state</code>.</div>
+    </div>
+    <p><b>Kiểm trên board:</b> mỗi 100 ms hàm được gọi với <code>DMASR</code> thật. Khi đạt, <code>l03_rx_state_txt</code> và <code>l03_tx_state_txt</code> hiện tên trạng thái. Thử <code>l03_cmd = 1</code> trong lúc chạy <code>ping -t</code>: Rx chuyển sang <code>SUSPENDED</code>.</p>
+    <label class="check"><input type="checkbox" id="c32"><span><code>l03_ex[1] = 1</code>; lúc rảnh thấy Rx <code>RUNNING</code>, Tx <code>SUSPENDED</code>; khi stall thấy Rx <code>SUSPENDED</code></span></label>
+    <details><summary>Gợi ý</summary><ol style="margin:4px 0"><li>Dùng <code>(dmasr &amp; ETH_DMASR_RPS) &gt;&gt; ETH_DMASR_RPS_Pos</code> để được số 0..7.</li><li>Mỗi máy chỉ có 8 giá trị: viết một <code>switch</code> hoặc một mảng tra 8 phần tử.</li><li>Hai bảng Rx và Tx khác nhau ở số nào là "tạm dừng" và số nào là "dự trữ".</li></ol></details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint32_t DmaStateClass(uint32_t dmasr, uint32_t isTx)
+{
+  if (isTx)
+  {
+    uint32_t tps = (dmasr &amp; ETH_DMASR_TPS) &gt;&gt; ETH_DMASR_TPS_Pos;
+    if (tps == 0U) return L03_ST_STOPPED;
+    if (tps == 6U) return L03_ST_SUSPENDED;     /* het descriptor Tx: binh thuong luc ranh */
+    if (tps == 4U || tps == 5U) return L03_ST_RESERVED;
+    return L03_ST_RUNNING;                      /* 1, 2, 3, 7 */
+  }
+  uint32_t rps = (dmasr &amp; ETH_DMASR_RPS) &gt;&gt; ETH_DMASR_RPS_Pos;
+  if (rps == 0U) return L03_ST_STOPPED;
+  if (rps == 4U) return L03_ST_SUSPENDED;       /* RBUS: CPU khong tra descriptor kip */
+  if (rps == 2U || rps == 6U) return L03_ST_RESERVED;
+  return L03_ST_RUNNING;                        /* 1, 3, 5, 7 */
+}</code></pre>
+      <p>Vector có cả các bit khác của DMASR bằng 1 (RBUS, NIS...), nên phải AND với mặt nạ trước khi dịch. Tx "tạm dừng" vì không còn descriptor OWN = 1, tức là không có gì để gửi. Rx "tạm dừng" vì không còn chỗ để ghi, tức là sắp mất frame.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="code 3.3">Giải mã trọn DESC0 <span class="pill a">trung bình</span></h3>
+    <p><b>Mục tiêu:</b> điền đủ struct trạng thái từ DESC0, với hai quy tắc mà driver thật phải tuân theo:</p>
+    <ul>
+      <li><b>OWN = 1 thì các bit khác là rác.</b> <code>ETH_UpdateDescriptor()</code> của HAL chỉ <code>SET_BIT(DESC0, OWN)</code>, không xóa trạng thái của frame cũ. Vì vậy struct chỉ có <code>own = 1</code>, mọi trường khác bằng 0.</li>
+      <li><b>FL chỉ hợp lệ khi LS = 1.</b> Descriptor có LS = 0 thì <code>fl = 0</code>.</li>
+    </ul>
+<pre><code>typedef struct { uint8_t own, fs, ls, es, ft, ce, oe, de, afm, vlan; uint16_t fl; } L03_RxStatus_t;
+static int32_t DecodeRxDesc0(uint32_t desc0, L03_RxStatus_t *st);   /* tra 0 */</code></pre>
+    <table>
+      <tr><th>DESC0</th><th>Kết quả mong đợi (chỉ ghi các trường bằng 1)</th></tr>
+      <tr><td class="mono">0x004A0320</td><td>fs, ls, ft; fl = 74</td></tr>
+      <tr><td class="mono">0x804A0320</td><td>own; mọi thứ khác 0 (dù FL cũ vẫn còn 74)</td></tr>
+      <tr><td class="mono">0x05EA0220</td><td>fs, ft; fl = 0 vì LS = 0</td></tr>
+      <tr><td class="mono">0x40424B20</td><td>fs, ls, ft, oe, de, afm; fl = 66</td></tr>
+    </table>
+    <p>Bộ giải mã ở mục 2 hiện từng bit, dùng để đối chiếu. <b>Kiểm trên board:</b> DESC0 của mỗi frame thật được giải mã bằng hàm của bạn, so với code tham chiếu và với <code>p-&gt;tot_len</code>. Khi đạt, xem <code>l03_last_rx</code>.</p>
+    <label class="check"><input type="checkbox" id="c33"><span><code>l03_ex[2] = 1</code>; ping thì <code>l03_last_rx</code> có <code>fs = ls = ft = 1</code>, <code>es = 0</code>, <code>fl = 74</code> với <code>ping -l 32</code></span></label>
+    <details><summary>Gợi ý</summary><ol style="margin:4px 0"><li>Xóa cả struct về 0 trước (<code>memset</code>), rồi xử lý OWN và <code>return</code> sớm.</li><li>Mỗi trường một dòng <code>(desc0 &amp; ETH_DMARXDESC_xx) ? 1U : 0U</code>.</li><li>Dùng lại <code>RxFrameLength()</code> của bài 3.1 cho <code>fl</code>, nhưng chỉ khi <code>ls</code> = 1.</li></ol></details>
+    <details><summary>Lời giải</summary>
+<pre><code>static int32_t DecodeRxDesc0(uint32_t desc0, L03_RxStatus_t *st)
+{
+  memset(st, 0, sizeof(*st));
+  if (desc0 &amp; ETH_DMARXDESC_OWN)
+  {
+    st-&gt;own = 1U;                 /* DMA dang giu: phan con lai la rac cu */
+    return 0;
+  }
+  st-&gt;fs   = (desc0 &amp; ETH_DMARXDESC_FS)   ? 1U : 0U;
+  st-&gt;ls   = (desc0 &amp; ETH_DMARXDESC_LS)   ? 1U : 0U;
+  st-&gt;es   = (desc0 &amp; ETH_DMARXDESC_ES)   ? 1U : 0U;
+  st-&gt;ft   = (desc0 &amp; ETH_DMARXDESC_FT)   ? 1U : 0U;
+  st-&gt;ce   = (desc0 &amp; ETH_DMARXDESC_CE)   ? 1U : 0U;
+  st-&gt;oe   = (desc0 &amp; ETH_DMARXDESC_OE)   ? 1U : 0U;
+  st-&gt;de   = (desc0 &amp; ETH_DMARXDESC_DE)   ? 1U : 0U;
+  st-&gt;afm  = (desc0 &amp; ETH_DMARXDESC_AFM)  ? 1U : 0U;
+  st-&gt;vlan = (desc0 &amp; ETH_DMARXDESC_VLAN) ? 1U : 0U;
+  st-&gt;fl   = st-&gt;ls ? RxFrameLength(desc0) : 0U;   /* FL chi hop le o descriptor cuoi */
+  return 0;
+}</code></pre>
+      <p>Bộ chấm đổ rác <code>0xAA</code> vào struct trước khi gọi, nên quên một trường là bị phát hiện. Quy tắc OWN chính là lý do <code>l03_rx[i].len</code> ở mục 9 vẫn hiện số cũ cho descriptor DMA đang giữ: số đó không có nghĩa.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="code 3.4">Có bao nhiêu frame đang chờ CPU? <span class="pill a">trung bình</span></h3>
+    <p><b>Mục tiêu:</b> đi vòng descriptor bằng chỉ số và bit OWN, giống điều kiện của vòng <code>while</code> trong <code>HAL_ETH_ReadData()</code>. Bắt đầu từ chỉ số CPU sẽ đọc (<code>RxDescIdx</code>), đếm số descriptor <b>liên tiếp</b> có OWN = 0, dừng ở descriptor đầu tiên có OWN = 1, tối đa <code>cnt</code>.</p>
+<pre><code>static uint32_t RxReadyCount(const ETH_DMADescTypeDef *ring, uint32_t cnt, uint32_t start);</code></pre>
+    <table>
+      <tr><th>OWN của DESC[0..3]</th><th>start</th><th>Kết quả</th><th>Vì sao</th></tr>
+      <tr><td class="mono">1 0 0 0</td><td class="mono">1</td><td class="mono">3</td><td>1, 2, 3 có OWN = 0, tới 0 thì gặp OWN = 1</td></tr>
+      <tr><td class="mono">0 0 1 0</td><td class="mono">3</td><td class="mono">3</td><td>3 → 0 → 1 (quay vòng), dừng ở 2</td></tr>
+      <tr><td class="mono">0 0 0 0</td><td class="mono">2</td><td class="mono">4</td><td>cả vòng, không được đếm quá <code>cnt</code></td></tr>
+      <tr><td class="mono">1 0 1 1</td><td class="mono">0</td><td class="mono">0</td><td>descriptor tại start đang do DMA giữ</td></tr>
+    </table>
+    <p><b>Kiểm trên board:</b> mỗi 100 ms module chụp DESC0 của 4 descriptor Rx thật cùng lúc với <code>RxDescIdx</code>, rồi gọi hàm của bạn trên bản chụp đó. Khi đạt, xem <code>l03_cpu_owned</code>.</p>
+    <label class="check"><input type="checkbox" id="c34"><span><code>l03_ex[3] = 1</code>; lúc rảnh <code>l03_cpu_owned = 0</code>; chạy <code>ping -t</code> rồi ghi <code>l03_cmd = 1</code> thì thấy <code>l03_cpu_owned = 4</code> trong lúc stall</span></label>
+    <details><summary>Gợi ý</summary><ol style="margin:4px 0"><li>Chỉ số thứ k tính từ start là <code>(start + k) % cnt</code>.</li><li>Điều kiện dừng có hai: gặp OWN = 1, hoặc đã đếm đủ <code>cnt</code>.</li><li>Các bit khác của DESC0 (FL, FS...) có giá trị cũ, đừng dùng chúng.</li></ol></details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint32_t RxReadyCount(const ETH_DMADescTypeDef *ring, uint32_t cnt, uint32_t start)
+{
+  uint32_t n = 0;
+  while (n &lt; cnt)
+  {
+    if (ring[(start + n) % cnt].DESC0 &amp; ETH_DMARXDESC_OWN) break;   /* DMA giu: dung */
+    n++;
+  }
+  return n;
+}</code></pre>
+      <p>Mỗi frame ở đây nằm gọn trong một descriptor, nên con số này là số frame đang chờ. <code>ethernetif_input()</code> gọi <code>HAL_ETH_ReadData()</code> lặp lại, mỗi lần lấy một frame, tới khi gặp descriptor OWN = 1. Khi bằng 4 (= <code>ETH_RX_DESC_CNT</code>), DMA không còn chỗ ghi và sắp báo RBUS. Lý do phải chụp trước rồi mới đếm: DMA chạy song song với CPU, đọc trực tiếp <code>DMARxDscrTab</code> hai lần có thể ra hai kết quả khác nhau.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="code 3.5">Đi theo chain DESC3 <span class="pill a">trung bình</span></h3>
+    <p><b>Mục tiêu:</b> hiểu chế độ chain (bit RCH/TCH = 1): DMA không tự cộng địa chỉ, mà đọc DESC3 để biết descriptor kế tiếp ở đâu. Hàm của bạn đổi địa chỉ trong DESC3 thành chỉ số trong mảng, và từ chối địa chỉ không hợp lệ.</p>
+<pre><code>static uint32_t NextDescIndex(const ETH_DMADescTypeDef *base, uint32_t cnt, uint32_t idx);
+/* tra chi so 0..cnt-1, hoac L03_NO_DESC (0xFF) neu idx &gt;= cnt, dia chi ngoai mang, hoac lech */</code></pre>
+    <p><code>sizeof(ETH_DMADescTypeDef)</code> = 40 byte: 8 word DESC0..DESC7 cộng 2 word <code>BackupAddr0/1</code> mà HAL dùng riêng. Bộ chấm dựng một vòng giả nối xáo trộn <code>0 → 2 → 1 → 3 → 0</code>, nên không thể giải bằng <code>idx + 1</code>.</p>
+    <table>
+      <tr><th>DESC3 của base[idx]</th><th>Kết quả</th></tr>
+      <tr><td><code>&amp;base[2]</code></td><td class="mono">2</td></tr>
+      <tr><td><code>&amp;base[1] + 4 byte</code> (giữa một phần tử)</td><td class="mono">0xFF</td></tr>
+      <tr><td><code>&amp;base[4]</code> (ngay sau phần tử cuối), <code>0</code>, <code>&amp;base[0] - 40</code></td><td class="mono">0xFF</td></tr>
+    </table>
+    <p><b>Kiểm trên board:</b> mỗi giây hàm được chạy trên <code>DMARxDscrTab</code> và <code>DMATxDscrTab</code> thật (HAL nối chain trong <code>ETH_DMARxDescListInit()</code>). Khi đạt, xem <code>l03_rx_next</code> và <code>l03_tx_next</code>.</p>
+    <label class="check"><input type="checkbox" id="c35"><span><code>l03_ex[4] = 1</code>; <code>l03_rx_next = {1, 2, 3, 0}</code>, <code>l03_tx_next</code> cũng vậy: descriptor cuối trỏ về đầu</span></label>
+    <details><summary>Gợi ý</summary><ol style="margin:4px 0"><li>Đổi cả hai về số: <code>a = base[idx].DESC3</code>, <code>b = (uint32_t)base</code>.</li><li>Kiểm tra <code>a &gt;= b</code> trước khi trừ, vì phép trừ <code>uint32_t</code> không bao giờ âm.</li><li>Offset phải chia hết cho <code>sizeof(ETH_DMADescTypeDef)</code>, và thương phải nhỏ hơn <code>cnt</code>.</li></ol></details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint32_t NextDescIndex(const ETH_DMADescTypeDef *base, uint32_t cnt, uint32_t idx)
+{
+  if (idx &gt;= cnt) return L03_NO_DESC;
+  uint32_t a = base[idx].DESC3;
+  uint32_t b = (uint32_t)base;
+  if (a &lt; b) return L03_NO_DESC;
+  uint32_t off = a - b;
+  if (off % sizeof(ETH_DMADescTypeDef) != 0U) return L03_NO_DESC;
+  uint32_t i = off / sizeof(ETH_DMADescTypeDef);
+  return (i &lt; cnt) ? i : L03_NO_DESC;
+}</code></pre>
+      <p>Nếu DESC3 trỏ sai (ví dụ vào CCM, hoặc lệch vài byte), DMA vẫn đọc tại đó và hiểu rác thành descriptor, thường dẫn tới lỗi bus FBES. Một driver cẩn thận kiểm lại chain như hàm này sau khi khởi tạo.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="code 3.6">Chuẩn bị descriptor Tx, dừng trước OWN <span class="pill r">nâng cao</span></h3>
+    <p><b>Mục tiêu:</b> làm phần việc của <code>ETH_Prepare_Tx_Descriptors()</code> cho một buffer: điền DESC2, TBS1, FS/LS/IC/CIC, giữ TCH và DESC3, và <b>không bao giờ</b> đụng vào descriptor DMA đang giữ.</p>
+<pre><code>#define L03_TX_FIRST 1U   /* FS */
+#define L03_TX_LAST  2U   /* LS */
+#define L03_TX_IRQ   4U   /* IC, chi dat o buffer cuoi */
+static uint32_t TxDescPrepare(ETH_DMADescTypeDef *d, uint32_t buf, uint32_t len, uint32_t flags);
+/* tra 1 va khong sua gi neu OWN = 1, len = 0 hoac len &gt; 8191; nguoc lai tra 0 */</code></pre>
+    <p>Quy tắc: <code>DESC0 = (TCH cũ) | CIC = 11 | FS? | LS? | IC (nếu LAST và IRQ)</code>, mọi bit khác về 0 (xóa cả trạng thái lần gửi trước). <code>DESC1</code> chỉ thay trường TBS1. <code>DESC2 = buf</code>. <code>DESC3</code> giữ nguyên.</p>
+    <table>
+      <tr><th>DESC0 / DESC1 vào</th><th>buf, len, flags</th><th>Trả về</th><th>DESC0 / DESC1 ra</th></tr>
+      <tr><td class="mono">0x30108000 / 0x00050000</td><td class="mono">0x20001000, 42, FIRST</td><td class="mono">0</td><td class="mono">0x10D00000 / 0x0005002A</td></tr>
+      <tr><td class="mono">0x00100000 / 0x00000000</td><td class="mono">0x20002000, 100, LAST</td><td class="mono">0</td><td class="mono">0x20D00000 / 0x00000064</td></tr>
+      <tr><td class="mono">0x00100000 / 0x00000000</td><td class="mono">…, 74, FIRST|IRQ</td><td class="mono">0</td><td class="mono">0x10D00000 / 0x0000004A (IC chỉ đi với LAST)</td></tr>
+      <tr><td class="mono">0x90100000 / 0x0000002A</td><td class="mono">…, 60, FIRST|LAST</td><td class="mono">1</td><td>không đổi: OWN = 1</td></tr>
+    </table>
+    <div class="card warn tight">Bộ chấm chỉ gọi hàm trên descriptor <b>giả</b> trong RAM. Đừng thử với <code>DMATxDscrTab</code> thật: descriptor sai mà có OWN = 1 thì DMA gửi rác ra dây hoặc báo lỗi bus. Bài này cố ý dừng trước bước đặt OWN.</div>
+    <p><b>Xem kết quả:</b> khi đạt, module dùng hàm của bạn dựng gói 2 buffer giống minh họa ở mục 4 vào <code>l03_tx_demo[0..1]</code> (chỉ để xem). Chọn Hex: <code>DESC0</code> phải là <code>0x10D00000</code> và <code>0x20D00000</code>, <code>DESC1</code> là 42 và 100, <code>DESC3</code> của mỗi descriptor trỏ sang descriptor kia.</p>
+    <label class="check"><input type="checkbox" id="c36"><span><code>l03_ex[5] = 1</code>; <code>l03_tx_demo</code> đúng như trên</span></label>
+    <details><summary>Gợi ý</summary><ol style="margin:4px 0"><li>Kiểm các điều kiện từ chối trước khi ghi bất cứ thứ gì.</li><li>Dựng DESC0 mới trong một biến cục bộ, bắt đầu từ <code>d-&gt;DESC0 &amp; ETH_DMATXDESC_TCH</code>, rồi OR các cờ.</li><li>Với DESC1 dùng kiểu <code>MODIFY_REG</code>: xóa đúng mặt nạ <code>ETH_DMATXDESC_TBS1</code> rồi OR <code>len</code>.</li></ol></details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint32_t TxDescPrepare(ETH_DMADescTypeDef *d, uint32_t buf, uint32_t len, uint32_t flags)
+{
+  if (d-&gt;DESC0 &amp; ETH_DMATXDESC_OWN) return 1U;              /* DMA dang giu: khong duoc dung vao */
+  if (len == 0U || len &gt; ETH_DMATXDESC_TBS1) return 1U;
+
+  uint32_t d0 = (d-&gt;DESC0 &amp; ETH_DMATXDESC_TCH) | ETH_DMATXDESC_CIC_TCPUDPICMP_FULL;
+  if (flags &amp; L03_TX_FIRST) d0 |= ETH_DMATXDESC_FS;
+  if (flags &amp; L03_TX_LAST)
+  {
+    d0 |= ETH_DMATXDESC_LS;
+    if (flags &amp; L03_TX_IRQ) d0 |= ETH_DMATXDESC_IC;
+  }
+  d-&gt;DESC2 = buf;
+  d-&gt;DESC1 = (d-&gt;DESC1 &amp; ~ETH_DMATXDESC_TBS1) | len;
+  d-&gt;DESC0 = d0;                                            /* OWN van = 0 */
+  return 0U;
+}</code></pre>
+      <p>TCH phải giữ vì DMA cần nó để hiểu DESC3 là địa chỉ descriptor kế. Xóa TCH thì DMA chuyển sang hiểu DESC3 là buffer thứ hai. CIC = 11 là mức checksum offload mà dự án dùng (bài 4). Trong driver thật, bước tiếp theo mới là đặt OWN = 1, rồi ghi <code>DMATPDR</code>.</p>
+    </details>
+  </div>
+
+  <!-- ============ 9. Bai tap ============ -->
+  <h2 id="bai-tap">9. Bài tập trên mạch</h2>
+  <p>Đánh dấu các mục khi làm xong. Tiến độ được lưu trong trình duyệt và hiện trên trang lộ trình.</p>
+  <div class="card note tight">Đặt <code>LESSON_ID 3</code> trong <code>App/lesson_select.h</code>. Code nằm ở <code>App/Lessons/L03_Dma/l03_dma.c</code>, chụp lại toàn bộ descriptor mỗi 100 ms vào mảng <code>l03_rx[]</code>, <code>l03_tx[]</code>. Ra lệnh bằng biến <code>l03_cmd</code>.</div>
+
+  <div class="card exercise">
+    <h3 data-num="3.1">Quan sát vòng Rx</h3>
+    <p>Khi rảnh, xem <code>l03_rx[0..3].own</code>, <code>l03_hal_rx_idx</code>, <code>l03_dma_rx_idx</code>. Sau đó chạy <code>ping -n 5 192.168.0.110</code> và xem lại.</p>
+    <label class="check"><input type="checkbox" id="e31a"><span>Lúc rảnh cả 4 descriptor có <code>own = 1</code>, và <code>l03_rps = 3</code> (chờ frame)</span></label>
+    <label class="check"><input type="checkbox" id="e31b"><span>Sau mỗi frame, hai chỉ số tiến lên 1 và quay vòng 0 → 1 → 2 → 3 → 0</span></label>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="3.2">Buffer nằm ở đâu?</h3>
+    <p>Xem <code>l03_rx[i].buf</code> ở dạng Hex.</p>
+    <label class="check"><input type="checkbox" id="e32a"><span>Các địa chỉ đều trong vùng <code>0x2000_0000</code> (SRAM), không phải <code>0x1000_0000</code> (CCM)</span></label>
+    <label class="check"><input type="checkbox" id="e32b"><span>Ping vài lần rồi xem lại: địa chỉ buffer của một descriptor có đổi không? Vì sao?</span></label>
+    <details><summary>Đáp án</summary><p>Có đổi. Mỗi lần CPU lấy frame ra, buffer cũ đi theo pbuf lên lwIP, còn descriptor được gắn một buffer <b>khác</b> lấy từ RX_POOL. Đó là zero-copy: buffer đi cùng dữ liệu, không phải dữ liệu bị chép sang buffer khác.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="3.3">Làm đầy vòng Rx</h3>
+    <p>Mở 2–3 cửa sổ <code>ping -t 192.168.0.110</code>. Ghi <code>l03_cmd = 1</code>: lwIP dừng 3 giây (<code>l03_stall_ms</code>), không ai lấy frame ra khỏi vòng Rx.</p>
+    <label class="check"><input type="checkbox" id="e33a"><span>Cả 4 descriptor thành <code>own = 0</code>, <code>l03_rbus = 1</code>, <code>l03_rps = 4</code></span></label>
+    <label class="check"><input type="checkbox" id="e33b"><span><code>l03_missed</code> tăng. Sau 3 giây ping trả lời lại bình thường</span></label>
+    <details><summary>Câu hỏi: sau khi lwIP chạy lại, ai đánh thức DMA?</summary><p><code>HAL_ETH_ReadData()</code> lấy 4 frame ra, rồi <code>ETH_UpdateDescriptor()</code> gắn buffer mới, đặt OWN = 1 và ghi <code>DMARPDR</code>. Lệnh ghi đó đưa DMA từ trạng thái 4 (suspended) về 3 (chờ frame). Nếu quên ghi DMARPDR, DMA sẽ nằm im dù descriptor đã sẵn sàng.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="3.4">Tự giải mã DESC0</h3>
+    <p>Điền 2 hàm <code>TODO</code> trong <code>l03_dma.c</code>: <code>RxFrameLength()</code> và <code>RxHasError()</code>. Sau đó ping với kích thước khác nhau và xem <code>l03_rx[i].len</code>. Hai hàm này cũng là <a href="#bai-tap-code">Bài code 3.1</a>: board tự chấm, kết quả ở <code>l03_ex[0]</code>. Lưu ý <code>len</code> của descriptor đang có <code>own = 1</code> là số cũ còn sót lại, chỉ tin <code>len</code> khi <code>own = 0</code> (xem Bài code 3.3).</p>
+    <label class="check"><input type="checkbox" id="e34a"><span><code>ping -l 32</code> cho <code>len = 74</code> (14 Ethernet + 20 IP + 8 ICMP + 32 dữ liệu; FCS đã bị MAC bỏ vì CSTF = 1 — nếu thấy 78 thì FCS vẫn còn)</span></label>
+    <label class="check"><input type="checkbox" id="e34b"><span>Thử <code>ping -l 1000</code> và tự tính trước giá trị <code>len</code></span></label>
+    <details><summary>Lời giải (chỉ mở khi đã tự thử)</summary>
+<pre><code>static uint16_t RxFrameLength(uint32_t desc0)
+{
+  return (uint16_t)((desc0 &amp; ETH_DMARXDESC_FL) &gt;&gt; 16);
+}
+
+static uint8_t RxHasError(uint32_t desc0)
+{
+  return (desc0 &amp; ETH_DMARXDESC_ES) ? 1U : 0U;
+}</code></pre>
+      <p>FL là số byte DMA đã ghi vào RAM. Trên chuẩn, frame có 4 byte FCS (CRC) ở cuối, nhưng project này bật <span class="mono">MACCR.CSTF</span> (HAL mặc định <span class="mono">CRCStripTypePacket = ENABLE</span>): với frame Ethernet II (EtherType ≥ 0x0600) MAC <b>bỏ FCS trước khi ghi</b>, nên FL thường chính là độ dài dữ liệu Ethernet và HAL đưa thẳng con số đó cho lwIP, không trừ gì thêm. Nếu tắt CSTF thì FL gồm cả 4 byte FCS. Lưu ý: DMA chỉ ghi FL vào descriptor có bit LS (descriptor cuối của frame).</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="3.5">Đo lưu lượng</h3>
+    <p>Xem <code>l03_rx_fps</code> và <code>l03_tx_fps</code> khi chạy 1 cửa sổ <code>ping -t</code>, rồi 4 cửa sổ <code>ping -l 1400 -t</code>.</p>
+    <label class="check"><input type="checkbox" id="e35a"><span>Ghi lại số frame/giây. Mỗi ping tạo ra bao nhiêu frame nhận, bao nhiêu frame gửi?</span></label>
+    <details><summary>Câu hỏi thêm: chuyện gì xảy ra nếu đặt <code>DMARxDscrTab</code> vào CCM RAM?</summary><p>DMA không truy cập được CCM. Ngay khi khởi động, DMA đọc descriptor thất bại, báo lỗi bus (FBES trong DMASR) và dừng. Board không nhận được frame nào; DHCP không bao giờ thành công.</p></details>
+  </div>
+
+  <!-- ============ 10. Trac nghiem ============ -->
+  <h2 id="trac-nghiem">10. Tự kiểm tra</h2>
+  <div class="card quiz" id="quiz"></div>
+
+  <footer>Bài trước: <a href="lesson02-autoneg-link.html">Bài 2 · Auto-negotiation và trạng thái link</a> · Bài sau: <a href="lesson04-checksum-filter.html">Bài 4 · Offload checksum và bộ lọc MAC</a> · <a href="index.html">Về lộ trình</a></footer>
+</main>
+</div>
+
+<script src="assets/common.js?v=3"></script>
+<script>
+const $ = s => document.querySelector(s);
+
+/* =========================================================
+   1. Duong di cua frame
+   ========================================================= */
+(() => {
+  const CAPS = [
+    'Tín hiệu MLT-3 tới đầu cắm RJ45, qua biến áp cách ly.',
+    'LAN8720A giải mã thành 2 bit mỗi xung REF_CLK 50 MHz trên RMII (bài 1).',
+    'MAC ghép bit thành frame, kiểm CRC và lọc địa chỉ MAC đích. Frame không dành cho board bị bỏ ở đây.',
+    'Frame nằm tạm trong FIFO 2 KB. FIFO chỉ chứa được khoảng một frame lớn, nên phải chuyển đi ngay.',
+    'DMA đọc descriptor hiện tại: thấy OWN = 1 và địa chỉ buffer ở DESC2.',
+    'DMA chép frame vào buffer, ghi độ dài và cờ vào DESC0, xóa OWN về 0. <b>Chưa có lệnh CPU nào chạy.</b>',
+    'Lần gọi <code>MX_LWIP_Process()</code> tiếp theo, HAL thấy OWN = 0 và đưa buffer cho lwIP.',
+  ];
+  let token = 0;
+  $('#flow-play').onclick = async () => {
+    const my = ++token;
+    const blks = [...document.querySelectorAll('#flow .blk')];
+    for (let i = 0; i < blks.length; i++) {
+      if (my !== token) return;
+      blks.forEach((b, k) => b.classList.toggle('on', k === i));
+      $('#flow-cap').innerHTML = CAPS[i];
+      await sleep(1700);
+    }
+  };
+})();
+
+/* =========================================================
+   2. Bo giai ma DESC0
+   ========================================================= */
+(() => {
+  const RX = {
+    31: ['OWN', '1 = DMA giữ (đang chờ frame), 0 = CPU giữ (có dữ liệu)'], 30: ['AFM', 'Lọc địa chỉ đích thất bại'],
+    15: ['ES', 'Error Summary: OR của các bit lỗi'], 14: ['DE', 'Descriptor error: frame dài hơn buffer'],
+    13: ['SAF', 'Lọc địa chỉ nguồn thất bại'], 12: ['LE', 'Độ dài không khớp trường Length'], 11: ['OE', 'Tràn FIFO'],
+    10: ['VLAN', 'Frame có tag VLAN (bài 13)'], 9: ['FS', 'Descriptor đầu tiên của frame'], 8: ['LS', 'Descriptor cuối cùng của frame (FL hợp lệ)'],
+    7: ['IPHCE', 'Lỗi checksum header IPv4 (hoặc timestamp)'], 6: ['LCO', 'Late collision (chỉ ở half-duplex)'], 5: ['FT', 'Frame type: 1 = Ethernet II'],
+    4: ['RWT', 'Receive watchdog timeout'], 3: ['RE', 'Lỗi do PHY báo (RX_ER)'], 2: ['DBE', 'Dribble bit: số bit lẻ'], 1: ['CE', 'Lỗi CRC'], 0: ['PCE', 'Lỗi checksum payload (hoặc trạng thái mở rộng)'],
+  };
+  const TX = {
+    31: ['OWN', '1 = DMA giữ (chờ gửi / đang gửi), 0 = CPU giữ (đã gửi xong)'], 30: ['IC', 'Gây ngắt khi gửi xong'],
+    29: ['LS', 'Buffer cuối của frame'], 28: ['FS', 'Buffer đầu của frame'], 27: ['DC', 'Không thêm CRC'], 26: ['DP', 'Không thêm padding'],
+    25: ['TTSE', 'Bật timestamp (PTP, bài 16)'], 23: ['CIC1', 'CIC [23:22]: chèn checksum phần cứng'], 22: ['CIC0', '11 = chèn checksum IP + TCP/UDP/ICMP (bài 4)'],
+    21: ['TER', 'Descriptor cuối vòng (chế độ ring)'], 20: ['TCH', 'DESC3 là địa chỉ descriptor kế (chế độ chain)'],
+    16: ['IHE', 'Lỗi header IP'], 15: ['ES', 'Error Summary'], 14: ['JT', 'Jabber timeout'], 13: ['FF', 'Frame bị xả khỏi FIFO'], 12: ['IPE', 'Lỗi checksum payload'],
+    11: ['LCA', 'Mất carrier'], 10: ['NC', 'Không có carrier'], 9: ['LCO', 'Late collision'], 8: ['EC', 'Quá 16 lần collision'], 1: ['UF', 'Underflow: DMA lấy dữ liệu không kịp'], 0: ['DB', 'Bị hoãn (half-duplex)'],
+  };
+  function render() {
+    const type = $('#d-type').value, v = (parseInt($('#d-val').value, 16) || 0) >>> 0;
+    const M = type === 'rx' ? RX : TX;
+    const rowBits = (el, hi) => {
+      el.innerHTML = '';
+      for (let b = hi; b > hi - 16; b--) {
+        const on = (v >>> b) & 1;
+        const d = document.createElement('div');
+        d.className = 'bit' + (on ? ' on' : '') + (M[b] && ['OWN', 'FS', 'LS', 'ES'].includes(M[b][0]) ? ' hl' : '');
+        d.innerHTML = `${on}<small>${b}${M[b] ? '·' + M[b][0] : ''}</small>`;
+        el.appendChild(d);
+      }
+    };
+    rowBits($('#d-bits'), 31); rowBits($('#d-bits2'), 15);
+    const rows = [];
+    for (let b = 31; b >= 0; b--) {
+      if (type === 'rx' && b >= 16 && b <= 29) continue;
+      if (type === 'tx' && (b === 24 || b === 19 || b === 18 || b === 17 || (b >= 2 && b <= 7))) continue;
+      if (!M[b]) continue;
+      const on = (v >>> b) & 1;
+      if (!on && !['OWN', 'FS', 'LS', 'ES'].includes(M[b][0])) continue;
+      rows.push(`<tr style="${on ? 'color:var(--green)' : ''}"><td class="mono">${b}</td><td>${M[b][0]}</td><td class="mono">${on}</td><td>${M[b][1]}</td></tr>`);
+    }
+    if (type === 'rx') {
+      const fl = (v >>> 16) & 0x3FFF;
+      rows.splice(1, 0, `<tr style="color:var(--amber)"><td class="mono">29:16</td><td>FL</td><td class="mono">${fl}</td><td>Độ dài frame = ${fl} byte (CSTF=1 nên đã bỏ FCS; nếu CSTF=0 thì gồm 4 byte CRC)</td></tr>`);
+    } else {
+      const cc = (v >>> 3) & 0xF;
+      if (!((v >>> 31) & 1)) rows.push(`<tr><td class="mono">6:3</td><td>CC</td><td class="mono">${cc}</td><td>Số lần collision trước khi gửi được (chỉ half-duplex)</td></tr>`);
+    }
+    $('#d-table tbody').innerHTML = rows.join('') + '<tr><td colspan="4" style="color:var(--muted);font-size:12.5px">Chỉ liệt kê bit bằng 1, cộng OWN / FS / LS / ES.</td></tr>';
+  }
+  $('#d-type').onchange = render; $('#d-val').oninput = render;
+  document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => { const [t, v] = b.dataset.d.split(':'); $('#d-type').value = t; $('#d-val').value = v; render(); });
+  render();
+})();
+
+/* =========================================================
+   3. Mo phong vong Rx
+   ========================================================= */
+(() => {
+  const N = 4, POOL = 12;
+  const RPS_NAME = { 3: '3 · chờ frame', 4: '4 · RBUS: hết descriptor', 7: '7 · đang chép frame', 5: '5 · đóng descriptor' };
+  let S;
+  function reset() {
+    S = {
+      desc: Array.from({ length: N }, (_, i) => ({ own: 'DMA', buf: i, len: 0 })),
+      pool: Array.from({ length: POOL }, (_, i) => i < N ? 'desc' : 'free'),
+      held: [],            /* {buf, until} lwIP dang giu */
+      dma: 0, cpu: 0, build: 0, fifo: 0, rps: 3, rbus: 0, miss: 0, ok: 0, filling: -1, seq: 0,
+    };
+    draw();
+  }
+  function draw() {
+    const ring = $('#ring');
+    ring.innerHTML = S.desc.map((d, i) => `
+      <div class="desc ${d.own === 'DMA' ? 'dma' : 'cpu'} ${S.filling === i ? 'filling' : ''}">
+        <h5>DESC[${i}]</h5>
+        <div class="own">OWN = ${d.own === 'DMA' ? '1 <span style="color:#4fb3ff">DMA</span>' : '0 <span style="color:var(--green)">CPU</span>'}</div>
+        <div class="bufid">DESC2 → ${d.buf === null ? '<span style="color:var(--red)">chưa có buffer</span>' : 'buf #' + d.buf}</div>
+        <div class="bufid">FL = ${d.own === 'CPU' && d.len ? d.len + ' byte' : '–'}</div>
+        <div class="frame"><div style="width:${d.own === 'CPU' && d.len ? 100 : (S.filling === i ? 100 : 0)}%"></div></div>
+        ${i < N - 1 ? '<span class="nx">→</span>' : ''}
+        ${S.dma === i ? '<span class="ptr dma">▼ DMA (DMACHRDR)</span>' : ''}
+        ${S.cpu === i ? '<span class="ptr cpu">▲ CPU (RxDescIdx)</span>' : ''}
+      </div>`).join('');
+    $('#pool').innerHTML = S.pool.map((p, i) => `<span class="${p === 'desc' ? 'desc-own' : p === 'held' ? 'used' : ''}">${i}</span>`).join('');
+    $('#s-rps').textContent = RPS_NAME[S.rps] || S.rps;
+    $('#s-rps').style.color = S.rps === 4 ? 'var(--red)' : 'var(--text)';
+    $('#s-rbus').textContent = S.rbus; $('#s-rbus').style.color = S.rbus ? 'var(--red)' : 'var(--text)';
+    $('#s-fifo').textContent = S.fifo; $('#s-miss').textContent = S.miss; $('#s-ok').textContent = S.ok;
+  }
+  const cap = html => $('#r-cap').innerHTML = html;
+
+  /* DMA: xu ly lan luot cac frame trong FIFO (chi mot "luong" DMA) */
+  let dmaBusy = false;
+  async function dmaService() {
+    if (dmaBusy) return;
+    dmaBusy = true;
+    while (S.fifo > 0) {
+      const d = S.desc[S.dma];
+      if (d.own !== 'DMA' || d.buf === null) {
+        if (!S.rbus) cap(`DESC[${S.dma}] đang do <b>CPU giữ</b>: DMA không có chỗ ghi, chuyển sang trạng thái <b>4 (suspended)</b> và bật cờ <b>RBUS</b>. Frame phải nằm chờ trong FIFO.`);
+        S.rps = 4; S.rbus = 1; draw();
+        dmaBusy = false; return;
+      }
+      S.fifo--; S.rps = 7; S.filling = S.dma; draw();
+      await sleep(260);
+      d.len = [74, 60, 1514, 342, 590][S.seq++ % 5]; d.own = 'CPU'; S.filling = -1; S.rps = 5; draw();
+      await sleep(120);
+      S.dma = (S.dma + 1) % N; S.rps = 3; draw();
+    }
+    dmaBusy = false;
+  }
+  function frameArrives() {
+    /* FIFO 2 KB: giu duoc 1 frame cho trong luc DMA ban hoac tam dung */
+    if (S.fifo >= 1) { S.miss++; cap('FIFO đã có một frame chờ mà DMA chưa chép được: frame mới bị <b>bỏ</b>, bộ đếm <b>missed frame</b> (DMAMFBOCR) tăng. Dây cáp không có lỗi gì, chỉ là CPU không trả descriptor kịp.'); draw(); return; }
+    S.fifo++; draw();
+    if (S.rps !== 4) dmaService();
+  }
+  /* CPU: HAL_ETH_ReadData + ETH_UpdateDescriptor */
+  async function cpuPoll() {
+    let took = 0;
+    while (S.desc[S.cpu].own === 'CPU' && S.desc[S.cpu].buf !== null && took < N) {
+      const d = S.desc[S.cpu];
+      S.pool[d.buf] = 'held';
+      S.held.push({ buf: d.buf, until: $('#r-hold').checked ? Infinity : performance.now() + 900 });
+      d.buf = null; d.len = 0; S.ok++;
+      S.cpu = (S.cpu + 1) % N; took++;
+    }
+    /* gan buffer moi cho cac descriptor trong */
+    let built = 0;
+    for (let k = 0; k < N; k++) {
+      const d = S.desc[S.build];
+      if (d.buf !== null) break;
+      const free = S.pool.indexOf('free');
+      if (free < 0) { cap('<b>RX_POOL cạn</b>: lwIP đang giữ hết buffer. <code>HAL_ETH_RxAllocateCallback()</code> không cấp được, <code>RxAllocStatus = RX_ALLOC_ERROR</code>. Descriptor không được trả cho DMA dù CPU vẫn đang chạy.'); break; }
+      S.pool[free] = 'desc'; d.buf = free; d.own = 'DMA'; built++;
+      S.build = (S.build + 1) % N;
+    }
+    if (took || built) {
+      draw();
+      if (built) {
+        if (S.rps === 4) {
+          cap(`CPU lấy ${took} frame ra, gắn ${built} buffer mới, đặt OWN = 1 rồi ghi <b>DMARPDR</b>: DMA thức dậy, thoát trạng thái 4 và chép frame đang chờ trong FIFO.`);
+          S.rps = 3; S.rbus = 0; draw();
+          dmaService();
+        } else if (took) cap(`CPU lấy ${took} frame (OWN = 0) giao cho lwIP, rồi gắn buffer mới và trả descriptor cho DMA (OWN = 1).`);
+      }
+    }
+  }
+  function lwipFree() {
+    const now = performance.now();
+    S.held = S.held.filter(h => { if (h.until <= now) { S.pool[h.buf] = 'free'; return false; } return true; });
+  }
+  let running = false, timers = [];
+  function start() {
+    if (running) return; running = true;
+    const arrive = () => { if (!running) return; frameArrives(); timers[0] = setTimeout(arrive, 2600 / +$('#r-rate').value + Math.random() * 300); };
+    const poll = () => { if (!running) return; lwipFree(); if ($('#r-cpu').checked) cpuPoll(); draw(); timers[1] = setTimeout(poll, 450); };
+    arrive(); poll();
+  }
+  function stop() { running = false; timers.forEach(clearTimeout); }
+  $('#r-run').onclick = start;
+  $('#r-stop').onclick = stop;
+  $('#r-reset').onclick = () => { stop(); reset(); cap('Đã làm lại. Bấm <b>Chạy</b>.'); };
+  $('#r-one').onclick = () => frameArrives();
+  $('#r-cpu').onchange = () => cap($('#r-cpu').checked ? 'CPU chạy lại: lần hỏi tiếp theo sẽ lấy hết frame và trả descriptor cho DMA.' : 'CPU ngừng hỏi (giống <code>l03_cmd = 1</code> ở bài tập 3.3). Các descriptor có frame sẽ nằm ở trạng thái CPU giữ.');
+  $('#r-hold').onchange = () => { if (!$('#r-hold').checked) S.held.forEach(h => h.until = performance.now() + 300); cap($('#r-hold').checked ? 'Ứng dụng giữ mọi pbuf (quên <code>pbuf_free()</code>). Theo dõi pool chuyển dần sang màu cam.' : 'Ứng dụng trả lại pbuf, buffer về pool.'); };
+  reset();
+})();
+
+/* =========================================================
+   4. Duong gui Tx
+   ========================================================= */
+(() => {
+  const TPS = { 0: '0 · dừng', 1: '1 · đọc descriptor', 3: '3 · đọc RAM vào FIFO', 7: '7 · đóng descriptor', 6: '6 · tạm dừng (rảnh)' };
+  const STEPS = [
+    { cap: 'lwIP tạo gói UDP gồm 2 pbuf: <b>pbuf header</b> 42 byte (Ethernet 14 + IP 20 + UDP 8) và <b>pbuf dữ liệu</b> 100 byte. Hai pbuf nằm ở hai chỗ khác nhau trong RAM.', d: ['cpu', 'cpu', 'cpu', 'cpu'], tps: 6, reg: '–', pb: true },
+    { cap: '<code>low_level_output()</code> duyệt chuỗi pbuf, tạo mảng <code>Txbuffer[]</code>: mỗi phần tử chứa con trỏ <code>q-&gt;payload</code> và độ dài. <b>Không chép dữ liệu.</b>', d: ['cpu', 'cpu', 'cpu', 'cpu'], tps: 6, reg: '–', pb: true, arr: true },
+    { cap: '<code>HAL_ETH_Transmit()</code> điền DESC[0]: DESC2 = địa chỉ header, TBS1 = 42, cờ <b>FS</b>. Điền DESC[1]: DESC2 = địa chỉ dữ liệu, TBS1 = 100, cờ <b>LS</b>. Chưa đặt OWN.', d: ['fill0', 'fill1', 'cpu', 'cpu'], tps: 6, reg: '–' },
+    { cap: 'Đặt <b>OWN = 1</b> cho DESC[1] trước, rồi mới tới DESC[0]. Nếu đặt DESC[0] trước, DMA có thể bắt đầu gửi trong lúc DESC[1] chưa sẵn sàng.', d: ['own0', 'own1', 'cpu', 'cpu'], tps: 6, reg: '–' },
+    { cap: 'Ghi thanh ghi <b>DMATPDR</b> để đánh thức DMA. DMA đọc DESC[0] (TPS = 1).', d: ['own0', 'own1', 'cpu', 'cpu'], tps: 1, reg: 'DMATPDR' },
+    { cap: 'DMA đọc 42 byte header rồi 100 byte dữ liệu vào Tx FIFO (TPS = 3). MAC thêm preamble, padding nếu cần, tính <b>checksum IP/UDP bằng phần cứng</b> (CIC = 11) và CRC, rồi gửi qua RMII.', d: ['busy0', 'busy1', 'cpu', 'cpu'], tps: 3, reg: '–' },
+    { cap: 'Gửi xong: DMA ghi trạng thái vào DESC0 và xóa <b>OWN = 0</b> ở cả hai descriptor (TPS = 7), rồi về trạng thái 6 chờ việc mới.', d: ['done0', 'done1', 'cpu', 'cpu'], tps: 7, reg: '–' },
+    { cap: '<code>HAL_ETH_Transmit()</code> đang chờ thấy OWN = 0 nên return. <code>HAL_ETH_ReleaseTxPacket()</code> giải phóng descriptor; lwIP được phép <code>pbuf_free()</code>. Lần gửi tiếp theo bắt đầu ở DESC[2].', d: ['cpu', 'cpu', 'cpu', 'cpu'], tps: 6, reg: '–' },
+  ];
+  const DESC = {
+    cpu: ['cpu', 'OWN = 0', 'trống'],
+    fill0: ['cpu', 'OWN = 0 · FS', 'buf → header · 42 B'], fill1: ['cpu', 'OWN = 0 · LS', 'buf → data · 100 B'],
+    own0: ['dma', 'OWN = 1 · FS', 'buf → header · 42 B'], own1: ['dma', 'OWN = 1 · LS', 'buf → data · 100 B'],
+    busy0: ['dma', 'OWN = 1 · FS · đang đọc', 'header → FIFO'], busy1: ['dma', 'OWN = 1 · LS · đang đọc', 'data → FIFO'],
+    done0: ['cpu', 'OWN = 0 · FS · đã gửi', 'ES = 0 (không lỗi)'], done1: ['cpu', 'OWN = 0 · LS · đã gửi', 'ES = 0 (không lỗi)'],
+  };
+  let cur = -1;
+  function show(i) {
+    cur = i;
+    const s = i < 0 ? { cap: 'Bấm <b>Bước tiếp</b>.', d: ['cpu', 'cpu', 'cpu', 'cpu'], tps: 6, reg: '–' } : STEPS[i];
+    $('#x-pbufs').innerHTML = `<span style="border-color:#6a5326">pbuf 1 · header 42 B</span><span style="color:var(--muted)">→ next →</span><span style="border-color:#6a5326">pbuf 2 · data 100 B</span>${s.arr ? '<span style="color:var(--muted)">⟹ Txbuffer[0..1]</span>' : ''}`;
+    $('#x-row').innerHTML = s.d.map((k, j) => { const [cls, a, b] = DESC[k]; return `<div class="txd ${cls}"><b class="mono">DESC[${j}]</b><div class="mono" style="font-size:12px">${a}</div><div style="color:var(--muted)">${b}</div></div>`; }).join('');
+    $('#x-tps').textContent = TPS[s.tps]; $('#x-reg').textContent = s.reg;
+    $('#x-cap').innerHTML = s.cap;
+    $('#x-next').disabled = i >= STEPS.length - 1;
+  }
+  let playing = false;
+  $('#x-next').onclick = () => show(cur + 1);
+  $('#x-reset').onclick = () => { playing = false; show(-1); };
+  $('#x-play').onclick = async () => { if (playing) return; playing = true; for (let i = 0; i < STEPS.length && playing; i++) { show(i); await sleep(2400); } playing = false; };
+  show(-1);
+})();
+
+/* =========================================================
+   8. Bai code 3.2: tu kiem DMASR
+   ========================================================= */
+(() => {
+  const CLS = ['0 · STOPPED', '1 · RUNNING', '2 · SUSPENDED', '3 · RESERVED'];
+  const RX = [0, 1, 3, 1, 2, 1, 3, 1], TX = [0, 1, 1, 1, 3, 3, 2, 1];
+  const NOTE_RX = { 2: ' (hết descriptor Rx: sắp mất frame)' }, NOTE_TX = { 2: ' (không có gì để gửi: bình thường)' };
+  function render() {
+    const v = (parseInt($('#cx-sr').value, 16) || 0) >>> 0;
+    const rps = (v >>> 17) & 7, tps = (v >>> 20) & 7;
+    $('#cx-rps').textContent = rps; $('#cx-tps').textContent = tps;
+    $('#cx-rcl').textContent = CLS[RX[rps]] + (NOTE_RX[RX[rps]] || '');
+    $('#cx-tcl').textContent = CLS[TX[tps]] + (NOTE_TX[TX[tps]] || '');
+    $('#cx-rcl').style.color = RX[rps] === 2 ? 'var(--red)' : '';
+  }
+  $('#cx-sr').oninput = render;
+  document.querySelectorAll('[data-sr]').forEach(b => b.onclick = () => { $('#cx-sr').value = b.dataset.sr; render(); });
+  render();
+})();
+
+/* =========================================================
+   10. Trac nghiem
+   ========================================================= */
+initQuiz('#quiz', [
+  ['Vì sao Ethernet 100 Mbps trên STM32 bắt buộc dùng DMA?', ['Vì CPU không đọc được thanh ghi ETH', 'Vì FIFO của MAC chỉ 2 KB và frame tới liên tục, CPU tự chép sẽ không kịp và không làm được việc khác', 'Vì PHY chỉ nói chuyện với DMA'], 1,
+    'Tối đa ~148 nghìn frame/giây, FIFO chỉ chứa khoảng một frame lớn.'],
+  ['Descriptor Rx có OWN = 0 nghĩa là gì?', ['DMA đang giữ, chờ frame', 'CPU đang giữ: có frame chờ xử lý hoặc chưa được gắn buffer', 'Descriptor bị lỗi'], 1,
+    'DMA xóa OWN về 0 sau khi chép xong frame để trao quyền cho CPU.'],
+  ['Cả 4 descriptor Rx đều OWN = 0, DMASR báo RBUS. Nguyên nhân có thể là?', ['Cáp mạng bị lỗi', 'CPU không gọi MX_LWIP_Process() đủ nhanh, hoặc pool buffer bị cạn do giữ pbuf', 'PHY chạy sai tốc độ'], 1,
+    'RBUS là vấn đề phía phần mềm: không ai trả descriptor cho DMA.'],
+  ['Gói lwIP gồm 2 pbuf được gửi bằng mấy descriptor Tx trong dự án này?', ['1, vì DMA tự ghép', '2: descriptor đầu có FS, descriptor sau có LS', '4, luôn dùng hết'], 1,
+    'Chế độ chain chỉ dùng buffer 1 của mỗi descriptor, nên mỗi pbuf một descriptor.'],
+  ['Đặt bộ đệm Rx vào CCM RAM (0x1000_0000) thì sao?', ['Nhanh hơn vì CCM gần CPU', 'DMA không truy cập được CCM, báo lỗi bus và không nhận được frame', 'Không khác gì'], 1,
+    'CCM chỉ nối với bus của CPU.'],
+  ['Trong AUTOSAR, sau khi EthIf_RxIndication() return thì dữ liệu ở DataPtr thế nào?', ['Vẫn hợp lệ tới khi tầng trên gọi hàm giải phóng', 'Không còn đảm bảo: driver trả buffer cho DMA, tầng trên phải chép hoặc xử lý trong lúc hàm chạy', 'Bị xóa về 0'], 1,
+    'Khác với lwIP zero-copy, nơi pbuf có thể giữ lâu.'],
+]);
+
+initTocSpy();
+initProgress(3);
+</script>
+</body>
+</html>

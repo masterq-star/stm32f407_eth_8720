@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bài 1 · MAC, PHY, RMII và MDIO</title>
-<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="assets/style.css?v=3">
 <style>
   /* --- Minh hoa duong di cua frame --- */
   .path-wrap { overflow-x: auto; }
@@ -61,6 +61,18 @@
   .quiz .opts button.right { border-color: var(--green); background: #173a2c; }
   .quiz .opts button.wrong { border-color: var(--red); background: #3a1d24; }
   .quiz .why { font-size: 13.5px; color: var(--muted); margin-top: 6px; display: none; }
+  /* --- Bai tap code --- */
+  .codeex h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 0; }
+  .codeex h3 .pill { font-weight: 400; }
+  .codeex table { font-size: 13.5px; }
+  .ex-status td:first-child { width: 120px; text-align: center; }
+  .tbl-scroll { overflow-x: auto; max-width: 100%; }
+  .kcalc { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  .kcalc > div { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; min-width: 0; }
+  .kcalc h4 { margin: 0 0 8px; font-size: 14px; }
+  .kcalc label { display: flex; justify-content: space-between; gap: 8px; align-items: center; font-size: 13.5px; margin: 4px 0; }
+  .kcalc input, .kcalc select { width: 130px; }
+  .kcalc .out { font-family: var(--mono); font-size: 13px; margin-top: 8px; color: var(--green); overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -78,8 +90,9 @@
       <a href="#thanh-ghi">5. Giải mã thanh ghi PHY</a>
       <a href="#latch">6. Bit link latched-low</a>
       <a href="#autosar">7. Liên hệ AUTOSAR</a>
-      <a href="#bai-tap">8. Bài tập trên mạch</a>
-      <a href="#trac-nghiem">9. Tự kiểm tra</a>
+      <a href="#bai-tap-code">8. Bài tập code</a>
+      <a href="#bai-tap">9. Bài tập trên mạch</a>
+      <a href="#trac-nghiem">10. Tự kiểm tra</a>
     </nav>
     <a class="back" href="index.html">← Về lộ trình</a>
   </aside>
@@ -96,6 +109,7 @@
       <li>Giải thích được vì sao RMII cần xung 50 MHz và chỉ dùng 2 bit dữ liệu.</li>
       <li>Vẽ lại được khung MDIO 64 bit và biết ai lái đường MDIO ở từng đoạn.</li>
       <li>Tự viết hàm <code>Mii_Read</code>/<code>Mii_Write</code> bằng thanh ghi <code>MACMIIAR</code>/<code>MACMIIDR</code>, không dùng HAL.</li>
+      <li>Tự viết được các hàm ghép bit <code>MACMIIAR</code>, giải mã ID và BSR, và quét bus MDIO tìm PHY, có board tự chấm (mục 8).</li>
     </ul>
   </section>
 
@@ -347,14 +361,241 @@
   </table>
   <p style="font-size:13.5px;color:var(--muted)">Ghi chú: ở AUTOSAR 4.3, <code>Eth_ReadMii</code> trả kết quả ngay (đồng bộ). Các bản mới hơn cho phép trả kết quả sau (bất đồng bộ) qua hàm callback dạng <code>…ReadMiiIndication</code>. Bài 8 và 9 sẽ đi vào chi tiết.</p>
 
-  <!-- ============ 8. Bai tap ============ -->
-  <h2 id="bai-tap">8. Bài tập trên mạch</h2>
+    <!-- ============ 8. Bai tap code ============ -->
+  <h2 id="bai-tap-code">8. Bài tập code</h2>
+  <p>Các bài ở mục 9 chủ yếu là quan sát. Mục này bắt bạn tự viết 6 hàm nhỏ: từ ghép bit cho thanh ghi <code>MACMIIAR</code>, giải mã thanh ghi PHY, tới quét cả bus MDIO. Board tự chấm từng hàm và báo kết quả trong Live Expressions.</p>
+  <div class="card note tight">
+    <b>Cách làm</b>
+    <ol style="margin:6px 0 0">
+      <li>Mở <code>App/Lessons/L01_Mdio/l01_mdio.c</code>, tìm khu vực <code>BAI TAP CODE</code> ở đầu file. Mỗi hàm đang trả về giá trị "chưa làm" (<code>EX_UNIMPL_U32</code> hoặc <code>EX_UNIMPL_I32</code>). Xóa dòng đó rồi viết code của bạn. Không cần sửa phần <code>KHU VUC CHAM BAI</code> bên dưới.</li>
+      <li>Đặt <code>LESSON_ID 1</code> trong <code>App/lesson_select.h</code>, build, nạp và chạy.</li>
+      <li>Thêm <code>l01_ex</code> và <code>l01_ex_done</code> vào Live Expressions. Mảng <code>uint8_t</code> có thể hiện thành ký tự: chuột phải, chọn Number Format → Decimal.</li>
+      <li>Sửa code thì nạp lại. Muốn chấm lại mà không nạp (ví dụ sau khi cắm lại cáp), ghi <code>l01_cmd = 99</code>.</li>
+    </ol>
+  </div>
+  <div class="tbl-scroll"></div>
+  <p>Bài <b>offline</b> dùng test vector có đáp án sẵn, được chấm ngay trong <code>L01_Init()</code>, không cần mạng. Bài <b>online</b> dùng dữ liệu thật trên board (ID và BSR do HAL đọc, trường CR trong <code>MACMIIAR</code>, chính con PHY ở địa chỉ 1) và được chấm khoảng 0.5 đến 1 giây sau khi khởi động. Phần online chỉ chạy khi phần offline của bài đó không còn TODO. Khi một bài ĐẠT, module dùng luôn hàm của bạn để tính các biến hiển thị (cột cuối); khi còn TODO, module dùng code tham chiếu nên mọi thứ vẫn chạy bình thường.</p>
+  <div class="tbl-scroll"></div>
+
+  <div class="card codeex">
+    <h3>Bài code 1.1 · Ghép giá trị MACMIIAR <span class="pill g">cơ bản</span><span class="pill">offline</span></h3>
+    <p><b>Mục tiêu:</b> nhớ vị trí từng trường của <code>MACMIIAR</code> (bảng ở mục 3) và biết dùng mặt nạ để cắt giá trị vượt phạm vi, giống HAL.</p>
+<pre><code>static uint32_t Mii_BuildAddr(uint8_t phyAddr, uint8_t reg, uint8_t write, uint32_t cr);</code></pre>
+    <div class="tbl-scroll"></div>
+    <label class="check"><input type="checkbox" id="c011"><span><code>l01_ex[0]</code> = 1 và <code>l01_miiar_example</code> = <code>0x0891</code></span></label>
+    <details><summary>Gợi ý</summary>
+      <ol>
+        <li>Mỗi trường: dịch về đúng vị trí rồi AND với macro mặt nạ tương ứng (<code>ETH_MACMIIAR_PA</code>, <code>_MR</code>, <code>_CR</code>).</li>
+        <li><code>MB</code> luôn bằng 1, vì giá trị này dùng để bắt đầu một giao dịch.</li>
+        <li><code>write</code> khác 0 (không nhất thiết bằng 1) thì OR thêm <code>ETH_MACMIIAR_MW</code>.</li>
+      </ol>
+    </details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint32_t Mii_BuildAddr(uint8_t phyAddr, uint8_t reg, uint8_t write, uint32_t cr)
+{
+  uint32_t v = ((uint32_t)phyAddr &lt;&lt; 11) &amp; ETH_MACMIIAR_PA;   /* [15:11] */
+  v |= ((uint32_t)reg &lt;&lt; 6) &amp; ETH_MACMIIAR_MR;                /* [10:6]  */
+  v |= cr &amp; ETH_MACMIIAR_CR;                                  /* [4:2]   */
+  if (write != 0U) v |= ETH_MACMIIAR_MW;                      /* [1]     */
+  v |= ETH_MACMIIAR_MB;                                       /* [0] bat dau */
+  return v;
+}</code></pre>
+      <p>AND <b>sau khi</b> dịch là bước cắt phần thừa. Ví dụ 33 = <code>0b100001</code>: dịch trái 11 bit thì bit 5 rơi ra bit 16, nằm ngoài mặt nạ <code>0xF800</code> nên bị bỏ, chỉ còn địa chỉ 1. <code>HAL_ETH_ReadPHYRegister()</code> trong <code>stm32f4xx_hal_eth.c</code> làm đúng như vậy.</p>
+    </details>
+  </div>
+
+  <div class="card codeex">
+    <h3>Bài code 1.2 · Chọn bộ chia MDC theo HCLK <span class="pill g">cơ bản</span><span class="pill">offline + online</span></h3>
+    <p><b>Mục tiêu:</b> hiểu trường CR [4:2]. Chuẩn IEEE 802.3 giới hạn MDC tối đa 2.5 MHz, nên HCLK càng cao thì phải chia càng nhiều.</p>
+<pre><code>static uint32_t Mdc_ClockRange(uint32_t hclkHz);   /* tra ve ETH_MACMIIAR_CR_DivXX */</code></pre>
+    <div class="tbl-scroll"></div>
+    <p>Phần online gọi hàm của bạn với HCLK thật (<code>HAL_RCC_GetHCLKFreq()</code>). Khi ĐẠT, <code>l01_cr_bits</code> phải bằng <code>0x10</code>, đúng giá trị mà <code>HAL_ETH_SetMDIOClockRange()</code> đã ghi vào <code>MACMIIAR</code>, và <code>l01_mdc_khz</code> = 1647.</p>
+    <label class="check"><input type="checkbox" id="c012"><span><code>l01_ex[1]</code> = 1, <code>l01_mdc_khz</code> = 1647</span></label>
+    <details><summary>Gợi ý</summary>
+      <ol>
+        <li>Viết một chuỗi <code>if</code> theo HCLK tăng dần, dùng đúng phép so sánh <code>&lt;</code> như bảng trong comment.</li>
+        <li>Trả về macro <code>ETH_MACMIIAR_CR_DivXX</code> (đã ở vị trí bit 2..4), không trả số 0..4.</li>
+        <li>Để ý <code>ETH_MACMIIAR_CR_Div42</code> = 0. Vì vậy hàm chưa viết phải trả <code>EX_UNIMPL_U32</code> chứ không phải 0.</li>
+      </ol>
+    </details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint32_t Mdc_ClockRange(uint32_t hclkHz)
+{
+  if (hclkHz &lt; 35000000U)  return ETH_MACMIIAR_CR_Div16;
+  if (hclkHz &lt; 60000000U)  return ETH_MACMIIAR_CR_Div26;
+  if (hclkHz &lt; 100000000U) return ETH_MACMIIAR_CR_Div42;
+  if (hclkHz &lt; 150000000U) return ETH_MACMIIAR_CR_Div62;
+  return ETH_MACMIIAR_CR_Div102;
+}</code></pre>
+      <p>Ở 168 MHz: 168 / 102 ≈ 1.647 MHz, dưới 2.5 MHz. Nếu chọn nhầm Div62 thì MDC ≈ 2.71 MHz, vượt chuẩn. PHY có thể vẫn chạy nhưng không còn được bảo đảm. Mốc so sánh lấy đúng từ <code>HAL_ETH_SetMDIOClockRange()</code>.</p>
+    </details>
+  </div>
+
+  <div class="card codeex">
+    <h3>Bài code 1.3 · Giải mã PHY Identifier <span class="pill g">cơ bản</span><span class="pill">offline + online</span></h3>
+    <p><b>Mục tiêu:</b> tách được các trường trải trên hai thanh ghi 16 bit. Reg 2 (ID1) chứa 16 bit OUI, reg 3 (ID2) chứa 6 bit OUI còn lại [15:10], số model [9:4] và revision [3:0].</p>
+<pre><code>typedef struct { uint32_t oui; uint8_t model; uint8_t rev; } PhyIdInfo_t;
+static int PhyId_Decode(uint16_t id1, uint16_t id2, PhyIdInfo_t *out);   /* return 0 khi xong */</code></pre>
+    <div class="tbl-scroll"></div>
+    <p>Phần online giải mã <code>dbg_phy_id1</code>/<code>dbg_phy_id2</code> (HAL đọc lúc khởi động) và so với code tham chiếu.</p>
+    <label class="check"><input type="checkbox" id="c013"><span><code>l01_ex[2]</code> = 1, <code>l01_phy_model</code> = <code>0x0F</code></span></label>
+    <details><summary>Gợi ý</summary>
+      <ol>
+        <li><code>oui</code> có 22 bit: dịch <code>id1</code> sang trái 6 bit để chừa chỗ cho 6 bit cao của <code>id2</code>, lấy 6 bit đó bằng <code>id2 &gt;&gt; 10</code>.</li>
+        <li><code>model</code> là 6 bit [9:4]: dịch phải 4 rồi AND <code>0x3F</code>. <code>rev</code> là 4 bit thấp.</li>
+        <li>Nhớ ép kiểu lên <code>uint32_t</code> trước khi dịch, và <code>return 0</code> ở cuối.</li>
+      </ol>
+    </details>
+    <details><summary>Lời giải</summary>
+<pre><code>static int PhyId_Decode(uint16_t id1, uint16_t id2, PhyIdInfo_t *out)
+{
+  out-&gt;oui   = ((uint32_t)id1 &lt;&lt; 6) | ((uint32_t)id2 &gt;&gt; 10);   /* 16 + 6 = 22 bit */
+  out-&gt;model = (uint8_t)((id2 &gt;&gt; 4) &amp; 0x3FU);
+  out-&gt;rev   = (uint8_t)(id2 &amp; 0x0FU);
+  return 0;
+}</code></pre>
+      <p>22 bit <code>0x1F0</code> chính là OUI <code>00-80-0F</code> của SMSC (nay thuộc Microchip), nhưng được xếp theo thứ tự bit của chuẩn: ID1 chứa bit 3 tới 18 của OUI, ID2 [15:10] chứa bit 19 tới 24, mỗi byte OUI tính bit thấp trước. Vì vậy con số không giống chuỗi in trên giấy. Model <code>0x0F</code> là cách phân biệt LAN8720A với LAN8742A (<code>0x13</code>) dù cả hai dùng chung driver <code>lan8742</code>.</p>
+    </details>
+  </div>
+
+  <div class="card codeex">
+    <h3>Bài code 1.4 · Giải mã Basic Status Register <span class="pill a">trung bình</span><span class="pill">offline + online</span></h3>
+    <p><b>Mục tiêu:</b> đọc đúng từng bit của BSR (reg 1), thanh ghi mà mọi driver PHY đều hỏi liên tục.</p>
+<pre><code>typedef struct { uint8_t link, an_done, an_able, remote_fault, caps; } BsrInfo_t;
+static int Bsr_Decode(uint16_t bsr, BsrInfo_t *out);   /* return 0 khi xong */</code></pre>
+    <div class="tbl-scroll"></div>
+    <p><code>caps</code>: bit 0 = 10HD (BSR bit 11), bit 1 = 10FD, bit 2 = 100HD, bit 3 = 100FD (BSR bit 14). Phần online giải mã <code>dbg_bsr</code> mà EthDiag đọc bằng HAL mỗi 500 ms. Bộ chấm cố ý <b>không</b> đọc BSR thêm lần nào, vì mỗi lần đọc sẽ xóa bit chốt (mục 6) mà lwIP cần.</p>
+    <label class="check"><input type="checkbox" id="c014"><span><code>l01_ex[3]</code> = 1. Rút cáp: <code>l01_bsr_link</code> về 0 sau khoảng 1 giây, cắm lại thì lên 1</span></label>
+    <details><summary>Gợi ý</summary>
+      <ol>
+        <li>Một bit: <code>(bsr &gt;&gt; n) &amp; 1</code>.</li>
+        <li>Bốn bit khả năng nằm liền nhau từ bit 11 tới 14, nên chỉ cần một phép dịch và một phép AND.</li>
+      </ol>
+    </details>
+    <details><summary>Lời giải</summary>
+<pre><code>static int Bsr_Decode(uint16_t bsr, BsrInfo_t *out)
+{
+  out-&gt;link         = (uint8_t)((bsr &gt;&gt; 2) &amp; 1U);
+  out-&gt;an_able      = (uint8_t)((bsr &gt;&gt; 3) &amp; 1U);
+  out-&gt;remote_fault = (uint8_t)((bsr &gt;&gt; 4) &amp; 1U);
+  out-&gt;an_done      = (uint8_t)((bsr &gt;&gt; 5) &amp; 1U);
+  out-&gt;caps         = (uint8_t)((bsr &gt;&gt; 11) &amp; 0x0FU);   /* 10HD,10FD,100HD,100FD */
+  return 0;
+}</code></pre>
+      <p>Bit 15 (100BASE-T4) của LAN8720A luôn bằng 0, nên <code>0x782D</code> có 4 bit khả năng 14..11 bằng 1, tức <code>caps = 0xF</code>. <code>0x7829</code> là trường hợp thú vị: AN đã xong nhưng bit link đang chốt ở 0, tức link đã rớt (có thể chỉ thoáng qua) kể từ lần đọc trước.</p>
+    </details>
+  </div>
+
+  <div class="card codeex">
+    <h3>Bài code 1.5 · Mii_Read và Mii_Write <span class="pill a">trung bình</span><span class="pill">online</span></h3>
+    <p><b>Mục tiêu:</b> phát giao dịch MDIO thật mà không dùng HAL. Đây chính là bài 1.1 ở mục 9 (đề bài và lời giải gốc ở đó), giờ được chấm tự động.</p>
+    <p>Cách chấm, khoảng 0.5 giây sau khi khởi động:</p>
+    <ul>
+      <li><b>Đọc:</b> trước mỗi lần gọi <code>Mii_Read</code>, bộ chấm ghi "dấu vết" <code>0xDEAD</code> vào <code>MACMIIDR</code>. Hàm chưa viết không phát giao dịch nào nên trả lại đúng <code>0xDEAD</code>, bị tính là TODO. Hàm đã viết phải đọc reg 2, 3, 4 ra đúng như HAL đọc.</li>
+      <li><b>Ghi:</b> đảo bit 5 (10HD) của ANAR bằng <code>Mii_Write</code>, đọc lại bằng HAL, rồi trả ANAR về như cũ. Chỉ sửa ANAR mà không restart AN thì link không bị ảnh hưởng. Nếu hàm ghi nhầm vào BCR, bộ chấm cũng trả BCR về như cũ.</li>
+    </ul>
+    <label class="check"><input type="checkbox" id="c015"><span><code>l01_ex[4]</code> = 1, <code>l01_mdio_ok</code> = 1, <code>l01_mdio_wr_ok</code> = 1</span></label>
+    <details><summary>Gợi ý</summary>
+      <ol>
+        <li>Dùng luôn <code>Mii_BuildAddr</code> của bài code 1.1, với <code>cr = ETH-&gt;MACMIIAR &amp; ETH_MACMIIAR_CR</code> để giữ nguyên bộ chia.</li>
+        <li>Viết một hàm chờ <code>MB</code> về 0 có timeout, dùng chung cho cả đọc và ghi.</li>
+        <li>Khi ghi: <code>MACMIIDR</code> phải có dữ liệu <b>trước</b> khi đặt <code>MB</code>.</li>
+      </ol>
+    </details>
+    <details><summary>Lời giải (dùng hàm của bài code 1.1)</summary>
+<pre><code>static int Mii_Wait(void)
+{
+  uint32_t t0 = HAL_GetTick();
+  while (ETH-&gt;MACMIIAR &amp; ETH_MACMIIAR_MB)
+  {
+    if (HAL_GetTick() - t0 &gt; MII_TIMEOUT_MS) return -1;
+  }
+  return 0;
+}
+
+static int Mii_Read(uint8_t phyAddr, uint8_t reg, uint16_t *val)
+{
+  uint32_t cr = ETH-&gt;MACMIIAR &amp; ETH_MACMIIAR_CR;          /* giu bo chia MDC */
+  ETH-&gt;MACMIIAR = Mii_BuildAddr(phyAddr, reg, 0U, cr);    /* MW = 0, MB = 1 */
+  if (Mii_Wait() != 0) return -1;
+  *val = (uint16_t)ETH-&gt;MACMIIDR;
+  return 0;
+}</code></pre>
+<pre><code>static int Mii_Write(uint8_t phyAddr, uint8_t reg, uint16_t val)
+{
+  uint32_t cr = ETH-&gt;MACMIIAR &amp; ETH_MACMIIAR_CR;
+  ETH-&gt;MACMIIDR = val;                                    /* du lieu phai co truoc */
+  ETH-&gt;MACMIIAR = Mii_BuildAddr(phyAddr, reg, 1U, cr);    /* MW = 1, MB = 1 */
+  return Mii_Wait();
+}</code></pre>
+      <p>So với lời giải ở bài 1.1, bản này gọi <code>Mii_BuildAddr</code> thay vì tự ghép bit. Vì vậy <code>Mii_BuildAddr</code> phải đúng trước. Lệnh <code>l01_cmd = 3</code> và <code>4</code> ở mục 9 dùng <code>Mii_Write</code> này, nên chỉ có tác dụng khi bài đã ĐẠT.</p>
+    </details>
+  </div>
+
+  <div class="card codeex">
+    <h3>Bài code 1.6 · Quét bus MDIO tìm PHY <span class="pill r">nâng cao</span><span class="pill">online</span></h3>
+    <p><b>Mục tiêu:</b> dùng chính <code>Mii_Read</code> của bạn để làm một tính năng thật. Driver <code>lan8742</code> cũng làm việc tương tự trong <code>LAN8742_Init()</code>: nó đọc SMR (reg 18) ở từng địa chỉ 0..31 và chọn địa chỉ đầu tiên có trường PHYAD khớp.</p>
+<pre><code>static uint32_t Mdio_Scan(void);   /* bit n = 1 neu dia chi n co PHY tra loi */</code></pre>
+    <p>Ở mỗi địa chỉ, đọc reg 2 (ID1). Coi là có PHY khi <code>Mii_Read</code> trả 0 và ID1 khác <code>0xFFFF</code> và khác <code>0x0000</code>. Trên board này kết quả mong đợi là <code>l01_scan_mask</code> = <code>0x00000002</code>, <code>l01_scan_first</code> = 1. Bộ chấm so với một lần quét bằng HAL ngay sau đó, và chỉ chấm khi phần đọc của bài 1.5 đã đúng.</p>
+    <label class="check"><input type="checkbox" id="c016"><span><code>l01_ex[5]</code> = 1, <code>l01_scan_mask</code> = <code>0x00000002</code></span></label>
+    <details><summary>Gợi ý</summary>
+      <ol>
+        <li>Vòng lặp <code>a</code> từ 0 tới 31, gọi <code>Mii_Read(a, PHY_REG_PHYID1, &amp;id1)</code>.</li>
+        <li>Đặt bit bằng <code>mask |= (1UL &lt;&lt; a)</code>. Dùng <code>1UL</code> để phép dịch 31 bit không bị tràn kiểu <code>int</code>.</li>
+      </ol>
+    </details>
+    <details><summary>Lời giải</summary>
+<pre><code>static uint32_t Mdio_Scan(void)
+{
+  uint32_t mask = 0;
+  for (uint8_t a = 0; a &lt; 32U; a++)
+  {
+    uint16_t id1 = 0;
+    if (Mii_Read(a, PHY_REG_PHYID1, &amp;id1) == 0 &amp;&amp; id1 != 0xFFFFU &amp;&amp; id1 != 0x0000U)
+    {
+      mask |= (1UL &lt;&lt; a);
+    }
+  }
+  return mask;
+}</code></pre>
+      <p>Khi không có PHY nào ở địa chỉ đó, không ai lái đường MDIO trong 16 bit dữ liệu. Module LAN8720 thường có điện trở kéo lên trên MDIO nên MAC đọc toàn bit 1, tức <code>0xFFFF</code>. Nếu thiếu điện trở kéo lên, giá trị có thể là bất kỳ (hay gặp <code>0x0000</code>), vì vậy loại cả hai. Đọc ID1 không xóa bit chốt nào, và vòng lặp chính chạy tuần tự (lwIP NO_SYS, không có RTOS) nên không có ai dùng MDIO xen giữa. Vì vậy quét 32 địa chỉ (khoảng 1.2 ms ở MDC 1.65 MHz) không làm phiền lwIP.</p>
+    </details>
+  </div>
+
+  <div class="demo">
+    <div class="demo-title">Máy tính tự kiểm: nhập giá trị, so với kết quả hàm của bạn trên board</div>
+    <div class="kcalc">
+      <div>
+        <h4>Bài code 1.1 và 1.2</h4>
+        <label>PHY addr <input class="mono" id="k1-phy" value="1"></label>
+        <label>Thanh ghi <input class="mono" id="k1-reg" value="2"></label>
+        <label>Thao tác <select id="k1-w"><option value="0">đọc (write = 0)</option><option value="1">ghi (write = 1)</option></select></label>
+        <label>HCLK (MHz) <input class="mono" id="k1-hclk" value="168"></label>
+        <div class="out" id="k1-out1"></div>
+      </div>
+      <div>
+        <h4>Bài code 1.3</h4>
+        <label>ID1 (reg 2) <input class="mono" id="k1-id1" value="0x0007"></label>
+        <label>ID2 (reg 3) <input class="mono" id="k1-id2" value="0xC0F1"></label>
+        <div class="out" id="k1-out2"></div>
+      </div>
+      <div>
+        <h4>Bài code 1.4</h4>
+        <label>BSR (reg 1) <input class="mono" id="k1-bsr" value="0x782D"></label>
+        <div class="out" id="k1-out3"></div>
+      </div>
+    </div>
+    <div class="caption">Các ô tính theo đúng thuật toán trong lời giải. Đổi giá trị để tự tạo test vector mới, rồi so với kết quả mà hàm của bạn cho ra trên board (đặt breakpoint, hoặc xem các biến <code>l01_*</code> tương ứng).</div>
+  </div>
+
+  <!-- ============ 9. Bai tap ============ -->
+  <h2 id="bai-tap">9. Bài tập trên mạch</h2>
   <p>Đánh dấu các mục khi làm xong. Tiến độ được lưu trong trình duyệt và hiện trên trang lộ trình.</p>
   <div class="card note tight">Code của bài nằm ở <code>App/Lessons/L01_Mdio/l01_mdio.c</code>, chạy khi <code>LESSON_ID</code> trong <code>App/lesson_select.h</code> bằng <code>1</code>. Phần 1.2 đến 1.4 đã viết sẵn. Bạn ra lệnh bằng cách sửa biến <code>l01_cmd</code> trong Live Expressions: <code>1</code> và <code>2</code> cho thí nghiệm latched-low, <code>3</code> để ép 10M FD, <code>4</code> để bật lại auto-negotiation. Các phần này chỉ đúng khi <code>Mii_Read</code>/<code>Mii_Write</code> ở bài 1.1 đã chạy.</div>
 
   <div class="card exercise">
     <h3 data-num="1.1">Tự viết hàm đọc/ghi MDIO (không dùng HAL)</h3>
-    <p>Điền các chỗ <code>TODO</code> trong <code>l01_mdio.c</code>. Nạp code rồi xem <code>l01_mdio_ok</code>: bằng 1 nghĩa là ID bạn đọc được khớp với ID mà HAL đọc. Gợi ý: dùng các macro <code>ETH_MACMIIAR_PA</code>, <code>ETH_MACMIIAR_MR</code>, <code>ETH_MACMIIAR_MW</code>, <code>ETH_MACMIIAR_MB</code> trong <code>stm32f407xx.h</code>.</p>
+    <p>Điền các chỗ <code>TODO</code> trong <code>l01_mdio.c</code> (bài này cũng được chấm tự động là <a href="#bai-tap-code">bài code 1.5</a>, ô <code>l01_ex[4]</code>). Nạp code rồi xem <code>l01_mdio_ok</code>: bằng 1 nghĩa là ID bạn đọc được khớp với ID mà HAL đọc. Gợi ý: dùng các macro <code>ETH_MACMIIAR_PA</code>, <code>ETH_MACMIIAR_MR</code>, <code>ETH_MACMIIAR_MW</code>, <code>ETH_MACMIIAR_MB</code> trong <code>stm32f407xx.h</code>.</p>
 <pre><code>#define MII_TIMEOUT_MS  5U
 
 /* Tuong duong Eth_ReadMii() trong AUTOSAR */
@@ -451,15 +692,16 @@ static int Mii_Write(uint8_t phyAddr, uint8_t reg, uint16_t val)
     </details>
   </div>
 
-  <!-- ============ 9. Trac nghiem ============ -->
-  <h2 id="trac-nghiem">9. Tự kiểm tra</h2>
+  <!-- ============ 10. Trac nghiem ============ -->
+  <h2 id="trac-nghiem">10. Tự kiểm tra</h2>
   <div class="card quiz" id="quiz"></div>
 
   <footer>Bài 1 · Lộ trình Ethernet trong AUTOSAR · STM32F407 + LAN8720A</footer>
+  <footer>Bài sau: <a href="lesson02-autoneg-link.html">Bài 2 · Auto-negotiation và trạng thái link</a></footer>
 </main>
 </div>
 
-<script src="assets/common.js"></script>
+<script src="assets/common.js?v=3"></script>
 <script>
 const $ = s => document.querySelector(s);
 
@@ -1103,6 +1345,28 @@ const $ = s => document.querySelector(s);
     });
     root.appendChild(div);
   });
+})();
+
+/* =========================================================
+   8. May tinh tu kiem cho bai tap code
+   ========================================================= */
+(() => {
+  const num = id => { const s = $(id).value.trim(); const v = s.toLowerCase().startsWith('0x') ? parseInt(s, 16) : parseInt(s, 10); return isNaN(v) ? 0 : v; };
+  const CR = [[35e6, 0x08, 16, 'Div16'], [60e6, 0x0C, 26, 'Div26'], [100e6, 0x00, 42, 'Div42'], [150e6, 0x04, 62, 'Div62'], [Infinity, 0x10, 102, 'Div102']];
+  function calc() {
+    const phy = num('#k1-phy'), reg = num('#k1-reg'), w = +$('#k1-w').value, hz = parseFloat($('#k1-hclk').value) * 1e6 || 0;
+    const cr = CR.find(c => hz < c[0]);
+    const v = ((phy << 11) & 0xF800) | ((reg << 6) & 0x07C0) | (cr[1] & 0x1C) | (w ? 2 : 0) | 1;
+    $('#k1-out1').innerHTML = `Mdc_ClockRange = ${hex(cr[1], 2)} (${cr[3]}), MDC ≈ ${(hz / cr[2] / 1e6).toFixed(3)} MHz<br>Mii_BuildAddr = ${hex(v)}<br>PA=${(v >> 11) & 31} MR=${(v >> 6) & 31} MW=${w} MB=1`;
+    const id1 = num('#k1-id1') & 0xFFFF, id2 = num('#k1-id2') & 0xFFFF;
+    const oui = ((id1 << 6) | (id2 >> 10)) & 0x3FFFFF;
+    $('#k1-out2').innerHTML = `oui = ${hex(oui, 6)}<br>model = ${hex((id2 >> 4) & 0x3F, 2)}, rev = ${id2 & 15}` + (oui === 0x1F0 && ((id2 >> 4) & 0x3F) === 0x0F ? '<br>→ LAN8720A' : '');
+    const b = num('#k1-bsr') & 0xFFFF, bit = n => (b >> n) & 1, caps = (b >> 11) & 15;
+    const names = ['10HD', '10FD', '100HD', '100FD'].filter((n, i) => (caps >> i) & 1).join(', ') || 'không có';
+    $('#k1-out3').innerHTML = `link=${bit(2)} an_done=${bit(5)} an_able=${bit(3)} remote_fault=${bit(4)}<br>caps = ${hex(caps, 1)} (${names})`;
+  }
+  document.querySelectorAll('.kcalc input, .kcalc select').forEach(el => el.addEventListener('input', calc));
+  calc();
 })();
 
 initTocSpy();

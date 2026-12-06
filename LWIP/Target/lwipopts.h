@@ -101,6 +101,11 @@
 #define CHECKSUM_CHECK_ICMP6 0
 /*-----------------------------------------------------------------------------*/
 /* USER CODE BEGIN 1 */
+/* Bai 14 (SOME/IP-SD): can IGMP de tham gia nhom multicast. Bai hoc tu bat NETIF_FLAG_IGMP luc chay. */
+#define LWIP_IGMP 1
+/* IGMP can them 1 timer; cac bai sau co the dung them sys_timeout rieng */
+#undef MEMP_NUM_SYS_TIMEOUT
+#define MEMP_NUM_SYS_TIMEOUT 10
 
 /* USER CODE END 1 */
 

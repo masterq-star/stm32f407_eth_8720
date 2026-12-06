@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bài 17 · EthSwt: driver switch Ethernet</title>
+<link rel="stylesheet" href="assets/style.css?v=3">
+<style>
+  .grid2 > * { min-width: 0; }
+  .mono { font-family: var(--mono); }
+  main p code, main li code, .check code, .caption code { overflow-wrap: anywhere; }
+  .log { background: #0a0f18; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-family: var(--mono); font-size: 12px; height: 150px; overflow-y: auto; margin-top: 8px; }
+  .log div { white-space: pre-wrap; } .log .ok { color: var(--green); } .log .bad { color: var(--red); } .log .inf { color: var(--muted); } .log .acc { color: var(--violet); } .log .amb { color: var(--amber); }
+  .arl td, .arl th, .cnt td, .cnt th { font-size: 12.5px; padding: 3px 8px; }
+  .arl tr.new td { background: #173a2c; }
+  .arl tr.old td { color: var(--amber); }
+  .svgbox { background: #0b101a; border: 1px solid var(--line); border-radius: 8px; }
+  .simgrid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; align-items: start; }
+  @media (max-width: 900px) { .simgrid { grid-template-columns: 1fr; } }
+  .bytes { display: flex; flex-wrap: wrap; gap: 3px; font-family: var(--mono); font-size: 12px; margin: 8px 0; }
+  .bytes span { padding: 3px 5px; border-radius: 4px; background: #1d2638; border: 1px solid transparent; }
+  .bytes .d { background: #1f3340; color: #a8e1ff; } .bytes .s { background: #2a2140; color: #d9c6ff; }
+  .bytes .t { background: #3a2f1a; color: #ffd89a; } .bytes .p { background: #1d3328; color: #b6f0d2; }
+  .bytes .f { background: #2b2b2b; color: var(--muted); } .bytes .tag { background: #4a1f3a; color: #ffc2e6; border-color: var(--pink); }
+  .bytes .gone { opacity: .35; text-decoration: line-through; }
+  .legend { font-size: 12px; color: var(--muted); display: flex; gap: 12px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  .callbox { font-family: var(--mono); font-size: 12.5px; background: #101726; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 8px 0; min-height: 44px; }
+  .pgbtn.down { border-color: var(--red); color: var(--red); }
+  .layers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; font-size: 12.5px; margin: 10px 0; }
+  .layers div { border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; background: var(--panel2); text-align: center; min-width: 0; }
+  .layers .hl { border-color: var(--amber); color: #ffe2b0; box-shadow: 0 0 0 3px rgba(255, 184, 77, .15); }
+  .layers .span3 { grid-column: span 3; }
+  .layers .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">Bài 17 · EthSwt<small>Ethernet trong AUTOSAR</small></div>
+    <div class="progress"><div id="progress-bar"></div></div>
+    <small id="progress-label" style="color:var(--muted);font-size:12px"></small>
+    <nav>
+      <a href="#muc-tieu">Mục tiêu</a>
+      <a href="#vi-sao">1. Vì sao xe cần switch</a>
+      <a href="#co-ban">2. Switch chuyển frame thế nào</a>
+      <a href="#tinh-nang">3. VLAN, QoS, mirror, bộ đếm</a>
+      <a href="#vi-tri">4. EthSwt trong kiến trúc AUTOSAR</a>
+      <a href="#mgmt">5. Management frame và tail tag</a>
+      <a href="#port-group">6. Port group, EthSM và BswM</a>
+      <a href="#mach">7. Mạch của bạn: switch mềm</a>
+      <a href="#ma-nguon">8. Code của bài</a>
+      <a href="#autosar">9. Liên hệ AUTOSAR</a>
+      <a href="#bai-tap">10. Bài tập trên mạch</a>
+      <a href="#trac-nghiem">11. Tự kiểm tra</a>
+    </nav>
+    <a class="back" href="index.html">← Về lộ trình</a>
+  </aside>
+
+<main>
+  <span class="tag">Phần B · Kiến trúc AUTOSAR</span><span class="tag">~3–4 giờ</span><span class="tag">cần bài 9, 10, 13</span>
+  <h1>Bài 17: EthSwt, driver switch Ethernet</h1>
+  <p class="lead">Trong xe hiện đại, nhiều ECU không chỉ có một cổng Ethernet mà có cả một <b>switch</b> bên trong: một con chip chuyển frame giữa 4–10 cổng, CPU của ECU chỉ là một trong các cổng đó. AUTOSAR có module riêng cho con chip này: <b>EthSwt</b> (Ethernet Switch Driver). Mạch của bạn không có switch IC, nên bài này làm hai việc: giải thích switch và EthSwt thật, rồi cho bạn chạy một <b>switch mềm</b> 4 cổng viết bằng C ngay trong STM32, kèm hai "ECU ảo" mà PC ping được.</p>
+  <div class="card note tight">Bài này thuộc Phần B (hoàn thiện chồng Ethernet AUTOSAR sau bài 12). Nó mang số 17 chỉ để không phải đánh số lại các bài đã có. Học sau bài 9 (EthTrcv), bài 10 (EthIf) và bài 13 (VLAN).</div>
+
+  <section id="muc-tieu" class="card note">
+    <b>Sau bài này bạn sẽ:</b>
+    <ul style="margin:6px 0 0">
+      <li>Giải thích vì sao kiến trúc domain/zonal cần switch trong ECU, và host port (cổng CPU) nối với MAC của ECU ra sao.</li>
+      <li>Mô tả cách một switch học MAC, tra bảng ARL, flood, lọc frame, lão hóa (aging) dòng cũ.</li>
+      <li>Đặt EthSwt đúng chỗ trong kiến trúc AUTOSAR: ai gọi nó, nó gọi ai, nó khác Eth driver thế nào.</li>
+      <li>Hiểu management frame: tail tag cho CPU biết frame vào từ cổng nào và cho CPU chọn cổng ra.</li>
+      <li>Biết port group và cách EthSM/BswM tắt một nhóm cổng để tiết kiệm điện.</li>
+      <li>Chạy switch mềm trên mạch: nhìn bảng ARL học MAC của PC, tắt cổng, mirror, và tự viết hàm quyết định chuyển frame.</li>
+    </ul>
+  </section>
+
+  <!-- ============ 1 ============ -->
+  <h2 id="vi-sao">1. Vì sao xe cần switch</h2>
+  <p>Ethernet không có bus chung như CAN. Mỗi đường cáp nối đúng <b>hai</b> điểm (point-to-point). Muốn 10 ECU nói chuyện với nhau thì phải có switch ở giữa. Câu hỏi là đặt switch ở đâu.</p>
+  <div class="svg-scroll"><table>
+    <tr><th>Kiến trúc</th><th>Ý tưởng</th><th>Switch nằm ở đâu</th></tr>
+    <tr><td><b>Domain</b></td><td>Mỗi miền chức năng (thân xe, ADAS, infotainment...) có một domain controller. Các domain controller nối với nhau qua backbone Ethernet.</td><td>Trong domain controller hoặc gateway trung tâm.</td></tr>
+    <tr><td><b>Zonal</b></td><td>Chia xe theo <b>vị trí</b>: zone trước-trái, trước-phải, sau... Mỗi zone ECU gom cảm biến/cơ cấu chấp hành gần nó, rồi nối về máy tính trung tâm. Ít dây hơn, dây ngắn hơn.</td><td>Trong mỗi zone ECU và trong máy tính trung tâm. Zone ECU thường có switch để vừa nối về trung tâm, vừa nối các thiết bị Ethernet gần đó.</td></tr>
+  </table></div>
+  <p>Một ECU có switch thường trông thế này:</p>
+<pre><code>        ECU (vi du zone controller)
+  +--------------------------------------------+
+  |  CPU / MCU                                 |
+  |   MAC ==RMII/RGMII/SGMII==+  host port     |   SPI / MDIO / I2C:
+  |   SPI master --------------\-------------+ |   CPU cau hinh chip switch
+  |                        +----v-----------+ | |
+  |                        |  Switch IC     |<--+
+  |                        |  P1  P2  P3 P4 |   |
+  |                        +--+---+---+--+--+   |
+  |                       PHY PHY PHY  (PHY tich hop hoac rieng)
+  +--------------------------|---|---|--|------+
+                       100BASE-T1 / 1000BASE-T1 (1 doi day xoan)</code></pre>
+  <ul>
+    <li><b>Host port</b> (CPU port): cổng của switch nối thẳng vào MAC của CPU, thường bằng RMII (100 Mbit/s), RGMII (1 Gbit/s) hoặc SGMII. Không có PHY và cáp ở đoạn này: hai con chip nói chuyện trên mạch in.</li>
+    <li><b>Cổng ra ngoài</b>: thường là PHY ô tô <b>100BASE-T1</b> (IEEE 802.3bw) hoặc <b>1000BASE-T1</b> (802.3bp), chỉ dùng một đôi dây xoắn. PHY có thể tích hợp trong chip switch hoặc là chip riêng. (LAN8720A của bạn là 100BASE-TX, hai đôi dây, loại dùng trong văn phòng.)</li>
+    <li><b>Đường quản lý</b>: CPU cấu hình switch qua SPI, MDIO hoặc I2C, tùy chip. Đây là đường mà driver EthSwt dùng.</li>
+    <li>Vài dòng chip switch ô tô hay gặp (chỉ để bạn tra cứu thêm, chi tiết số cổng và tính năng xem datasheet): NXP SJA1105/SJA1110, Marvell 88Q5050, Microchip LAN9370 và dòng KSZ, Broadcom BCM8956x.</li>
+  </ul>
+  <div class="card warn tight"><b>Điều quan trọng nhất của bài:</b> trong ECU thật, switch IC chuyển frame giữa các cổng <b>bằng phần cứng</b>. Frame từ ECU A sang ECU B qua cổng P1 → P3 không bao giờ chạm vào CPU. CPU chỉ thấy frame đi qua host port. Driver EthSwt không chuyển frame; nó <b>cấu hình</b> chip và <b>đọc trạng thái</b> (link, bảng MAC, bộ đếm).</div>
+
+  <!-- ============ 2 ============ -->
+  <h2 id="co-ban">2. Switch chuyển frame thế nào</h2>
+  <h3>Store-and-forward và cut-through</h3>
+  <div class="svg-scroll"><table>
+    <tr><th>Cách</th><th>Làm gì</th><th>Ưu / nhược</th></tr>
+    <tr><td><b>Store-and-forward</b></td><td>Nhận <b>hết</b> frame vào bộ đệm, kiểm FCS (CRC-32), rồi mới gửi ra cổng đích.</td><td>Frame hỏng bị bỏ ngay tại switch. Trễ ít nhất bằng thời gian nhận cả frame: 1518 byte ở 100 Mbit/s là khoảng 121 µs, ở 1 Gbit/s khoảng 12 µs, cho mỗi switch đi qua.</td></tr>
+    <tr><td><b>Cut-through</b></td><td>Đọc xong MAC đích (14 byte đầu) là bắt đầu gửi ra luôn.</td><td>Trễ thấp và gần như không phụ thuộc độ dài frame. Nhưng frame hỏng vẫn bị chuyển đi (CRC chỉ biết ở cuối). Chỉ làm được khi cổng ra rảnh và cùng tốc độ.</td></tr>
+  </table></div>
+  <p>Switch ô tô thường hỗ trợ store-and-forward, một số chip cho chọn cut-through. Trong xe, độ trễ qua nhiều switch là thông số phải tính khi thiết kế mạng.</p>
+
+  <h3>Học MAC, bảng ARL, flood, lọc, lão hóa</h3>
+  <p>Switch giữ một bảng <b>ARL</b> (Address Resolution Logic; sách khác gọi là MAC table, FDB, CAM table): mỗi dòng là "MAC này (trong VLAN này) nằm sau cổng này". Với mỗi frame đi vào cổng <i>N</i>, switch làm:</p>
+  <ol>
+    <li><b>Học</b>: ghi "MAC <b>nguồn</b> → cổng <i>N</i>" vào ARL (hoặc làm mới thời điểm thấy nó). Switch học từ MAC nguồn vì đó là thứ nó biết chắc: frame này vừa đi ra từ máy đó.</li>
+    <li><b>Tra</b> MAC <b>đích</b>:
+      <ul>
+        <li>Broadcast (FF:FF:FF:FF:FF:FF) hoặc multicast (bit thấp nhất của byte đầu = 1): <b>flood</b>, gửi ra mọi cổng khác trong cùng VLAN.</li>
+        <li>Unicast có trong ARL, ở cổng <i>M</i> ≠ <i>N</i>: gửi <b>chỉ</b> ra cổng <i>M</i>.</li>
+        <li>Unicast có trong ARL, ở chính cổng <i>N</i>: <b>lọc</b> (bỏ). Hai máy cùng nằm sau cổng N (ví dụ sau một hub) đã tự thấy nhau rồi.</li>
+        <li>Unicast chưa có trong ARL (<b>unknown unicast</b>): flood. Máy đích trả lời thì switch học được nó.</li>
+      </ul>
+    </li>
+    <li><b>Lão hóa</b>: dòng nào lâu không thấy làm MAC nguồn (IEEE 802.1D khuyến nghị mặc định 300 s) thì bị xóa. Nhờ vậy khi một máy chuyển sang cổng khác hoặc tắt, bảng tự đúng lại. Dòng <b>tĩnh</b> (static, cấu hình sẵn) không bao giờ già đi và không bị "học đè".</li>
+  </ol>
+
+  <div class="demo">
+    <div class="demo-title">Mô phỏng: switch 5 cổng học MAC</div>
+    <div class="controls">
+      <label>Nguồn <select id="sw-src"></select></label>
+      <label>Đích <select id="sw-dst"></select></label>
+      <button class="primary" id="sw-send">Gửi frame</button>
+      <button id="sw-tick">Tua thời gian +10 s</button>
+      <button id="sw-learn">Học MAC: BẬT</button>
+      <button id="sw-clear">Xóa ARL</button>
+    </div>
+    <div class="controls" id="sw-ports"></div>
+    <div class="simgrid">
+      <div class="svg-scroll svgbox"><svg id="sw-svg" viewBox="0 0 720 330" style="min-width:560px;width:100%"></svg></div>
+      <div style="min-width:0">
+        <b style="font-size:13px">Bảng ARL</b> <small style="color:var(--muted)">(t = <span id="sw-t">0</span> s, aging 30 s)</small>
+        <div class="svg-scroll"><table class="arl" id="sw-arl"></table></div>
+        <div style="font-size:12.5px;color:var(--muted)">forward: <b id="sw-nf">0</b> · flood: <b id="sw-nfl">0</b> · lọc: <b id="sw-nfi">0</b> · bỏ: <b id="sw-nd">0</b></div>
+      </div>
+    </div>
+    <div class="log" id="sw-log"></div>
+    <div class="caption" id="sw-cap">Thử theo thứ tự: <b>A → C</b> (ARL trống: flood tới mọi cổng, chỉ C nhận), rồi <b>C → A</b> (switch đã học A ở P1: gửi thẳng), rồi <b>D → E</b> (D và E cùng sau hub ở P4: lần đầu flood, sau khi học cả hai thì lọc). Tua thời gian để thấy dòng ARL già đi, tắt một cổng để thấy dòng của cổng đó bị xóa.</div>
+  </div>
+
+  <!-- ============ 3 ============ -->
+  <h2 id="tinh-nang">3. VLAN, QoS, mirror, bộ đếm</h2>
+  <p>Switch ô tô làm nhiều hơn "học và chuyển". Những tính năng driver EthSwt thường phải cấu hình:</p>
+  <div class="svg-scroll"><table>
+    <tr><th>Tính năng</th><th>Ý nghĩa</th></tr>
+    <tr><td><b>VLAN-aware forwarding</b></td><td>Mỗi cổng thuộc một hoặc nhiều VLAN; frame chỉ được chuyển giữa các cổng cùng VLAN, và ARL thường tra theo cặp (MAC, VID). Tag 802.1Q, access/trunk, PVID: xem <a href="lesson13-vlan.html">bài 13</a>.</td></tr>
+    <tr><td><b>QoS theo PCP / cổng</b></td><td>Mỗi cổng ra có nhiều hàng đợi (thường 4–8). Frame vào hàng đợi theo PCP trong tag (bài 13 mục 4) hoặc theo cổng vào; hàng đợi ưu tiên cao được gửi trước.</td></tr>
+    <tr><td><b>Port mirroring</b></td><td>Sao chép frame vào/ra một cổng sang <b>capture port</b> để cắm máy phân tích (Wireshark, logger). Rất hay dùng khi gỡ lỗi mạng trong xe.</td></tr>
+    <tr><td><b>Storm control</b></td><td>Giới hạn số frame broadcast/multicast/unknown unicast mỗi giây trên một cổng, để một ECU lỗi không làm ngập cả mạng.</td></tr>
+    <tr><td><b>Bộ đếm MIB theo cổng</b></td><td>Số frame/byte nhận, gửi, lỗi CRC, frame bị bỏ... cho từng cổng (theo kiểu RFC 2819/2863). Dùng cho chẩn đoán và giám sát.</td></tr>
+    <tr><td><b>Dòng ARL tĩnh</b></td><td>MAC → cổng cấu hình sẵn: không cần học, không flood, không bị giả mạo bằng cách gửi frame với MAC nguồn giả.</td></tr>
+    <tr><td><b>TSN</b> (chỉ nhắc tên)</td><td>Time-Sensitive Networking: 802.1AS đồng bộ thời gian (gPTP, <a href="lesson16-udpnm-tsyn.html">bài 16</a>), 802.1Qbv lịch gửi theo thời gian (time-aware shaper), 802.1Qci lọc và giới hạn theo luồng (per-stream filtering and policing)... Nhiều chip switch ô tô mới hỗ trợ một phần TSN.</td></tr>
+  </table></div>
+
+  <!-- ============ 4 ============ -->
+  <h2 id="vi-tri">4. EthSwt trong kiến trúc AUTOSAR</h2>
+  <div class="layers">
+    <div class="span3">TcpIp · EthTSyn · UdpNm · ... (Service)</div>
+    <div class="span3">EthSM ← BswM / ComM (Service: trạng thái mạng, port group)</div>
+    <div class="span3 hl"><b>EthIf</b> (ECU Abstraction): Ethernet Interface. "Chủ" của Eth, EthTrcv <b>và EthSwt</b></div>
+    <div>EthTrcv<br><small class="muted">PHY của từng cổng</small></div>
+    <div class="hl"><b>EthSwt</b><br><small class="muted">chip switch</small></div>
+    <div class="muted">(EthTrcv của PHY thuộc cổng switch)</div>
+    <div>Eth driver (MCAL)<br><small class="muted">MAC của CPU</small></div>
+    <div>Spi / (MDIO qua Eth)<br><small class="muted">đường quản lý</small></div>
+    <div class="muted">Dio, Icu... (reset, ngắt chip)</div>
+  </div>
+  <ul>
+    <li><b>EthSwt nằm ở lớp ECU Abstraction</b>, cạnh EthTrcv. Nó là driver cho một linh kiện <i>ngoài</i> MCU, nên nó không truy cập thanh ghi MCU mà dùng driver MCAL (thường là Spi) để nói chuyện với chip.</li>
+    <li><b>EthIf sở hữu EthSwt.</b> Tầng trên không gọi thẳng EthSwt; chúng gọi EthIf, EthIf chuyển xuống EthSwt theo cấu hình (container cho switch và port group trong cấu hình EthIf; tên container cụ thể khác nhau giữa các bản SWS).</li>
+    <li><b>PHY của các cổng switch</b> (nếu là chip riêng) vẫn dùng driver EthTrcv, mỗi PHY một EthTrcv; trong một số cấu hình, đường MDIO tới PHY đi qua chính chip switch.</li>
+  </ul>
+  <h3>API chính của EthSwt</h3>
+  <p>Danh sách dưới lấy theo SWS Ethernet Switch Driver dòng R4.x; một số API chỉ có từ R4.3 hoặc R19-11 trở đi, và chữ ký có thể khác chút ít. Kiểm tra bản SWS bạn dùng trước khi viết code thật.</p>
+  <div class="svg-scroll"><table>
+    <tr><th>Nhóm</th><th>API</th><th>Làm gì</th></tr>
+    <tr><td>Khởi tạo</td><td><code>EthSwt_Init</code></td><td>Reset/cấu hình chip theo cấu hình tĩnh (cổng, VLAN, ARL tĩnh...)</td></tr>
+    <tr><td>Cổng</td><td><code>EthSwt_SetSwitchPortMode</code>, <code>EthSwt_GetSwitchPortMode</code></td><td>Bật/tắt một cổng (DOWN/ACTIVE)</td></tr>
+    <tr><td>Link</td><td><code>EthSwt_GetLinkState</code>, <code>EthSwt_GetBaudRate</code>, <code>EthSwt_GetDuplexMode</code></td><td>Trạng thái từng cổng (thường hỏi PHY qua EthTrcv hoặc thanh ghi chip)</td></tr>
+    <tr><td>ARL</td><td><code>EthSwt_GetPortMacAddr</code>, <code>EthSwt_GetArlTable</code>, <code>EthSwt_SetMacLearningMode</code></td><td>MAC này ở cổng nào; đọc cả bảng; bật/tắt học MAC từng cổng</td></tr>
+    <tr><td>VLAN</td><td><code>EthSwt_EnableVlan</code></td><td>Thêm/bớt cổng khỏi một VLAN lúc chạy</td></tr>
+    <tr><td>Bộ đếm</td><td><code>EthSwt_GetCounterValues</code>, <code>EthSwt_GetRxStats</code>, <code>EthSwt_GetTxStats</code>, <code>EthSwt_GetDropCount</code>...</td><td>Bộ đếm theo cổng. Tên và kiểu dữ liệu đổi khá nhiều giữa các bản</td></tr>
+    <tr><td>Lưu cấu hình</td><td><code>EthSwt_StoreConfiguration</code>, <code>EthSwt_ResetConfiguration</code></td><td>Lưu bảng MAC đã học vào bộ nhớ không mất (để lần khởi động sau dùng lại) / xóa cấu hình đã lưu</td></tr>
+    <tr><td>Mirroring</td><td><code>EthSwt_WritePortMirrorConfiguration</code>, <code>ReadPortMirrorConfiguration</code>, <code>DeletePortMirrorConfiguration</code>, <code>SetPortMirrorState</code>, <code>GetPortMirrorState</code></td><td>Cấu hình và bật/tắt port mirroring (bản mới)</td></tr>
+    <tr><td>Management frame</td><td><code>EthSwt_EthRxProcessFrame</code>, <code>EthSwt_EthRxFinishedIndication</code>, <code>EthSwt_EthTxAdaptBufferLength</code>, <code>EthSwt_EthTxProcessFrame</code>, <code>EthSwt_EthTxFinishedIndication</code>, <code>EthSwt_SetMgmtInfo</code></td><td>Xử lý tag quản lý trên host port (mục 5). EthIf gọi các hàm này trên đường gửi/nhận</td></tr>
+    <tr><td>Chu kỳ</td><td><code>EthSwt_MainFunction</code></td><td>Việc định kỳ: đọc trạng thái, hoàn tất thao tác chậm qua SPI...</td></tr>
+  </table></div>
+  <p>Phía EthIf có các hàm tương ứng cho tầng trên, ví dụ <code>EthIf_SwitchPortGroupRequestMode</code>, <code>EthIf_StartAllPorts</code>, <code>EthIf_GetPortMacAddr</code>, <code>EthIf_GetArlTable</code>, <code>EthIf_StoreConfiguration</code>, <code>EthIf_ResetConfiguration</code>, <code>EthIf_SetSwitchMgmtInfo</code>. Bản mới hơn có thêm cách lấy "management object" của frame (ví dụ <code>EthIf_GetRxMgmtObject</code>/<code>EthIf_GetTxMgmtObject</code>). Hãy coi danh sách này là bản đồ để tìm trong SWS, không phải đặc tả chính xác.</p>
+
+  <!-- ============ 5 ============ -->
+  <h2 id="mgmt">5. Management frame và tail tag</h2>
+  <p>Frame đi qua host port là frame Ethernet bình thường. CPU không biết frame đó vào switch từ cổng nào. Phần lớn thời gian điều này không quan trọng, nhưng có những việc <b>cần</b> biết cổng:</p>
+  <ul>
+    <li><b>Đồng bộ thời gian gPTP</b> (bài 16): mỗi cổng đo trễ đường truyền riêng (Pdelay), nên CPU phải nhận Pdelay từ đúng cổng và gửi Pdelay ra đúng cổng, bỏ qua ARL.</li>
+    <li><b>Giao thức theo cổng</b> như phát hiện vòng lặp, LLDP, xác thực 802.1X...</li>
+    <li><b>Chẩn đoán</b>: "frame lạ này đến từ đâu?"</li>
+  </ul>
+  <p>Giải pháp phổ biến: chip switch thêm vài byte <b>tag quản lý</b> vào frame trên đoạn host port. <b>Tail tag</b> đặt tag ở cuối frame (trước FCS), <b>head tag</b> đặt ở đầu hoặc sau MAC nguồn. Định dạng do từng hãng chip tự định nghĩa (vài chip Microchip KSZ dùng tail tag 1 byte, một số chip khác dùng head tag 4–8 byte). MAC của CPU không hiểu tag; nó nhận frame "dài hơn một chút". Phần mềm phải bóc tag ra. Trong AUTOSAR đó là việc của EthSwt, được EthIf gọi:</p>
+
+  <div class="demo">
+    <div class="demo-title">Hoạt họa: tail tag trên đường nhận và đường gửi</div>
+    <div class="controls">
+      <label>Chiều <select id="mg-dir"><option value="rx">Nhận: ECU ngoài → CPU</option><option value="tx">Gửi: CPU → đúng một cổng</option></select></label>
+      <label>Cổng <select id="mg-port"><option>1</option><option>2</option><option selected>3</option><option>4</option></select></label>
+      <button id="mg-prev">◀ Lùi</button>
+      <button class="primary" id="mg-next">Bước tiếp ▶</button>
+      <button id="mg-reset">Làm lại</button>
+    </div>
+    <div class="svg-scroll svgbox"><svg id="mg-svg" viewBox="0 0 720 200" style="min-width:560px;width:100%"></svg></div>
+    <div class="svg-scroll"><div class="bytes" id="mg-bytes"></div></div>
+    <div class="legend"><span><i style="background:#1f3340"></i>MAC đích</span><span><i style="background:#2a2140"></i>MAC nguồn</span><span><i style="background:#3a2f1a"></i>EtherType</span><span><i style="background:#1d3328"></i>dữ liệu</span><span><i style="background:#4a1f3a"></i>tail tag</span><span><i style="background:#2b2b2b"></i>FCS</span></div>
+    <div class="callbox" id="mg-call"></div>
+    <div class="steps" id="mg-steps"></div>
+    <div class="caption" id="mg-cap">Chọn chiều và cổng rồi bấm <b>Bước tiếp</b>. Byte hồng là tail tag. Ở chiều nhận, nó mang số cổng vào; ở chiều gửi, nó mang mặt nạ cổng ra (bit n = cổng n), và switch bỏ qua bảng ARL.</div>
+  </div>
+  <p>Ý quan trọng: tag chỉ tồn tại trên đoạn dây giữa MAC của CPU và host port. Thiết bị ngoài không bao giờ thấy nó. Với tầng trên (TcpIp...), frame vẫn như bình thường; ai cần biết cổng thì lấy "management info" (switch nào, cổng nào) qua EthIf.</p>
+
+  <!-- ============ 6 ============ -->
+  <h2 id="port-group">6. Port group, EthSM và BswM</h2>
+  <p>Một switch trung tâm có thể nối tới nhiều miền. Khi xe đỗ, camera ADAS và infotainment có thể tắt, nhưng đường tới zone thân xe phải còn để mở khóa từ xa. AUTOSAR gom các cổng thành <b>port group</b> và bật/tắt cả nhóm. Đây là cách mạng Ethernet trong xe làm <b>partial networking</b> (chỉ một phần mạng thức).</p>
+  <ul>
+    <li>Port group được cấu hình trong EthIf (danh sách cổng của một hay nhiều switch).</li>
+    <li>BswM (theo quy tắc của ECU, thường dựa trên yêu cầu của ComM/partial network cluster) hoặc EthSM yêu cầu đổi chế độ: <code>EthIf_SwitchPortGroupRequestMode(PortGroup, DOWN/ACTIVE)</code>.</li>
+    <li>EthIf gọi <code>EthSwt_SetSwitchPortMode</code> cho từng cổng của nhóm; EthSwt/EthTrcv đưa PHY của cổng vào chế độ tắt hoặc ngủ.</li>
+    <li>Link của port group được báo ngược lên (EthSM dùng để biết mạng đã sẵn sàng). Chi tiết ngữ nghĩa (nhóm dùng để điều khiển hay chỉ để báo link) khác nhau giữa các bản SWS.</li>
+  </ul>
+
+  <div class="demo">
+    <div class="demo-title">Mô phỏng: kiến trúc zonal, tắt từng port group</div>
+    <div class="controls" id="pg-btns"></div>
+    <div class="svg-scroll svgbox"><svg id="pg-svg" viewBox="0 0 720 300" style="min-width:560px;width:100%"></svg></div>
+    <div class="log" id="pg-log"></div>
+    <div class="caption" id="pg-cap">Mỗi nút là một yêu cầu của BswM cho một port group. Xem chuỗi lời gọi trong log: EthIf → EthSwt cho từng cổng → PHY tắt. Các chấm là lưu lượng; cổng tắt thì không còn lưu lượng, nhưng các cổng khác vẫn chạy bình thường. PHY đang chạy: <b id="pg-phy">5/5</b>.</div>
+  </div>
+
+  <!-- ============ 7 ============ -->
+  <h2 id="mach">7. Mạch của bạn: switch mềm</h2>
+  <div class="card warn tight"><b>Nói thẳng:</b> STM32F407 + LAN8720A không có switch IC. Không có chip nào để EthSwt cấu hình qua SPI. Để vẫn học được EthSwt bằng code chạy thật, dự án có một <b>switch mềm</b>: "chip switch" được viết bằng C trong <code>Bsw/Ecual/EthSwt/EthSwt.c</code>, chạy trong vòng lặp chính, và có API mang tên EthSwt như mục 4.</div>
+  <p>Switch mềm có 4 cổng:</p>
+  <div class="svg-scroll"><table>
+    <tr><th>Cổng</th><th>Nối tới</th><th>MAC / IP</th></tr>
+    <tr><td><b>P0</b> host</td><td>EthIf → TcpIp → lwIP của board</td><td><span class="mono">00:80:E1:00:00:00</span>, 192.168.0.110 (dòng ARL tĩnh)</td></tr>
+    <tr><td><b>P1</b> uplink</td><td>Eth controller + LAN8720A → cáp → PC</td><td>–</td></tr>
+    <tr><td><b>P2</b></td><td>"ECU ảo A" do bài học viết (trả lời ARP, ping, UDP echo cổng 7)</td><td><span class="mono">02:00:00:00:00:02</span>, 192.168.0.112</td></tr>
+    <tr><td><b>P3</b></td><td>"ECU ảo B"</td><td><span class="mono">02:00:00:00:00:03</span>, 192.168.0.113</td></tr>
+  </table></div>
+  <p>MAC <code>02:...</code> là địa chỉ <b>locally administered</b> (bit thứ hai của byte đầu = 1): không thuộc hãng nào, dùng tự do trong mạng nội bộ. IP .112/.113 đặt trong <code>l17_ethswt.c</code> (<code>L17_VECU_A_IP</code>, <code>L17_VECU_B_IP</code>).</p>
+  <div class="card warn tight"><b>Tránh trùng địa chỉ.</b> Trước khi nạp bài, chạy <code>ping 192.168.0.112</code> và <code>.113</code> khi board đang chạy bài khác. Nếu có máy trả lời, đổi IP của ECU ảo sang số chưa dùng. Hai máy cùng IP sẽ làm cả hai chập chờn.</div>
+
+  <div class="demo">
+    <div class="demo-title">Sơ đồ tương tác: frame đi qua switch mềm trên board</div>
+    <div class="controls">
+      <button class="primary" data-act="pc110">PC ping .110</button>
+      <button class="primary" data-act="pc112">PC ping .112</button>
+      <button class="primary" data-act="pc113">PC ping .113</button>
+      <button data-act="host112">Host UDP → .112 (l17_cmd 8)</button>
+    </div>
+    <div class="controls">
+      <label><input type="checkbox" id="bd-p1" checked> P1 bật</label>
+      <label><input type="checkbox" id="bd-p2" checked> P2 bật</label>
+      <label><input type="checkbox" id="bd-p3" checked> P3 bật</label>
+      <label><input type="checkbox" id="bd-mir"> Mirror P2 → P1</label>
+      <button id="bd-reset">Xóa ARP/ARL/bộ đếm</button>
+    </div>
+    <div class="simgrid">
+      <div class="svg-scroll svgbox"><svg id="bd-svg" viewBox="0 0 720 300" style="min-width:560px;width:100%"></svg></div>
+      <div style="min-width:0">
+        <div class="svg-scroll"><table class="cnt" id="bd-cnt"></table></div>
+        <div style="font-size:12.5px;color:var(--muted);margin-top:6px">ARL: <span class="mono" id="bd-arl">–</span></div>
+      </div>
+    </div>
+    <div class="log" id="bd-log"></div>
+    <div class="caption" id="bd-cap">Lần đầu PC ping một IP, nó phải hỏi ARP (broadcast): switch flood ra P0, P2, P3 và chỉ chủ của IP trả lời. Thử tắt P1 rồi bấm <b>Host UDP → .112</b>: vẫn chạy, vì frame giữa P0 và P2 không bao giờ ra dây. Bật mirror rồi bấm <b>Host UDP → .112</b>: mỗi frame vào/ra P2 có một bản sao (tím) gửi ra P1 cho PC. Với <b>PC ping .112</b> thì không có bản sao: frame đã vào từ P1 hoặc đang ra P1 rồi, switch không gửi thêm bản thứ hai ra capture port (switch mềm cũng làm vậy).</div>
+  </div>
+
+  <h3>Đường đi của frame trong code</h3>
+<pre><code>Nhan tu day:  Eth_Receive -&gt; EthIf_RxIndication -&gt; [EthIfSwitch hook] UplinkRx
+                -&gt; EthSwt_Ingress(P1): hoc MAC nguon, EthSwt_Lsn_ForwardMask, mirror
+                   -&gt; P0: chep frame + tail tag (= so cong vao)
+                          -&gt; EthIf_Lsn_HostRxIndication -&gt; EthSwt_EthRxProcessFrame (bo tag, ghi cong vao)
+                          -&gt; EthIf phan phoi theo EtherType -&gt; TcpIp -&gt; lwIP
+                   -&gt; P2/P3: ham cua ECU ao (L17_VEcuRx) -&gt; tra loi -&gt; EthSwt_Lsn_PortTransmit
+Host gui:     lwIP -&gt; TcpIp -&gt; EthIf_ProvideTxBuffer (+ EthSwt_EthTxAdaptBufferLength: +1 byte)
+                -&gt; EthIf_Transmit -&gt; EthSwt_EthTxProcessFrame (tail tag = mat na cong ra, 0 = tra ARL)
+                -&gt; [hook] HostTx -&gt; EthSwt_Ingress(P0) -&gt; P1? EthIf goi Eth_Transmit : chi giao noi bo
+ECU ao gui:   EthSwt_Lsn_PortTransmit(P2) -&gt; EthSwt_Ingress(P2)
+                -&gt; P1: Eth_Stm32_TransmitSrc (giu MAC nguon 02:..:02)   -&gt; P0/P3: giao noi bo</code></pre>
+  <p>Vài điểm khác với ECU thật, nên nhớ rõ:</p>
+  <div class="svg-scroll"><table>
+    <tr><th>Chủ đề</th><th>ECU có switch IC</th><th>Switch mềm trên board</th></tr>
+    <tr><td>Ai chuyển frame</td><td>Phần cứng switch, CPU không thấy frame giữa các cổng ngoài</td><td>CPU chuyển <b>mọi</b> frame (vòng lặp chính), kể cả frame giữa P2 và P3</td></tr>
+    <tr><td>Cổng vật lý</td><td>Nhiều cổng, mỗi cổng có PHY</td><td>Một cổng (P1) dùng chính MAC + PHY của board; P2, P3 là cổng trong bộ nhớ</td></tr>
+    <tr><td>Host port</td><td>MAC của CPU ↔ chip switch qua RMII/RGMII, link luôn lên</td><td>Đường nội bộ tới EthIf. Link của EthIfCtrl 0 (EthSM, TcpIp) vẫn là link của LAN8720A: rút cáp thì lwIP OFFLINE, host cũng không nói được với ECU ảo</td></tr>
+    <tr><td>Bộ lọc MAC</td><td>MAC của CPU chỉ nhận frame cho mình (host port)</td><td><code>EthSwt_Init</code> mở bộ lọc MAC của STM32 (promiscuous) để nhận frame gửi tới 02:..:02/03; switch tự bỏ frame unicast không gửi cho host (<code>l17_host_filtered</code>)</td></tr>
+    <tr><td>Checksum</td><td>MAC của CPU chèn checksum khi gửi</td><td>Frame nội bộ không qua MAC, nên checksum của lwIP (đặt 0 do <code>CHECKSUM_GEN_*</code> = 0) không được chèn; không ai kiểm nên vẫn chạy. ECU ảo tự tính checksum của nó</td></tr>
+    <tr><td>Tail tag</td><td>Chip thêm/bỏ tag trên dây host port</td><td>Mô phỏng 1 byte trong bộ nhớ, đúng các lời gọi <code>EthSwt_EthRxProcessFrame</code>/<code>EthTxProcessFrame</code></td></tr>
+    <tr><td>Thời gian</td><td>Chuyển frame trong vài µs, song song mọi cổng</td><td>Phụ thuộc vòng lặp chính; có hàng đợi nội bộ 4 frame</td></tr>
+  </table></div>
+
+  <!-- ============ 8 ============ -->
+  <h2 id="ma-nguon">8. Code của bài</h2>
+  <div class="svg-scroll"><table>
+    <tr><th>File</th><th>Nội dung</th></tr>
+    <tr><td><code>Bsw/Ecual/EthSwt/EthSwt.h</code>, <code>EthSwt.c</code></td><td>Switch mềm + API EthSwt. Hàm lõi: <code>EthSwt_Ingress</code> (học, quyết định, mirror, giao), <code>EthSwt_Lsn_ForwardMask</code> (quyết định thuần, bài tập 17.6 viết lại)</td></tr>
+    <tr><td><code>Bsw/Ecual/EthSwt/EthSwt_Cfg.h</code>, <code>EthSwt_Cfg.c</code></td><td>Kiểu dữ liệu (tập con SWS), cấu hình 4 cổng, ARL 32 dòng, tail tag 1 byte, hàng đợi 4 frame</td></tr>
+    <tr><td><code>Bsw/Ecual/EthIf/EthIf.c/.h</code> (sửa nhỏ)</td><td>Bảng hook <code>EthIf_Lsn_SwitchHooksType</code> thay cho cấu hình EthIfSwitch; <code>EthIf_Lsn_HostRxIndication</code>. Không gắn hook thì EthIf chạy y như bài 10–12</td></tr>
+    <tr><td><code>Bsw/Mcal/Eth/Eth.c/.h</code> (thêm 1 hàm)</td><td><code>Eth_Stm32_TransmitSrc</code>: như <code>Eth_Transmit</code> nhưng chọn MAC nguồn, để frame của ECU ảo ra dây với MAC của nó</td></tr>
+    <tr><td><code>App/Lessons/L17_EthSwt/l17_ethswt.c</code></td><td>Khởi tạo, 2 ECU ảo (ARP, ICMP echo, UDP echo), lệnh <code>l17_cmd</code>, biến Live Expressions, TODO bài 17.6</td></tr>
+    <tr><td><code>tools/lesson17_ethswt.py</code></td><td>Script PC: <code>scan</code> (ping 3 IP + đọc <code>arp -a</code>), <code>echo</code>, <code>watch</code>, <code>flood</code></td></tr>
+  </table></div>
+<pre><code>void L17_Init(void)
+{
+  App_SetNetworkStackRunning(false);
+  (void)HAL_ETH_Stop(&amp;heth);
+  BswStack_Init(BSWSTACK_LEVEL_ETHSM);                    /* Eth..TcpIp, EthSM, ComM */
+  EthSwt_Init(&amp;EthSwt_Config);                            /* promiscuous + dong ARL tinh cho MAC host */
+  EthIf_Lsn_SetSwitchHooks(EthSwt_Lsn_GetEthIfHooks());   /* "EthIfSwitch": EthIf so huu EthSwt */
+  EthSwt_Lsn_AttachPort(P_A, L17_VEcuRx);                 /* ECU ao vao P2, P3 */
+  EthSwt_Lsn_AttachPort(P_B, L17_VEcuRx);
+  for (p = 0; p &lt; 4; p++) EthSwt_SetSwitchPortMode(0, p, ETH_MODE_ACTIVE);   /* ~ EthIf_StartAllPorts */
+  ComM_RequestComMode(ComMConf_ComMUser_App, COMM_FULL_COMMUNICATION);
+}
+/* L17_MainFunction: lenh -&gt; BswStack_MainFunction() -&gt; EthSwt_MainFunction() (hang doi, aging moi 1 s) */</code></pre>
+  <p>Aging của bài đặt 30 s (thay vì 300 s) để bạn kịp thấy dòng ARL biến mất. Đổi bằng lệnh 15.</p>
+
+  <!-- ============ 9 ============ -->
+  <h2 id="autosar">9. Liên hệ AUTOSAR</h2>
+  <p>Bảng dưới tách phần bám ý tưởng SWS khỏi phần dự án làm khác. Tên container, tên API và chữ ký thay đổi giữa R4.x và R20+; dùng bảng này để biết cần tìm gì trong SWS.</p>
+  <div class="svg-scroll"><table>
+    <tr><th>Chủ đề</th><th>Bám SWS (ý tưởng)</th><th>Dự án đơn giản hóa / khác</th></tr>
+    <tr><td>Vị trí</td><td>EthSwt ở ECU Abstraction, được EthIf sở hữu; nói với chip qua Spi/MDIO</td><td>Không có chip: EthSwt <i>là</i> switch, chạy trong MCU và gọi thẳng Eth driver cho cổng P1</td></tr>
+    <tr><td>EthIf ↔ EthSwt</td><td>Cấu hình tĩnh EthIf chỉ tới switch/port group; EthIf gọi <code>EthSwt_Eth*ProcessFrame</code> khi bật management</td><td>Bảng con trỏ hàm <code>EthIf_Lsn_SwitchHooksType</code> gắn lúc chạy; thêm 2 điểm móc riêng (<code>UplinkRx</code>, <code>HostTx</code>) vì cổng vật lý chính là MAC của board</td></tr>
+    <tr><td>Cổng</td><td><code>EthSwt_SetSwitchPortMode</code>, link/tốc độ/duplex theo cổng</td><td>DOWN chỉ chặn cổng về logic; PHY của P1 vẫn do EthIf quản lý (không tắt PHY). Cổng ảo luôn "100 Mbit/s full duplex"</td></tr>
+    <tr><td>ARL</td><td>Học/lão hóa trong phần cứng; <code>GetArlTable</code>, <code>GetPortMacAddr</code>, <code>SetMacLearningMode</code> (HWDISABLED/HWENABLED/SWENABLED)</td><td>32 dòng, tra tuyến tính; SWENABLED coi như HWENABLED; khi bảng đầy thì không học thêm (đếm <code>arlFull</code>)</td></tr>
+    <tr><td>VLAN</td><td>Thành viên VLAN, PVID, tag/untag ở cổng ra</td><td>Chỉ lọc thành viên theo VID (vào và ra), không thêm/bớt tag</td></tr>
+    <tr><td>Mirroring</td><td>Cấu trúc cấu hình lớn (lọc MAC/VLAN, chia tỉ lệ, re-tag...)</td><td>Chỉ ingress/egress mask, capture port, packet divider</td></tr>
+    <tr><td>Bộ đếm</td><td>API bộ đếm/ thống kê theo cổng (tên thay đổi theo bản)</td><td>Bộ đếm riêng <code>EthSwt_Lsn_GetDiag</code></td></tr>
+    <tr><td>Management</td><td>Tag theo định dạng chip; management info (SwitchIdx, PortIdx) gắn với buffer</td><td>Tail tag 1 byte tự định nghĩa; chỉ một frame được điều hướng mỗi buffer; lấy management info qua bộ đếm/biến</td></tr>
+    <tr><td>Lưu cấu hình</td><td><code>StoreConfiguration</code> ghi vào NV qua NvM</td><td>Chỉ trong RAM: dòng đã học thành dòng tĩnh</td></tr>
+    <tr><td>Port group</td><td>EthIf port group, <code>EthIf_SwitchPortGroupRequestMode</code>, BswM/EthSM điều khiển</td><td>Chưa có port group trong EthIf của dự án; bài học gọi thẳng <code>EthSwt_SetSwitchPortMode</code></td></tr>
+    <tr><td>Lịch</td><td>OS/BswM gọi <code>EthSwt_MainFunction</code></td><td>Bài học gọi trong <code>L17_MainFunction</code>; <code>BswStack</code> không đổi</td></tr>
+    <tr><td>Det</td><td>Lỗi tham số báo Det</td><td>Đếm vào <code>detErrors</code></td></tr>
+  </table></div>
+
+  <!-- ============ 10 ============ -->
+  <h2 id="bai-tap">10. Bài tập trên mạch</h2>
+  <p>Đánh dấu các mục khi làm xong. Tiến độ được lưu trong trình duyệt và hiện trên trang lộ trình.</p>
+  <div class="card note tight">Đặt <code>LESSON_ID 17</code>. Code ở <code>App/Lessons/L17_EthSwt/l17_ethswt.c</code>. Lệnh bằng <code>l17_cmd</code>, tham số <code>l17_arg</code> (mặc định 2) và <code>l17_arg2</code> (mặc định 1): 1/2 = tắt/bật cổng <code>l17_arg</code>, 3 = bật/tắt học MAC, 4 = xóa ARL động, 5 = thêm dòng tĩnh <code>l17_static_mac</code> → cổng <code>l17_arg</code>, 6 = mirror cổng <code>l17_arg</code> → <code>l17_arg2</code>, 7 = tắt mirror, 8/9 = host gửi UDP echo tới .112/.113, 10 = frame điều hướng tới cổng <code>l17_arg</code>, 11 = gratuitous ARP từ ECU ảo ở cổng <code>l17_arg</code>, 12 = tự kiểm tra 17.6, 13/14 = bỏ/thêm cổng <code>l17_arg</code> vào VLAN 1, 15 = aging = <code>l17_arg</code> giây, 16/17 = Store/ResetConfiguration, 18 = tra cổng của <code>l17_static_mac</code>, 19 = xóa bộ đếm. Trong Live Expressions, <code>l17_port</code>, <code>l17_arl</code>, <code>l17_vecu</code> là mảng struct: bấm mũi tên để mở. Đặt <code>l17_arg</code> trước, rồi mới ghi <code>l17_cmd</code>.</div>
+
+  <div class="card exercise">
+    <h3 data-num="17.1">Ping hai ECU ảo</h3>
+    <p>Trước khi nạp: kiểm tra .112/.113 chưa ai dùng (mục 7). Nạp, chờ <code>l17_ethsm_state = 3</code>. Thêm <code>l17_ip</code>, <code>l17_port</code>, <code>l17_vecu</code>.</p>
+    <label class="check"><input type="checkbox" id="e171a"><span><code>ping 192.168.0.110</code>, <code>ping 192.168.0.112</code>, <code>ping 192.168.0.113</code> đều trả lời; <code>l17_vecu[0].icmp_req</code> và <code>icmp_rep</code> tăng 4 sau lệnh ping .112</span></label>
+    <label class="check"><input type="checkbox" id="e171b"><span><code>arp -a</code> (hoặc <code>python tools/lesson17_ethswt.py scan</code>) cho thấy ba MAC khác nhau trên cùng một sợi cáp: <span class="mono">00-80-e1-00-00-00</span>, <span class="mono">02-00-00-00-00-02</span>, <span class="mono">02-00-00-00-00-03</span></span></label>
+    <label class="check"><input type="checkbox" id="e171c"><span><code>python tools/lesson17_ethswt.py echo .113 "xin chao"</code> nhận lại đúng chuỗi; <code>l17_vecu[1].udp_echo</code> tăng</span></label>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="17.2">Bảng ARL học MAC thật</h3>
+    <p>Thêm <code>l17_arl</code>, <code>l17_arl_used</code>, <code>l17_learned</code>, <code>l17_aged</code>, <code>l17_unknown_uc</code>, <code>l17_host_filtered</code>.</p>
+    <label class="check"><input type="checkbox" id="e172a"><span>Có một dòng <code>port = 0</code>, <code>is_static = 1</code> với MAC <span class="mono">00:80:E1:00:00:00</span> (MAC host). Sau khi ping, MAC card mạng của PC (xem <code>ipconfig /all</code>) xuất hiện với <code>port = 1</code>, MAC 02:..:02 với <code>port = 2</code>. Có thể thấy thêm MAC của router và máy khác trong LAN ở port 1</span></label>
+    <label class="check"><input type="checkbox" id="e172b"><span>Ping liên tục (<code>ping -t 192.168.0.112</code>): <code>age_s</code> của dòng 02:..:02 cứ về 0. Dừng ping: <code>age_s</code> tăng dần</span></label>
+    <label class="check"><input type="checkbox" id="e172c"><span><code>l17_arg = 10</code>, <code>l17_cmd = 15</code> (aging 10 s). Đợi hơn 10 s không ping: dòng của ECU ảo biến mất, <code>l17_aged</code> tăng. Xóa ARP của PC (<code>arp -d 192.168.0.112</code>, cần quyền Administrator) hoặc chờ, rồi ping một lần: <code>l17_unknown_uc</code> hoặc broadcast tăng, và <code>l17_vecu[1].ignored</code> tăng vì ECU ảo B cũng nhận được frame bị flood</span></label>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="17.3">Tắt cổng</h3>
+    <p>Chạy <code>python tools/lesson17_ethswt.py watch</code> trong một cửa sổ.</p>
+    <label class="check"><input type="checkbox" id="e173a"><span><code>l17_arg = 2</code>, <code>l17_cmd = 1</code>: cột 112 thành <code>--</code>, .110 và .113 vẫn OK, <code>l17_port[2].mode = 0</code>. <code>l17_cmd = 2</code>: trở lại</span></label>
+    <label class="check"><input type="checkbox" id="e173b"><span><code>l17_arg = 1</code>, <code>l17_cmd = 1</code> (tắt uplink): cả ba cột thành <code>--</code>, <code>l17_port[1].rx_drop</code> tăng. Nhưng <code>l17_cmd = 8</code> vẫn làm <code>l17_host_echo_rx</code> tăng: host nói với ECU ảo A hoàn toàn bên trong board</span></label>
+    <label class="check"><input type="checkbox" id="e173c"><span>Bật lại P1 (<code>l17_arg = 1</code>, <code>l17_cmd = 2</code>). Giải thích vì sao trong lúc P1 tắt, <code>l17_ethsm_state</code> vẫn là 3 (gợi ý: EthSwt không tắt PHY)</span></label>
+    <details><summary>Giải thích</summary><p>EthSM theo dõi link của EthIfCtrl 0, tức link của LAN8720A, qua <code>EthIf_MainFunctionState</code>. <code>EthSwt_SetSwitchPortMode(P1, DOWN)</code> của switch mềm chỉ chặn cổng về logic, PHY vẫn có link nên EthSM vẫn ONLINE. Trong ECU thật, tắt một cổng switch thường tắt PHY của cổng đó, nhưng link của host port (MAC ↔ switch) vẫn lên, nên EthSM của host cũng không đổi trạng thái.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="17.4">Tắt học MAC: switch thành "hub thông minh"</h3>
+    <p>Thêm <code>l17_learning</code>, <code>l17_unknown_uc</code>, <code>l17_known_uc</code>, <code>l17_vecu</code>.</p>
+    <label class="check"><input type="checkbox" id="e174a"><span><code>l17_cmd = 3</code> (<code>l17_learning = 0</code>), rồi <code>l17_cmd = 4</code> (xóa ARL động). <code>ping -t 192.168.0.112</code>: <code>l17_unknown_uc</code> tăng theo từng gói, <code>l17_known_uc</code> gần như đứng yên, <code>l17_vecu[1].ignored</code> và <code>l17_host_filtered</code> tăng: mọi frame bị flood</span></label>
+    <label class="check"><input type="checkbox" id="e174b"><span>Vẫn tắt học, đặt <code>l17_static_mac</code> = 02 00 00 00 00 02, <code>l17_arg = 2</code>, <code>l17_cmd = 5</code> (dòng tĩnh): <code>l17_known_uc</code> bắt đầu tăng, flood dừng. <code>l17_cmd = 18</code> cho <code>l17_lookup_port = 2</code>. Cuối cùng <code>l17_cmd = 3</code> bật học lại</span></label>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="17.5">Management info: frame đến từ cổng nào?</h3>
+    <p>Thêm <code>l17_host_rx_from</code>, <code>l17_last_mgmt_port</code>, <code>l17_last_tail_tag</code>, <code>l17_steered</code>.</p>
+    <label class="check"><input type="checkbox" id="e175a"><span><code>ping 192.168.0.110</code> từ PC: <code>l17_host_rx_from[1]</code> tăng. <code>l17_cmd = 8</code>: <code>l17_host_rx_from[2]</code> tăng, <code>l17_last_mgmt_port = 2</code> (câu trả lời của ECU ảo A đi vào từ P2)</span></label>
+    <label class="check"><input type="checkbox" id="e175b"><span><code>l17_arg = 3</code>, <code>l17_cmd = 10</code>: frame broadcast 0x88B5 chỉ ra P3: <code>l17_port[3].tx</code> và <code>l17_vecu[1].ignored</code> tăng 1, <code>l17_port[1].tx</code> và <code>l17_port[2].tx</code> không đổi vì frame này, <code>l17_steered</code> tăng 1. Một broadcast bình thường đã bị flood ra cả ba cổng</span></label>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="17.6">Tự viết quyết định chuyển frame</h3>
+    <p>Viết <code>L17_ForwardMask()</code> trong <code>l17_ethswt.c</code> theo quy tắc ở mục 2 (dùng <code>EthSwt_Lsn_ArlLookup</code> và <code>EthSwt_Lsn_PortCanForward</code>). Lệnh 12 chạy 8 vector thử và so với <code>EthSwt_Lsn_ForwardMask</code>; ngoài ra mỗi frame thật đi qua switch đều được so (<code>l17_live_ok</code>/<code>l17_live_bad</code>, mismatch cuối ở <code>l17_bad_in</code>, <code>l17_bad_ref</code>, <code>l17_bad_mine</code>).</p>
+    <label class="check"><input type="checkbox" id="e176a"><span>Trước khi sửa: lệnh 12 cho <code>l17_fwd_ok</code> nhỏ (thường 1: chỉ vector "đích ở ngay cổng vào" có kết quả 0), <code>l17_live_bad</code> tăng liên tục</span></label>
+    <label class="check"><input type="checkbox" id="e176b"><span>Sau khi sửa: <code>l17_cmd = 19</code>, rồi lệnh 12 cho <code>l17_fwd_ok = 8</code>, <code>l17_fwd_bad = 0</code>; ping vài phút, <code>l17_live_bad</code> vẫn 0</span></label>
+    <details><summary>Lời giải (chỉ mở khi đã tự thử)</summary>
+<pre><code>static uint8_t L17_ForwardMask(uint8_t inPort, const uint8_t *dst, uint16_t vid)
+{
+  uint8_t p, out, mask = 0U;
+  if (!EthSwt_Lsn_PortCanForward(inPort, vid)) return 0U;          /* cong vao tat / khong thuoc VLAN */
+  if (((dst[0] &amp; 1U) == 0U) &amp;&amp; EthSwt_Lsn_ArlLookup(dst, vid, &amp;out))
+  {
+    if (out == inPort) return 0U;                                    /* loc: dich o ngay cong vao */
+    return EthSwt_Lsn_PortCanForward(out, vid) ? (uint8_t)(1U &lt;&lt; out) : 0U;
+  }
+  for (p = 0U; p &lt; ETHSWT_NUM_PORTS; p++)                            /* flood */
+    if ((p != inPort) &amp;&amp; EthSwt_Lsn_PortCanForward(p, vid)) mask |= (uint8_t)(1U &lt;&lt; p);
+  return mask;
+}</code></pre>
+    <p>Lỗi hay gặp: (1) tra ARL cả với broadcast/multicast; (2) quên trường hợp đích ở ngay cổng vào, nên frame bị gửi ngược; (3) flood ra cả cổng vào; (4) quên kiểm tra cổng ra có đang bật không: dòng ARL của cổng đã tắt bị xóa ngay, nhưng dòng tĩnh thì vẫn còn.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="17.7">Mirror và VLAN</h3>
+    <p>Thêm <code>l17_mirrored</code>, <code>l17_mirror_on</code>, <code>l17_port</code>.</p>
+    <label class="check"><input type="checkbox" id="e177a"><span><code>l17_arg = 2</code>, <code>l17_arg2 = 1</code>, <code>l17_cmd = 6</code>: bấm <code>l17_cmd = 8</code> vài lần. Mỗi lần <code>l17_mirrored</code> và <code>l17_port[1].mirror</code> tăng 2 (yêu cầu ra P2, trả lời vào từ P2; lần đầu có thể thêm 1 do ARP trả lời). Ping .112 từ PC thì không tăng: frame vốn đã đi qua P1, nên không cần bản sao. Nếu có Wireshark, lọc <code>eth.addr == 02:00:00:00:00:02</code> để thấy bản sao (không bắt buộc). <code>l17_cmd = 7</code> để tắt</span></label>
+    <label class="check"><input type="checkbox" id="e177b"><span><code>l17_arg = 3</code>, <code>l17_cmd = 13</code> (P3 ra khỏi VLAN 1): .113 không còn trả lời. <code>l17_cmd = 11</code> (ECU ảo B gửi gratuitous ARP): <code>l17_port[3].rx_drop</code> tăng vì frame vào từ cổng không thuộc VLAN. <code>l17_cmd = 14</code> để trả lại</span></label>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="17.8">Lưu cấu hình (tùy chọn)</h3>
+    <label class="check"><input type="checkbox" id="e178a"><span>Sau khi ping cả .112 và .113: <code>l17_cmd = 16</code>. Các dòng đã học thành <code>is_static = 1</code> và không còn bị aging. <code>l17_cmd = 17</code> xóa chúng. Giải thích vì sao trên ECU thật, việc lưu này giúp mạng sẵn sàng nhanh hơn sau khi khởi động</span></label>
+    <details><summary>Gợi ý</summary><p>Sau khi khởi động, switch chưa biết ai ở đâu nên phải flood mọi unicast cho tới khi học lại. Nếu bảng đã được lưu (EthSwt ghi qua NvM), switch nạp lại ngay từ đầu: không flood, không lộ lưu lượng sang cổng khác, và có thể khóa luôn MAC vào cổng (chống giả mạo). Switch mềm ở đây chỉ lưu trong RAM nên mất khi reset.</p></details>
+  </div>
+
+  <!-- ============ 11 ============ -->
+  <h2 id="trac-nghiem">11. Tự kiểm tra</h2>
+  <div class="card quiz" id="quiz"></div>
+
+  <footer>Bài trước: <a href="lesson12-soad-pdur.html">Bài 12 · SoAd và PduR</a> · Bài sau: <a href="lesson13-vlan.html">Bài 13 · VLAN</a> (bắt đầu Phần C) · <a href="index.html">Về lộ trình</a></footer>
+</main>
+</div>
+
+<script src="assets/common.js?v=3"></script>
+<script>
+const $ = s => document.querySelector(s);
+const logTo = (el, cls, txt) => { const d = document.createElement('div'); d.className = cls; d.textContent = txt; el.appendChild(d); while (el.children.length > 120) el.removeChild(el.firstChild); el.scrollTop = el.scrollHeight; };
+const lerp = (a, b, k) => a + (b - a) * k;
+/* Di chuyen 1 cham tron SVG theo danh sach diem */
+async function movePath(dot, pts, msPerSeg) {
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+    const t0 = performance.now();
+    await new Promise(res => {
+      const step = now => {
+        const k = Math.min(1, (now - t0) / msPerSeg);
+        dot.setAttribute('cx', lerp(x1, x2, k)); dot.setAttribute('cy', lerp(y1, y2, k));
+        if (k < 1) requestAnimationFrame(step); else res();
+      };
+      requestAnimationFrame(step);
+    });
+  }
+}
+
+/* ===================== Demo 1: switch 5 cong hoc MAC ===================== */
+(() => {
+  const svg = $('#sw-svg');
+  const C = [360, 165];
+  const PORT = { 1: [290, 140], 2: [290, 190], 3: [360, 215], 4: [430, 165], 5: [360, 115] };
+  const HUB = [540, 165];
+  const HOSTS = [
+    { id: 'A', mac: '02:00:00:00:00:0A', port: 1, xy: [90, 80] },
+    { id: 'B', mac: '02:00:00:00:00:0B', port: 2, xy: [90, 250] },
+    { id: 'C', mac: '02:00:00:00:00:0C', port: 3, xy: [360, 295] },
+    { id: 'D', mac: '02:00:00:00:00:0D', port: 4, xy: [660, 100], hub: true },
+    { id: 'E', mac: '02:00:00:00:00:0E', port: 4, xy: [660, 230], hub: true },
+    { id: 'F', mac: '02:00:00:00:00:0F', port: 5, xy: [360, 30] },
+  ];
+  const pathOf = h => h.hub ? [h.xy, HUB, PORT[4], C] : [h.xy, PORT[h.port], C];
+  const portUp = { 1: true, 2: true, 3: true, 4: true, 5: true };
+  const AGING = 30;
+  let arl = new Map(); /* mac -> {port, t, isNew} */
+  let t = 0, learning = true, busy = false;
+  const n = { f: 0, fl: 0, fi: 0, d: 0 };
+  const log = $('#sw-log');
+  const lines = {}, plabels = {}, hostEls = {};
+
+  /* Ve */
+  svg.appendChild(svgEl('rect', { x: 290, y: 115, width: 140, height: 100, rx: 10, fill: '#1d2638', stroke: '#4fb3ff', 'stroke-width': 2 }));
+  svg.appendChild(svgEl('text', { x: 360, y: 160, 'text-anchor': 'middle', fill: '#e4e9f3', 'font-size': 14, 'font-weight': 700 }, 'Switch'));
+  svg.appendChild(svgEl('text', { x: 360, y: 178, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 11 }, 'ARL · aging 30 s'));
+  svg.appendChild(svgEl('line', { x1: HUB[0], y1: HUB[1], x2: PORT[4][0], y2: PORT[4][1], stroke: '#4c5a78', 'stroke-width': 3, id: 'sw-l4' }));
+  lines[4] = svg.lastChild;
+  svg.appendChild(svgEl('rect', { x: HUB[0] - 22, y: HUB[1] - 14, width: 44, height: 28, rx: 5, fill: '#161d2b', stroke: '#95a1b8' }));
+  svg.appendChild(svgEl('text', { x: HUB[0], y: HUB[1] + 4, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 11 }, 'hub'));
+  HOSTS.forEach(h => {
+    const p = h.hub ? HUB : PORT[h.port];
+    const l = svgEl('line', { x1: h.xy[0], y1: h.xy[1], x2: p[0], y2: p[1], stroke: '#4c5a78', 'stroke-width': 3 });
+    svg.insertBefore(l, svg.firstChild);
+    if (!h.hub) lines[h.port] = l;
+    const g = svgEl('g', {});
+    const r = svgEl('rect', { x: h.xy[0] - 40, y: h.xy[1] - 17, width: 80, height: 34, rx: 7, fill: '#161d2b', stroke: '#95a1b8', 'stroke-width': 1.5 });
+    g.appendChild(r);
+    g.appendChild(svgEl('text', { x: h.xy[0], y: h.xy[1] - 2, 'text-anchor': 'middle', fill: '#e4e9f3', 'font-size': 13, 'font-weight': 700 }, 'Máy ' + h.id));
+    g.appendChild(svgEl('text', { x: h.xy[0], y: h.xy[1] + 12, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 10, 'font-family': 'monospace' }, '..:' + h.mac.slice(-2)));
+    svg.appendChild(g);
+    hostEls[h.id] = r;
+  });
+  Object.entries(PORT).forEach(([p, xy]) => {
+    svg.appendChild(svgEl('circle', { cx: xy[0], cy: xy[1], r: 5, fill: '#4fb3ff' }));
+    const dx = p == 1 || p == 2 ? -18 : (p == 4 ? 16 : 16), dy = p == 5 ? -6 : (p == 3 ? 16 : -6);
+    const tx = svgEl('text', { x: xy[0] + dx, y: xy[1] + dy, 'text-anchor': 'middle', fill: '#4fb3ff', 'font-size': 11, 'font-weight': 700 }, 'P' + p);
+    svg.appendChild(tx); plabels[p] = tx;
+  });
+
+  /* Dieu khien */
+  HOSTS.forEach(h => { $('#sw-src').add(new Option('Máy ' + h.id + ' (P' + h.port + ')', h.id)); $('#sw-dst').add(new Option('Máy ' + h.id, h.id)); });
+  $('#sw-dst').add(new Option('Broadcast FF:FF:FF:FF:FF:FF', 'BC'));
+  $('#sw-src').value = 'A'; $('#sw-dst').value = 'C';
+  [1, 2, 3, 4, 5].forEach(p => {
+    const lb = document.createElement('label');
+    lb.innerHTML = `<input type="checkbox" checked> P${p} bật`;
+    lb.querySelector('input').onchange = e => setPort(p, e.target.checked);
+    $('#sw-ports').appendChild(lb);
+  });
+
+  function setPort(p, up) {
+    portUp[p] = up;
+    lines[p].setAttribute('stroke', up ? '#4c5a78' : '#ff6b7a');
+    lines[p].setAttribute('stroke-dasharray', up ? '' : '6 5');
+    plabels[p].setAttribute('fill', up ? '#4fb3ff' : '#ff6b7a');
+    if (!up) {
+      let k = 0;
+      for (const [m, e] of [...arl]) if (e.port === p) { arl.delete(m); k++; }
+      logTo(log, 'bad', `P${p} DOWN: link rớt, xóa ${k} dòng ARL của cổng này`);
+    } else logTo(log, 'inf', `P${p} ACTIVE`);
+    render();
+  }
+
+  function render() {
+    const tb = $('#sw-arl');
+    tb.innerHTML = '<tr><th>MAC</th><th>Cổng</th><th>Tuổi</th></tr>';
+    if (arl.size === 0) tb.innerHTML += '<tr><td colspan="3" style="color:var(--muted)">(trống)</td></tr>';
+    for (const [m, e] of arl) {
+      const age = t - e.t;
+      const tr = document.createElement('tr');
+      if (e.isNew) tr.className = 'new'; else if (age >= AGING - 10) tr.className = 'old';
+      tr.innerHTML = `<td class="mono">${m}</td><td>P${e.port}</td><td>${age} s</td>`;
+      tb.appendChild(tr);
+    }
+    $('#sw-t').textContent = t;
+    $('#sw-nf').textContent = n.f; $('#sw-nfl').textContent = n.fl; $('#sw-nfi').textContent = n.fi; $('#sw-nd').textContent = n.d;
+    $('#sw-learn').textContent = 'Học MAC: ' + (learning ? 'BẬT' : 'TẮT');
+  }
+
+  function flash(id, color) {
+    const r = hostEls[id];
+    r.setAttribute('stroke', color); r.setAttribute('stroke-width', 3);
+    setTimeout(() => { r.setAttribute('stroke', '#95a1b8'); r.setAttribute('stroke-width', 1.5); }, 900);
+  }
+
+  async function send() {
+    if (busy) return;
+    const src = HOSTS.find(h => h.id === $('#sw-src').value);
+    const dstId = $('#sw-dst').value;
+    if (src.id === dstId) { $('#sw-cap').innerHTML = 'Nguồn và đích trùng nhau. Chọn máy khác.'; return; }
+    busy = true;
+    for (const e of arl.values()) e.isNew = false;
+    const dstMac = dstId === 'BC' ? 'FF:FF:FF:FF:FF:FF' : HOSTS.find(h => h.id === dstId).mac;
+    const inP = src.port;
+    const dot = svgEl('circle', { cx: src.xy[0], cy: src.xy[1], r: 7, fill: '#ffb84d' });
+    svg.appendChild(dot);
+    /* Hub: frame cua D/E toi hub truoc, hub lap lai cho may con lai sau hub */
+    await movePath(dot, src.hub ? [src.xy, HUB] : [src.xy], 300);
+    let cap = '';
+    if (src.hub) {
+      const other = HOSTS.find(h => h.hub && h.id !== src.id);
+      const d2 = svgEl('circle', { cx: HUB[0], cy: HUB[1], r: 5, fill: '#95a1b8' }); svg.appendChild(d2);
+      movePath(d2, [HUB, other.xy], 300).then(() => { d2.remove(); flash(other.id, other.mac === dstMac ? '#4cd69a' : '#95a1b8'); });
+    }
+    if (!portUp[inP]) {
+      await movePath(dot, src.hub ? [HUB, PORT[inP]] : [src.xy, PORT[inP]], 300);
+      dot.remove(); n.d++;
+      logTo(log, 'bad', `${src.id} → ${dstId}: P${inP} đang DOWN, switch không nhận frame`);
+      $('#sw-cap').innerHTML = `Cổng vào <b>P${inP}</b> tắt: frame bị bỏ ngay ở cổng, không học, không chuyển.`;
+      render(); busy = false; return;
+    }
+    await movePath(dot, src.hub ? [HUB, PORT[inP], C] : [src.xy, PORT[inP], C], 300);
+    /* 1. Hoc */
+    if (learning) {
+      const old = arl.get(src.mac);
+      if (!old) { arl.set(src.mac, { port: inP, t, isNew: true }); cap += `Học: <b>${src.mac}</b> ở P${inP} (dòng mới). `; logTo(log, 'acc', `học ${src.mac} → P${inP}`); }
+      else if (old.port !== inP) { old.port = inP; old.t = t; old.isNew = true; cap += `MAC ${src.mac} đổi sang P${inP} (station move). `; }
+      else { old.t = t; cap += `MAC nguồn đã có: làm mới tuổi về 0. `; }
+    } else cap += 'Học MAC đang tắt: không ghi MAC nguồn. ';
+    /* 2. Quyet dinh */
+    let out = [], kind;
+    const e = dstId === 'BC' ? null : arl.get(dstMac);
+    if (dstId === 'BC') { kind = 'flood'; cap += 'Đích là broadcast: <b>flood</b> ra mọi cổng khác đang bật.'; }
+    else if (e && e.port === inP) { kind = 'filter'; cap += `Đích ${dstMac} ở ngay P${inP} (cổng vào): <b>lọc</b>, không gửi ngược. Máy kia đã nhận qua hub.`; }
+    else if (e) { kind = portUp[e.port] ? 'fwd' : 'drop'; cap += portUp[e.port] ? `Đích có trong ARL ở P${e.port}: <b>chỉ</b> gửi ra P${e.port}.` : `Đích ở P${e.port} nhưng cổng tắt: bỏ.`; }
+    else { kind = 'flood'; cap += `Đích ${dstMac} chưa có trong ARL (unknown unicast): <b>flood</b>.`; }
+    if (kind === 'flood') out = [1, 2, 3, 4, 5].filter(p => p !== inP && portUp[p]);
+    if (kind === 'fwd') out = [e.port];
+    if (kind === 'flood') n.fl++; else if (kind === 'fwd') n.f++; else if (kind === 'filter') n.fi++; else n.d++;
+    logTo(log, kind === 'fwd' ? 'ok' : (kind === 'flood' ? 'amb' : 'inf'), `${src.id} → ${dstId === 'BC' ? 'broadcast' : dstId}: ${kind === 'fwd' ? 'forward P' + out[0] : kind === 'flood' ? 'flood P' + out.join(',P') : kind === 'filter' ? 'lọc (cùng cổng)' : 'bỏ'}`);
+    dot.remove();
+    render();
+    /* 3. Giao */
+    const tasks = [];
+    out.forEach(p => {
+      HOSTS.filter(h => h.port === p).forEach(h => {
+        const d = svgEl('circle', { cx: C[0], cy: C[1], r: 6, fill: kind === 'flood' ? '#ffb84d' : '#4cd69a' });
+        svg.appendChild(d);
+        const accept = dstId === 'BC' || h.mac === dstMac;
+        tasks.push(movePath(d, pathOf(h).slice().reverse(), 300).then(() => { d.remove(); flash(h.id, accept ? '#4cd69a' : '#ff6b7a'); }));
+      });
+    });
+    await Promise.all(tasks);
+    if (kind === 'flood' && dstId !== 'BC') cap += ' Máy viền đỏ nhận frame không phải của nó và tự bỏ (bộ lọc MAC của card mạng).';
+    $('#sw-cap').innerHTML = cap;
+    busy = false;
+  }
+
+  $('#sw-send').onclick = send;
+  $('#sw-tick').onclick = () => {
+    t += 10;
+    for (const e of arl.values()) e.isNew = false;
+    const gone = [];
+    for (const [m, e] of [...arl]) if (t - e.t >= AGING) { arl.delete(m); gone.push(m); }
+    if (gone.length) { logTo(log, 'amb', `t = ${t} s: lão hóa xóa ${gone.join(', ')}`); $('#sw-cap').innerHTML = `Dòng không được làm mới trong ${AGING} s bị xóa. Frame tới các MAC đó sẽ lại bị flood cho tới khi chúng gửi gì đó.`; }
+    else logTo(log, 'inf', `t = ${t} s`);
+    render();
+  };
+  $('#sw-learn').onclick = () => { learning = !learning; render(); logTo(log, 'inf', 'Học MAC ' + (learning ? 'bật' : 'tắt')); };
+  $('#sw-clear').onclick = () => { arl.clear(); render(); logTo(log, 'inf', 'Xóa ARL'); };
+  render();
+})();
+
+/* ===================== Demo 2: tail tag ===================== */
+(() => {
+  const svg = $('#mg-svg');
+  const N = { cpu: [70, 100], mac: [190, 100], hp: [330, 100], sw: [430, 100] };
+  const PY = { 1: 30, 2: 75, 3: 125, 4: 170 };
+  const seg = {};
+  const mk = (k, x1, y1, x2, y2) => { const l = svgEl('line', { x1, y1, x2, y2, stroke: '#4c5a78', 'stroke-width': 4 }); svg.appendChild(l); seg[k] = l; };
+  mk('cpu', 110, 100, 150, 100);
+  mk('host', 230, 100, 380, 100);
+  [1, 2, 3, 4].forEach(p => mk('p' + p, 480, 100, 600, PY[p]));
+  const box = (x, y, w, h, t1, t2, col) => {
+    svg.appendChild(svgEl('rect', { x, y, width: w, height: h, rx: 8, fill: '#1d2638', stroke: col, 'stroke-width': 2 }));
+    svg.appendChild(svgEl('text', { x: x + w / 2, y: y + h / 2 - 2, 'text-anchor': 'middle', fill: '#e4e9f3', 'font-size': 12, 'font-weight': 700 }, t1));
+    if (t2) svg.appendChild(svgEl('text', { x: x + w / 2, y: y + h / 2 + 13, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 10 }, t2));
+  };
+  box(20, 70, 90, 60, 'EthIf/EthSwt', 'phần mềm', '#b48cff');
+  box(150, 70, 80, 60, 'MAC', 'Eth driver', '#4fb3ff');
+  box(380, 60, 100, 80, 'Switch IC', 'host port P0', '#ffb84d');
+  [1, 2, 3, 4].forEach(p => {
+    svg.appendChild(svgEl('rect', { x: 600, y: PY[p] - 13, width: 100, height: 26, rx: 6, fill: '#161d2b', stroke: '#95a1b8', id: 'mg-e' + p }));
+    svg.appendChild(svgEl('text', { x: 650, y: PY[p] + 4, 'text-anchor': 'middle', fill: '#e4e9f3', 'font-size': 11 }, 'P' + p + ' · ECU ' + p));
+  });
+  svg.appendChild(svgEl('text', { x: 305, y: 90, 'text-anchor': 'middle', fill: '#ff8fc8', 'font-size': 10 }, 'RMII/RGMII: có tag'));
+  svg.appendChild(svgEl('text', { x: 540, y: 196, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 10 }, 'dây ra ngoài: không tag'));
+
+  const RX = [
+    { hl: ['p'], tag: 'none', call: 'ECU ở cổng P{p} gửi frame tới MAC của CPU', st: 'Frame vào cổng P{p} của switch' },
+    { hl: ['host'], tag: 'add', call: 'Switch: tra ARL → host port. Chèn tail tag 0x0{p} (= cổng vào), tính lại FCS', st: 'Switch thêm tail tag trên host port' },
+    { hl: ['host', 'cpu'], tag: 'add', call: 'Eth_Receive → EthIf_RxIndication(DataPtr, LenByte) — LenByte gồm cả 1 byte tag', st: 'MAC nhận frame "dài hơn 1 byte"' },
+    { hl: ['cpu'], tag: 'read', call: 'EthIf → EthSwt_EthRxProcessFrame(CtrlIdx, BufIdx, &DataPtr, &LenByte, &IsMgmtFrameOnly)\n  đọc byte cuối = {p} → MgmtInfo { SwitchIdx 0, SwitchPortIdx {p} }, LenByte -= 1', st: 'EthSwt bóc tag, ghi cổng vào' },
+    { hl: ['cpu'], tag: 'gone', call: 'EthIf phân phối theo EtherType → TcpIp_RxIndication (frame sạch).\nAi cần cổng vào (ví dụ EthTSyn) lấy management info qua EthIf (tên API tùy bản SWS)', st: 'Tầng trên nhận frame bình thường' },
+    { hl: [], tag: 'gone', call: 'EthIf → EthSwt_EthRxFinishedIndication(CtrlIdx, BufIdx): giải phóng thông tin gắn với buffer', st: 'Kết thúc' },
+  ];
+  const TX = [
+    { hl: ['cpu'], tag: 'none', call: 'EthIf_ProvideTxBuffer → EthSwt_EthTxAdaptBufferLength(&Len): Len += 1 (chỗ cho tag)', st: 'Xin buffer lớn hơn 1 byte' },
+    { hl: ['cpu'], tag: 'none', call: 'Tầng trên: EthIf_SetSwitchMgmtInfo → EthSwt_SetMgmtInfo(CtrlIdx, BufIdx, { 0, {p} })', st: 'Gắn "gửi ra cổng {p}" vào buffer' },
+    { hl: ['cpu'], tag: 'add', call: 'EthIf_Transmit → EthSwt_EthTxProcessFrame(&DataPtr, &Len): ghi tag = {m} (bit {p}) vào cuối payload', st: 'EthSwt thêm tail tag' },
+    { hl: ['cpu', 'host'], tag: 'add', call: 'Eth_Transmit: MAC gửi frame có tag sang host port', st: 'Frame có tag đi trên RMII/RGMII' },
+    { hl: ['p'], tag: 'gone', call: 'Switch đọc tag {m}: bỏ qua ARL, chỉ gửi ra P{p}; bỏ tag, tính lại FCS', st: 'Switch điều hướng theo tag' },
+    { hl: [], tag: 'gone', call: 'TxConfirmation → EthIf → EthSwt_EthTxFinishedIndication: xóa management info của buffer', st: 'Kết thúc' },
+  ];
+  let step = 0;
+  const steps = () => $('#mg-dir').value === 'rx' ? RX : TX;
+  const fill = (s, p) => s.replace(/\{p\}/g, p).replace(/\{m\}/g, hex(1 << p, 2));
+
+  function render() {
+    const S = steps(), p = +$('#mg-port').value, cur = S[step];
+    Object.values(seg).forEach(l => l.setAttribute('stroke', '#4c5a78'));
+    [1, 2, 3, 4].forEach(k => $('#mg-e' + k).setAttribute('stroke', '#95a1b8'));
+    cur.hl.forEach(k => {
+      if (k === 'p') { seg['p' + p].setAttribute('stroke', '#ffb84d'); $('#mg-e' + p).setAttribute('stroke', '#ffb84d'); }
+      else seg[k].setAttribute('stroke', k === 'host' ? '#ff8fc8' : '#ffb84d');
+    });
+    /* bytes */
+    const isRx = $('#mg-dir').value === 'rx';
+    const dst = isRx ? ['00', '80', 'E1', '00', '00', '00'] : ['01', '80', 'C2', '00', '00', '0E'];
+    const src = isRx ? ['02', '00', '00', '00', '00', '0' + p] : ['00', '80', 'E1', '00', '00', '00'];
+    const typ = isRx ? ['08', '00'] : ['88', 'F7'];
+    let h = '';
+    dst.forEach(b => h += `<span class="d">${b}</span>`);
+    src.forEach(b => h += `<span class="s">${b}</span>`);
+    typ.forEach(b => h += `<span class="t">${b}</span>`);
+    h += '<span class="p">45</span><span class="p">00</span><span class="p">…</span><span class="p">…</span>';
+    const tagVal = isRx ? hex(p, 2).slice(2) : hex(1 << p, 2).slice(2);
+    if (cur.tag === 'add' || cur.tag === 'read') h += `<span class="tag">${tagVal}</span>`;
+    if (cur.tag === 'gone' && step > 0) h += `<span class="tag gone">${tagVal}</span>`;
+    h += '<span class="f">FCS</span><span class="f">·</span><span class="f">·</span><span class="f">·</span>';
+    $('#mg-bytes').innerHTML = h;
+    $('#mg-call').textContent = fill(cur.call, p);
+    $('#mg-call').style.whiteSpace = 'pre-wrap';
+    $('#mg-steps').innerHTML = S.map((s, i) => `<div class="st ${i === step ? 'active' : (i < step ? 'done' : '')}">${i + 1}. ${fill(s.st, p)}</div>`).join('');
+    $('#mg-cap').innerHTML = isRx
+      ? `Chiều nhận, cổng ${p}: tag = <b>${tagVal}</b> = số cổng vào. Ví dụ frame IPv4 từ ECU ${p} (MAC nguồn 02:..:0${p}). Trên dây ra ngoài không có tag; chỉ đoạn host port có.`
+      : `Chiều gửi, cổng ${p}: ví dụ EthTSyn gửi frame gPTP (EtherType 0x88F7, MAC đích 01:80:C2:00:00:0E) ra đúng P${p}. Tag = <b>${tagVal}</b> = mặt nạ cổng ra (bit ${p}). MAC đích multicast lẽ ra bị flood, nhưng tag buộc switch chỉ gửi ra một cổng.`;
+  }
+  $('#mg-next').onclick = () => { if (step < steps().length - 1) step++; render(); };
+  $('#mg-prev').onclick = () => { if (step > 0) step--; render(); };
+  $('#mg-reset').onclick = () => { step = 0; render(); };
+  $('#mg-dir').onchange = () => { step = 0; render(); };
+  $('#mg-port').onchange = render;
+  render();
+})();
+
+/* ===================== Demo 3: zonal + port group ===================== */
+(() => {
+  const svg = $('#pg-svg');
+  const C = [360, 150];
+  const P = [
+    { n: 1, name: 'Zone trước-trái', xy: [110, 50], pg: 0 },
+    { n: 2, name: 'Zone trước-phải', xy: [610, 50], pg: 0 },
+    { n: 3, name: 'Zone sau', xy: [360, 270], pg: 0 },
+    { n: 4, name: 'Camera ADAS', xy: [110, 250], pg: 1 },
+    { n: 5, name: 'Head unit', xy: [610, 250], pg: 2 },
+  ];
+  const PG = [
+    { name: 'PG_Body', color: '#4cd69a', up: true },
+    { name: 'PG_Adas', color: '#4fb3ff', up: true },
+    { name: 'PG_Infotainment', color: '#ff8fc8', up: true },
+  ];
+  const log = $('#pg-log');
+  const el = {};
+  P.forEach(p => {
+    const l = svgEl('line', { x1: C[0], y1: C[1], x2: p.xy[0], y2: p.xy[1], stroke: PG[p.pg].color, 'stroke-width': 3 });
+    svg.appendChild(l);
+    const r = svgEl('rect', { x: p.xy[0] - 70, y: p.xy[1] - 20, width: 140, height: 40, rx: 8, fill: '#161d2b', stroke: PG[p.pg].color, 'stroke-width': 2 });
+    svg.appendChild(r);
+    svg.appendChild(svgEl('text', { x: p.xy[0], y: p.xy[1] - 3, 'text-anchor': 'middle', fill: '#e4e9f3', 'font-size': 12, 'font-weight': 700 }, p.name));
+    const st = svgEl('text', { x: p.xy[0], y: p.xy[1] + 12, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 10 }, `P${p.n} · ${PG[p.pg].name} · PHY chạy`);
+    svg.appendChild(st);
+    el[p.n] = { l, r, st };
+  });
+  svg.appendChild(svgEl('rect', { x: C[0] - 80, y: C[1] - 30, width: 160, height: 60, rx: 10, fill: '#1d2638', stroke: '#ffb84d', 'stroke-width': 2 }));
+  svg.appendChild(svgEl('text', { x: C[0], y: C[1] - 5, 'text-anchor': 'middle', fill: '#e4e9f3', 'font-size': 13, 'font-weight': 700 }, 'Máy tính trung tâm'));
+  svg.appendChild(svgEl('text', { x: C[0], y: C[1] + 13, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 10 }, 'switch 5 cổng + CPU'));
+
+  PG.forEach((g, i) => {
+    const b = document.createElement('button');
+    b.className = 'pgbtn';
+    b.onclick = () => toggle(i, b);
+    $('#pg-btns').appendChild(b);
+    g.btn = b;
+  });
+  function label() {
+    PG.forEach(g => { g.btn.textContent = `${g.name}: ${g.up ? 'ACTIVE → yêu cầu DOWN' : 'DOWN → yêu cầu ACTIVE'}`; g.btn.classList.toggle('down', !g.up); });
+    $('#pg-phy').textContent = P.filter(p => PG[p.pg].up).length + '/5';
+  }
+  async function toggle(i, b) {
+    const g = PG[i], to = g.up ? 'DOWN' : 'ACTIVE';
+    b.disabled = true;
+    logTo(log, 'acc', `BswM (quy tắc): ${g.name} → ${to}`);
+    logTo(log, 'inf', `  EthIf_SwitchPortGroupRequestMode(${g.name}, ETH_MODE_${to})`);
+    const ports = P.filter(p => p.pg === i);
+    for (const p of ports) {
+      await sleep(350);
+      logTo(log, 'inf', `    EthSwt_SetSwitchPortMode(Switch0, P${p.n}, ETH_MODE_${to})`);
+      await sleep(250);
+      logTo(log, to === 'DOWN' ? 'bad' : 'ok', `      PHY P${p.n}: ${to === 'DOWN' ? 'tắt/ngủ, link DOWN' : 'bật, chờ link... link ACTIVE'}`);
+      el[p.n].l.setAttribute('stroke-dasharray', to === 'DOWN' ? '6 6' : '');
+      el[p.n].l.setAttribute('opacity', to === 'DOWN' ? .35 : 1);
+      el[p.n].r.setAttribute('opacity', to === 'DOWN' ? .45 : 1);
+      el[p.n].st.textContent = `P${p.n} · ${g.name} · ${to === 'DOWN' ? 'PHY tắt' : 'PHY chạy'}`;
+    }
+    g.up = !g.up;
+    logTo(log, 'amb', `  EthIf báo link của ${g.name} lên EthSM/BswM: ${g.up ? 'ACTIVE' : 'DOWN'}`);
+    label();
+    b.disabled = false;
+  }
+  /* luu luong gia */
+  setInterval(() => {
+    const act = P.filter(p => PG[p.pg].up);
+    if (!act.length) return;
+    const p = act[Math.floor(Math.random() * act.length)];
+    const out = Math.random() < .5;
+    const d = svgEl('circle', { cx: 0, cy: 0, r: 4, fill: PG[p.pg].color });
+    svg.appendChild(d);
+    movePath(d, out ? [C, p.xy] : [p.xy, C], 700).then(() => d.remove());
+  }, 450);
+  label();
+})();
+
+/* ===================== Demo 4: switch mem tren board ===================== */
+(() => {
+  const svg = $('#bd-svg');
+  const SW = [400, 150];
+  const PT = { 0: [400, 95], 1: [335, 150], 2: [465, 135], 3: [465, 175] };
+  const ND = {
+    pc: { xy: [60, 150], t1: 'PC', t2: 'Windows', col: '#95a1b8' },
+    p0: { xy: [400, 35], t1: 'P0 host: lwIP', t2: '.110 · 00:80:E1..', col: '#4fb3ff' },
+    p2: { xy: [630, 90], t1: 'P2 ECU ảo A', t2: '.112 · 02:..:02', col: '#4cd69a' },
+    p3: { xy: [630, 220], t1: 'P3 ECU ảo B', t2: '.113 · 02:..:03', col: '#ff8fc8' },
+  };
+  const PATH = {
+    1: [[60, 150], [200, 150], PT[1], SW],
+    0: [ND.p0.xy, PT[0], SW],
+    2: [ND.p2.xy, PT[2], SW],
+    3: [ND.p3.xy, PT[3], SW],
+  };
+  const NAME = { 0: 'host .110', 1: 'PC', 2: 'ECU ảo A .112', 3: 'ECU ảo B .113' };
+  const MAC = { 0: '00:80:E1:00:00:00', 1: 'PC', 2: '02:..:02', 3: '02:..:03' };
+  const up = { 0: true, 1: true, 2: true, 3: true };
+  let arl, arpPc, arpHost, cnt, busy = false;
+  const log = $('#bd-log');
+  const lines = {};
+
+  svg.appendChild(svgEl('rect', { x: 240, y: 10, width: 470, height: 280, rx: 12, fill: 'none', stroke: '#2b3750', 'stroke-dasharray': '5 5' }));
+  svg.appendChild(svgEl('text', { x: 252, y: 280, fill: '#95a1b8', 'font-size': 11 }, 'STM32F407 (board)'));
+  svg.appendChild(svgEl('text', { x: 268, y: 140, fill: '#95a1b8', 'font-size': 10 }, 'LAN8720A'));
+  [1, 0, 2, 3].forEach(p => {
+    const pts = PATH[p];
+    for (let i = 0; i + 1 < pts.length - 1; i++) {
+      const l = svgEl('line', { x1: pts[i][0], y1: pts[i][1], x2: pts[i + 1][0], y2: pts[i + 1][1], stroke: '#4c5a78', 'stroke-width': 3 });
+      svg.appendChild(l); (lines[p] = lines[p] || []).push(l);
+    }
+  });
+  svg.appendChild(svgEl('rect', { x: 335, y: 95, width: 130, height: 110, rx: 10, fill: '#1d2638', stroke: '#ffb84d', 'stroke-width': 2 }));
+  svg.appendChild(svgEl('text', { x: 400, y: 148, 'text-anchor': 'middle', fill: '#e4e9f3', 'font-size': 12, 'font-weight': 700 }, 'EthSwt'));
+  svg.appendChild(svgEl('text', { x: 400, y: 164, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 10 }, 'switch mềm'));
+  Object.entries(PT).forEach(([p, xy]) => svg.appendChild(svgEl('text', { x: xy[0] + (p == 1 ? -14 : (p == 0 ? 14 : 14)), y: xy[1] + (p == 0 ? -4 : 4), 'text-anchor': 'middle', fill: '#ffb84d', 'font-size': 10, 'font-weight': 700 }, 'P' + p)));
+  const nodeEl = {};
+  Object.entries(ND).forEach(([k, n]) => {
+    const r = svgEl('rect', { x: n.xy[0] - 58, y: n.xy[1] - 20, width: 116, height: 40, rx: 8, fill: '#161d2b', stroke: n.col, 'stroke-width': 2 });
+    svg.appendChild(r);
+    svg.appendChild(svgEl('text', { x: n.xy[0], y: n.xy[1] - 3, 'text-anchor': 'middle', fill: '#e4e9f3', 'font-size': 11.5, 'font-weight': 700 }, n.t1));
+    svg.appendChild(svgEl('text', { x: n.xy[0], y: n.xy[1] + 12, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 9.5 }, n.t2));
+    nodeEl[k] = r;
+  });
+
+  function reset() {
+    arl = new Map([['00:80:E1:00:00:00', { port: 0, st: true }]]);
+    arpPc = new Set(); arpHost = new Set();
+    cnt = { 0: { rx: 0, tx: 0, m: 0 }, 1: { rx: 0, tx: 0, m: 0 }, 2: { rx: 0, tx: 0, m: 0 }, 3: { rx: 0, tx: 0, m: 0 } };
+    render();
+  }
+  function render() {
+    let h = '<tr><th>Cổng</th><th>rx</th><th>tx</th><th>mirror</th><th>mode</th></tr>';
+    [0, 1, 2, 3].forEach(p => h += `<tr><td>P${p}</td><td>${cnt[p].rx}</td><td>${cnt[p].tx}</td><td>${cnt[p].m}</td><td style="color:${up[p] ? 'var(--green)' : 'var(--red)'}">${up[p] ? 'ACTIVE' : 'DOWN'}</td></tr>`);
+    $('#bd-cnt').innerHTML = h;
+    $('#bd-arl').textContent = [...arl].map(([m, e]) => `${m}→P${e.port}${e.st ? '(tĩnh)' : ''}`).join('  ');
+    [1, 2, 3].forEach(p => (lines[p] || []).forEach(l => { l.setAttribute('stroke', up[p] ? '#4c5a78' : '#ff6b7a'); l.setAttribute('stroke-dasharray', up[p] ? '' : '6 5'); }));
+  }
+  const nodeOf = p => p === 1 ? 'pc' : 'p' + p;
+  function flash(p, col) { const r = nodeEl[nodeOf(p)]; const o = r.getAttribute('stroke'); r.setAttribute('stroke-width', 4); r.setAttribute('stroke', col); setTimeout(() => { r.setAttribute('stroke-width', 2); r.setAttribute('stroke', o); }, 700); }
+
+  /* 1 frame: tu cong inP, dich dstPort (null = broadcast). Tra ve danh sach cong nhan duoc */
+  async function frame(inP, dstPort, label, color) {
+    if (!up[inP]) { logTo(log, 'bad', `${label}: P${inP} DOWN, frame bị bỏ ở cổng vào`); return []; }
+    cnt[inP].rx++;
+    if (inP !== 0 && !arl.has(MAC[inP])) { arl.set(MAC[inP], { port: inP, st: false }); logTo(log, 'acc', `  ARL học ${MAC[inP]} → P${inP}`); }
+    const d = svgEl('circle', { cx: 0, cy: 0, r: 6, fill: color }); svg.appendChild(d);
+    await movePath(d, PATH[inP], 220); d.remove();
+    let out;
+    if (dstPort === null) out = [0, 1, 2, 3].filter(p => p !== inP && up[p]);
+    else if (arl.has(MAC[dstPort])) out = up[dstPort] ? [dstPort] : [];
+    else out = [0, 1, 2, 3].filter(p => p !== inP && up[p]);
+    const flood = dstPort === null || !arl.has(MAC[dstPort]);
+    logTo(log, flood ? 'amb' : 'ok', `${label}: ${flood ? 'flood P' + out.join(',P') : (out.length ? 'forward P' + out[0] : 'cổng đích tắt, bỏ')}`);
+    /* mirror P2 -> P1 */
+    const mir = $('#bd-mir').checked && up[1] && inP !== 1 && !out.includes(1) && (inP === 2 || out.includes(2));
+    const tasks = out.map(p => { cnt[p].tx++; const dd = svgEl('circle', { cx: 0, cy: 0, r: 6, fill: color }); svg.appendChild(dd); return movePath(dd, PATH[p].slice().reverse(), 220).then(() => { dd.remove(); flash(p, (dstPort === null || p === dstPort) ? '#4cd69a' : '#ff6b7a'); }); });
+    if (mir) { cnt[1].tx++; cnt[1].m++; const dm = svgEl('circle', { cx: 0, cy: 0, r: 5, fill: '#b48cff' }); svg.appendChild(dm); tasks.push(movePath(dm, PATH[1].slice().reverse(), 220).then(() => dm.remove())); logTo(log, 'acc', '  mirror: bản sao ra P1'); }
+    await Promise.all(tasks);
+    render();
+    return out;
+  }
+  async function ping(from, to, kind) {
+    const isPc = from === 1;
+    const cache = isPc ? arpPc : arpHost;
+    const what = kind === 'udp' ? 'UDP echo' : 'ICMP echo';
+    if (!cache.has(to)) {
+      const got = await frame(from, null, `${NAME[from]}: ARP hỏi "ai là ${NAME[to].split(' ').pop()}?" (broadcast)`, '#ffb84d');
+      if (!got.includes(to)) { logTo(log, 'bad', `Không ai trả lời ARP → "${isPc ? 'Request timed out / Destination host unreachable' : 'lwIP không gửi được'}"`); return false; }
+      await frame(to, from, `${NAME[to]}: ARP trả lời (unicast)`, '#ffb84d');
+      cache.add(to);
+    }
+    const r1 = await frame(from, to, `${NAME[from]} → ${NAME[to]}: ${what} request`, '#4fb3ff');
+    if (!r1.includes(to)) { logTo(log, 'bad', 'Request timed out'); return false; }
+    const r2 = await frame(to, from, `${NAME[to]} → ${NAME[from]}: ${what} reply`, '#4cd69a');
+    if (!r2.includes(from)) { logTo(log, 'bad', 'Trả lời không tới được'); return false; }
+    logTo(log, 'ok', `✔ ${what} ${NAME[to]} OK`);
+    return true;
+  }
+  document.querySelectorAll('[data-act]').forEach(b => b.onclick = async () => {
+    if (busy) return; busy = true;
+    const a = b.dataset.act;
+    let ok;
+    if (a === 'pc110') ok = await ping(1, 0, 'icmp');
+    if (a === 'pc112') ok = await ping(1, 2, 'icmp');
+    if (a === 'pc113') ok = await ping(1, 3, 'icmp');
+    if (a === 'host112') ok = await ping(0, 2, 'udp');
+    const cap = {
+      pc110: 'PC → host: frame vào P1, MAC đích là dòng tĩnh của host → chỉ ra P0. Host nhận frame kèm tail tag "cổng vào = 1".',
+      pc112: 'PC → ECU ảo A: sau ARP, ICMP chỉ đi P1 ↔ P2. ECU ảo B và host không thấy (trừ lúc flood).',
+      pc113: 'PC → ECU ảo B qua P1 ↔ P3.',
+      host112: 'Host → ECU ảo A: frame chỉ đi P0 ↔ P2, không qua dây (P1 chỉ thấy broadcast ARP nếu có). Đây là thứ không thể có trên ECU thật với switch IC: ở đó frame giữa hai cổng ngoài không bao giờ vào CPU.',
+    }[a];
+    $('#bd-cap').innerHTML = (ok ? '' : '<b>Thất bại.</b> ') + cap + ($('#bd-mir').checked ? ' Mirror đang bật: frame vào/ra P2 có bản sao tím ra P1, trừ frame vốn đã vào từ hoặc ra P1.' : '');
+    busy = false;
+  });
+  [1, 2, 3].forEach(p => $('#bd-p' + p).onchange = e => {
+    up[p] = e.target.checked;
+    if (!up[p]) for (const [m, en] of [...arl]) if (en.port === p && !en.st) arl.delete(m);
+    logTo(log, up[p] ? 'inf' : 'bad', `EthSwt_SetSwitchPortMode(0, P${p}, ${up[p] ? 'ACTIVE' : 'DOWN'})` + (up[p] ? '' : ' — xóa dòng ARL động của cổng'));
+    render();
+  });
+  $('#bd-reset').onclick = () => { reset(); logTo(log, 'inf', 'Xóa ARP cache, ARL động, bộ đếm'); };
+  reset();
+})();
+
+initQuiz('#quiz', [
+  ['Switch nhận frame unicast tới một MAC chưa có trong bảng ARL. Nó làm gì?', ['Bỏ frame', 'Flood ra mọi cổng khác (cùng VLAN, đang bật)', 'Gửi về cổng vào để hỏi lại'], 1,
+    'Unknown unicast được flood. Khi máy đích trả lời, switch học MAC nguồn của nó và lần sau gửi thẳng.'],
+  ['Vì sao switch học từ MAC NGUỒN chứ không phải MAC đích?', ['Vì MAC nguồn nằm trước trong frame', 'Vì frame vừa đi ra từ máy có MAC nguồn đó, qua đúng cổng vào; còn MAC đích thì switch chưa biết ở đâu', 'Vì MAC đích có thể là broadcast'], 1,
+    'Cổng vào + MAC nguồn là một sự thật vừa quan sát được. Đó là toàn bộ ý tưởng của switch học (transparent bridge).'],
+  ['Frame bị lỗi CRC đi vào switch. Cách nào chắc chắn chặn nó lại?', ['Cut-through', 'Store-and-forward', 'Cả hai đều chuyển tiếp'], 1,
+    'Store-and-forward nhận hết frame và kiểm FCS trước khi gửi. Cut-through đã bắt đầu gửi trước khi biết CRC sai.'],
+  ['Trong AUTOSAR, module nào cấu hình chip switch qua SPI/MDIO?', ['Eth driver (MCAL)', 'EthSwt (ECU Abstraction), do EthIf sở hữu', 'EthSM'], 1,
+    'Eth driver lo MAC của MCU. EthSwt là driver cho linh kiện ngoài (chip switch), dùng Spi hoặc MDIO; tầng trên đi qua EthIf.'],
+  ['Tail tag trên host port dùng để làm gì?', ['Mã hóa frame', 'Cho CPU biết frame vào từ cổng nào, và cho CPU chọn cổng ra (bỏ qua ARL)', 'Thay cho VLAN tag'], 1,
+    'Tag chỉ tồn tại giữa MAC của CPU và host port. EthSwt_EthRxProcessFrame bóc tag khi nhận, EthSwt_EthTxProcessFrame thêm tag khi gửi.'],
+  ['BswM yêu cầu port group "Infotainment" DOWN. Điều gì xảy ra?', ['Cả switch tắt', 'EthIf gọi EthSwt_SetSwitchPortMode(DOWN) cho các cổng của nhóm; PHY của chúng tắt, các cổng khác vẫn chạy', 'Chỉ ComM đổi trạng thái, phần cứng không đổi'], 1,
+    'Port group là cách làm partial networking trên Ethernet: tắt một phần mạng để tiết kiệm điện.'],
+  ['Trên board, tắt P1 (uplink) rồi cho host gửi UDP tới ECU ảo A (.112). Kết quả và lý do?', ['Thất bại, vì không còn dây', 'Vẫn chạy, vì frame giữa P0 và P2 đi hoàn toàn trong bộ nhớ của switch mềm', 'Chỉ chạy nếu bật mirror'], 1,
+    'Đúng với switch mềm. Trên ECU thật, frame giữa hai cổng ngoài do phần cứng chuyển và CPU không thấy; CPU chỉ thấy lưu lượng của host port.'],
+]);
+
+initTocSpy();
+initProgress(17);
+</script>
+</body>
+</html>

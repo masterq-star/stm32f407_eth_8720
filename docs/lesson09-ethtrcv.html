@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bài 9 · EthTrcv cho LAN8720A</title>
+<link rel="stylesheet" href="assets/style.css?v=3">
+<style>
+  .grid2 > * { min-width: 0; }
+  /* --- Chong goi MII --- */
+  .layers { display: grid; gap: 6px; }
+  .layers .L { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 10px; align-items: center; border: 1px solid var(--line); border-radius: 9px; padding: 7px 12px; background: var(--panel2); font-size: 13px; transition: all .3s; }
+  .layers .L b { font-family: var(--mono); font-size: 12.5px; }
+  .layers .L .d { color: var(--muted); font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+  .layers .L.on { border-color: var(--amber); box-shadow: 0 0 0 3px rgba(255, 184, 77, .2); }
+  .layers .L.on .d { color: #ffe2b0; }
+  .layers .L.ret { border-color: var(--green); }
+  .layers .L.ret .d { color: var(--green); }
+  .mdio { display: flex; gap: 2px; margin-top: 10px; flex-wrap: wrap; font-family: var(--mono); font-size: 11.5px; }
+  .mdio span { border: 1px solid var(--line); border-radius: 4px; padding: 3px 6px; background: var(--panel2); }
+  .mdio span small { display: block; color: var(--muted); font-size: 10px; }
+  .mdio span.k { border-color: var(--amber); }
+  /* --- May trang thai --- */
+  .boards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 10px 0; }
+  .box { border: 2px solid var(--line); border-radius: 10px; padding: 10px; background: var(--panel2); font-size: 12.5px; transition: all .3s; min-width: 0; }
+  .box h5 { margin: 0 0 6px; font-size: 13.5px; }
+  .box .kv { display: flex; justify-content: space-between; gap: 6px; font-family: var(--mono); font-size: 12px; }
+  .box .kv span:last-child { color: var(--text); }
+  .box.g { border-color: #2f8a62; } .box.r { border-color: #6a2a36; } .box.a { border-color: #6a5326; }
+  .wire { height: 8px; border-radius: 4px; background: #2b3750; margin: 6px 0; position: relative; overflow: hidden; }
+  .wire.up::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, var(--green) 0 10px, transparent 10px 20px); animation: flow 1s linear infinite; }
+  .wire.neg::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, var(--amber) 0 4px, transparent 4px 24px); animation: flow .6s linear infinite; }
+  @keyframes flow { from { transform: translateX(-20px); } to { transform: translateX(0); } }
+  .alert { margin-top: 8px; font-size: 13px; padding: 6px 10px; border-radius: 8px; display: none; }
+  .alert.show { display: block; }
+  .alert.r { background: #3a1d24; border: 1px solid #6a2a36; } .alert.g { background: #13301f; border: 1px solid #2f5a46; }
+  .log { background: #0a0f18; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-family: var(--mono); font-size: 12.5px; height: 130px; overflow-y: auto; }
+  .log div { white-space: pre-wrap; } .log .ok { color: var(--green); } .log .bad { color: var(--red); } .log .inf { color: var(--muted); }
+  /* --- Giai ma --- */
+  .bits16 { display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 3px; margin: 8px 0; }
+  .bits16 .bit { cursor: pointer; }
+  .res { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin-top: 10px; }
+  .res div { background: var(--panel2); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; color: var(--muted); }
+  .res b { display: block; color: var(--text); font-family: var(--mono); font-size: 14px; }
+  /* --- Chuoi su kien --- */
+  .seq { min-width: 760px; }
+  .seq text { font-family: "Segoe UI", system-ui, sans-serif; }
+  @media (max-width: 760px) { .boards { grid-template-columns: 1fr; } .layers .L { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">Bài 09 · EthTrcv cho LAN8720A<small>Ethernet trong AUTOSAR</small></div>
+    <div class="progress"><div id="progress-bar"></div></div>
+    <small id="progress-label" style="color:var(--muted);font-size:12px"></small>
+    <nav>
+      <a href="#muc-tieu">Mục tiêu</a>
+      <a href="#vai-tro">1. EthTrcv làm gì</a>
+      <a href="#mii">2. Đường MII qua nhiều tầng</a>
+      <a href="#api">3. API và thanh ghi LAN8720A</a>
+      <a href="#che-do">4. Chế độ DOWN / ACTIVE</a>
+      <a href="#baud">5. Tốc độ và duplex</a>
+      <a href="#link-chg">6. Khi link thay đổi</a>
+      <a href="#cau-hinh">7. Cấu hình EthTrcv</a>
+      <a href="#autosar">8. Liên hệ AUTOSAR</a>
+      <a href="#bai-tap">9. Bài tập trên mạch</a>
+      <a href="#trac-nghiem">10. Tự kiểm tra</a>
+    </nav>
+    <a class="back" href="index.html">← Về lộ trình</a>
+  </aside>
+
+<main>
+  <span class="tag">Phần B · Kiến trúc AUTOSAR</span><span class="tag">~2.5 giờ</span><span class="tag">cần bài 1, 2, 8</span>
+  <h1>Bài 9: EthTrcv cho LAN8720A</h1>
+  <p class="lead">PHY là con chip mà mỗi board chọn một kiểu. AUTOSAR gom mọi hiểu biết về nó vào một module: Ethernet Transceiver Driver. Bài này viết EthTrcv cho LAN8720A, thay cho driver BSP <code>lan8742</code>, và dùng nó để giữ cho MAC luôn chạy cùng tốc độ với PHY.</p>
+
+  <section id="muc-tieu" class="card note">
+    <b>Sau bài này bạn sẽ:</b>
+    <ul style="margin:6px 0 0">
+      <li>Biết vì sao EthTrcv tách khỏi Eth và nằm ở tầng ECU Abstraction.</li>
+      <li>Lần theo được một lần đọc thanh ghi PHY qua các tầng: EthTrcv → EthIf → Eth → <code>MACMIIAR</code> → dây MDIO.</li>
+      <li>Ánh xạ mỗi API EthTrcv sang thanh ghi LAN8720A: BCR, BSR, PHYSCSR.</li>
+      <li>Điều khiển PHY ở chế độ DOWN (power down) và ACTIVE theo đúng thứ tự với controller.</li>
+      <li>Hiểu chuỗi xử lý khi link thay đổi, từ PHY lên tới EthSM (chuẩn bị cho bài 11).</li>
+    </ul>
+  </section>
+
+  <!-- ============ 1 ============ -->
+  <h2 id="vai-tro">1. EthTrcv làm gì</h2>
+  <p>Eth Driver (bài 8) biết MAC của STM32, nhưng không biết PHY nào được gắn vào. Hai board dùng cùng STM32F407 có thể dùng LAN8720A, DP83848 hay KSZ8081. Các thanh ghi chuẩn IEEE (BCR, BSR, ANAR...) giống nhau, nhưng thanh ghi báo tốc độ đã thương lượng, chế độ tiết kiệm điện, chẩn đoán cáp thì mỗi hãng một kiểu. Ví dụ, LAN8720A báo tốc độ ở thanh ghi 31 (PHYSCSR), chip khác có thể dùng thanh ghi khác.</p>
+  <p>Vì vậy AUTOSAR tách ra <b>EthTrcv</b>, nằm ở tầng <b>ECU Abstraction</b>: nó phụ thuộc vào linh kiện trên board, không phụ thuộc vào vi điều khiển. Đổi PHY thì chỉ thay EthTrcv. Đổi vi điều khiển thì chỉ thay Eth. Các tầng trên không đổi.</p>
+  <table>
+    <tr><th></th><th>Driver BSP <code>lan8742</code> (đang dùng với lwIP)</th><th>EthTrcv (<code>Bsw/Ecual/EthTrcv/</code>)</th></tr>
+    <tr><td>Truy cập PHY</td><td>Con trỏ hàm <code>ETH_PHY_IO_ReadReg</code> → <code>HAL_ETH_ReadPHYRegister</code></td><td><code>EthIf_ReadMii</code> → <code>Eth_ReadMii</code> → <code>MACMIIAR</code></td></tr>
+    <tr><td>Tìm địa chỉ PHY</td><td>Quét địa chỉ 0..31, so với SMR</td><td>Cấu hình tĩnh: <code>MiiIdx = 1</code>, kiểm tra ID lúc init</td></tr>
+    <tr><td>Trạng thái link</td><td><code>LAN8742_GetLinkState()</code> trả một số gộp (ví dụ 2 = 100M FD)</td><td>Ba API riêng: link, baud rate, duplex, kiểu enum chuẩn</td></tr>
+    <tr><td>Bật / tắt PHY</td><td><code>LAN8742_EnablePowerDownMode()</code>...</td><td><code>EthTrcv_SetTransceiverMode(ACTIVE / DOWN)</code></td></tr>
+  </table>
+
+  <!-- ============ 2 ============ -->
+  <h2 id="mii">2. Đường MII qua nhiều tầng</h2>
+  <p>EthTrcv không có quyền chạm vào thanh ghi MAC: chỉ Eth (MCAL) mới được. Nên mỗi lần đọc PHY là một chuỗi gọi xuống. Ở R4.x gốc, EthTrcv gọi thẳng <code>Eth_ReadMii</code>. Các bản SWS mới hơn đưa đường này qua EthIf (<code>EthIf_ReadMii</code>/<code>EthIf_WriteMii</code>), để EthTrcv không cần biết controller nào giữ bus MDIO. Dự án dùng đường qua EthIf. EthIf bản tối giản chỉ chuyển tiếp nguyên tham số; chữ ký của nó giống <code>Eth_ReadMii</code> (có <code>CtrlIdx</code> và địa chỉ MII).</p>
+  <div class="demo">
+    <div class="demo-title">Hoạt hình: một API EthTrcv đi xuống tới dây MDIO</div>
+    <div class="controls">
+      <label>API <select id="m-api">
+        <option value="link">EthTrcv_GetLinkState(0, &amp;ls)</option>
+        <option value="baud">EthTrcv_GetBaudRate(0, &amp;br)</option>
+        <option value="down">EthTrcv_SetTransceiverMode(0, DOWN)</option>
+        <option value="an">EthTrcv_StartAutoNegotiation(0)</option>
+      </select></label>
+      <button id="m-next">Bước tiếp ›</button>
+      <button class="primary" id="m-play">▶ Chạy hết</button>
+      <button id="m-reset">↺ Làm lại</button>
+    </div>
+    <div class="layers" id="m-layers">
+      <div class="L"><b>EthTrcv</b><span class="d">–</span></div>
+      <div class="L"><b>EthIf (tối giản)</b><span class="d">–</span></div>
+      <div class="L"><b>Eth (MCAL)</b><span class="d">–</span></div>
+      <div class="L"><b>MACMIIAR / MACMIIDR</b><span class="d">–</span></div>
+      <div class="L"><b>MDC / MDIO</b><span class="d">–</span></div>
+      <div class="L"><b>LAN8720A (MII 1)</b><span class="d">–</span></div>
+    </div>
+    <div class="mdio" id="m-frame"></div>
+    <div class="caption" id="m-cap">Chọn API rồi bấm <b>Bước tiếp</b>. Mỗi lượt MDIO mất khoảng 39 µs (64 bit ở MDC ≈ 1,65 MHz).</div>
+  </div>
+  <div class="card note tight">Chú ý số lượt MDIO. <code>EthTrcv_GetLinkState</code> đọc BSR <b>hai lần</b> vì bit link là latched-low (bài 1, 2). <code>EthTrcv_SetTransceiverMode(DOWN)</code> là đọc rồi ghi hai lần. Mỗi lượt chỉ vài chục micro giây, nên gọi định kỳ vài trăm mili giây là nhẹ.</div>
+
+  <!-- ============ 3 ============ -->
+  <h2 id="api">3. API và thanh ghi LAN8720A</h2>
+  <p>Các API theo AUTOSAR R4.4 (SWS Ethernet Transceiver Driver), bản rút gọn không có wakeup và chẩn đoán cáp:</p>
+  <table>
+    <tr><th>API</th><th>Thanh ghi LAN8720A</th><th>Ghi chú</th></tr>
+    <tr><td><code>EthTrcv_Init(&amp;EthTrcv_Config)</code></td><td>ID1, ID2, BCR</td><td>Kiểm tra ID (0x0007 / 0xC0Fx), bật AN nếu đang tắt. Không reset PHY (tùy chọn <code>ETHTRCV_RESET_ON_INIT</code>), để không làm rớt link đang tốt</td></tr>
+    <tr><td><code>EthTrcv_SetTransceiverMode(Idx, Mode)</code></td><td>BCR bit 11 (PDN), bit 12 (ANEN)</td><td>DOWN: xóa ANEN rồi đặt PDN. ACTIVE: xóa PDN, bật lại AN. Đã ở chế độ đó thì không ghi gì</td></tr>
+    <tr><td><code>EthTrcv_GetTransceiverMode(Idx, &amp;Mode)</code></td><td>BCR bit 11</td><td>Đọc từ PHY, không dùng biến nhớ</td></tr>
+    <tr><td><code>EthTrcv_StartAutoNegotiation(Idx)</code></td><td>BCR bit 12 + bit 9</td><td>Bit 9 (restart AN) tự xóa khi PHY bắt đầu thương lượng</td></tr>
+    <tr><td><code>EthTrcv_GetLinkState(Idx, &amp;Ls)</code></td><td>BSR bit 2, đọc 2 lần</td><td><code>ETHTRCV_LINK_STATE_DOWN</code> / <code>ACTIVE</code></td></tr>
+    <tr><td><code>EthTrcv_GetBaudRate(Idx, &amp;Br)</code></td><td>PHYSCSR [4:2] (AN bật) hoặc BCR bit 13 (AN tắt)</td><td>Trả <code>E_NOT_OK</code> nếu AN chưa xong (PHYSCSR bit 12 = 0)</td></tr>
+    <tr><td><code>EthTrcv_GetDuplexMode(Idx, &amp;Dm)</code></td><td>PHYSCSR [4:2] hoặc BCR bit 8</td><td>Như trên</td></tr>
+    <tr><td><code>EthTrcv_MainFunction()</code></td><td>BSR</td><td>Chỉ cập nhật trạng thái lưu tạm và đếm số lần link đổi, không báo lên</td></tr>
+  </table>
+  <div class="card warn tight"><b>Thanh ghi 31 (PHYSCSR) là riêng của LAN8720A.</b> Đây chính là phần "biết về linh kiện" mà EthTrcv gói lại. Một PHY khác báo tốc độ ở thanh ghi khác, nên mỗi PHY cần EthTrcv riêng (hoặc một EthTrcv cấu hình được), còn API phía trên giữ nguyên.</div>
+
+  <!-- ============ 4 ============ -->
+  <h2 id="che-do">4. Chế độ DOWN / ACTIVE</h2>
+  <p><code>ETHTRCV_MODE_DOWN</code> đưa PHY vào power down (BCR bit 11 = 1): phần tương tự tắt, không có link, tiêu thụ ít điện. Bus MDIO vẫn hoạt động, nên vẫn ra lệnh bật lại được. Datasheet LAN8720A có ghi chú: phải xóa ANEN (bit 12) trước khi đặt Power Down. Vì vậy EthTrcv ghi BCR hai bước.</p>
+  <p>Thứ tự với controller rất quan trọng. Trên module LAN8720A phổ biến, clock RMII 50 MHz do PHY tạo ra (từ thạch anh 25 MHz) và cấp cho STM32 qua chân REF_CLK. Khi PHY power down, clock này có thể ngừng. Nếu MAC/DMA còn đang chạy mà mất clock thì trạng thái của chúng không xác định. Nên:</p>
+  <ul>
+    <li><b>Xuống:</b> <code>Eth_SetControllerMode(DOWN)</code> trước, <code>EthTrcv_SetTransceiverMode(DOWN)</code> sau.</li>
+    <li><b>Lên:</b> <code>EthTrcv_SetTransceiverMode(ACTIVE)</code> trước, <code>Eth_SetControllerMode(ACTIVE)</code> sau.</li>
+  </ul>
+  <p>Trong AUTOSAR, EthSM (bài 11) là module ra lệnh theo thứ tự này, thông qua EthIf. Ở bài 9, module bài học làm thay.</p>
+  <div class="demo">
+    <div class="demo-title">Mô phỏng: controller, transceiver và dây cáp</div>
+    <div class="boards">
+      <div class="box" id="b-mac"><h5>Eth controller (MAC)</h5>
+        <div class="kv"><span>mode</span><span id="v-cm">DOWN</span></div>
+        <div class="kv"><span>MACCR.TE/RE</span><span id="v-te">0 / 0</span></div>
+        <div class="kv"><span>REF_CLK</span><span id="v-clk">có</span></div>
+      </div>
+      <div class="box" id="b-phy"><h5>LAN8720A (EthTrcv)</h5>
+        <div class="kv"><span>BCR.PDN / ANEN</span><span id="v-pdn">0 / 1</span></div>
+        <div class="kv"><span>BSR.link</span><span id="v-link">0</span></div>
+        <div class="kv"><span>PHYSCSR.autodone</span><span id="v-ad">0</span></div>
+      </div>
+      <div class="box" id="b-sw"><h5>Switch</h5>
+        <div class="kv"><span>cáp</span><span id="v-cab">cắm</span></div>
+        <div class="kv"><span>GetLinkState()</span><span id="v-gls">DOWN</span></div>
+        <div class="kv"><span>frame qua được</span><span id="v-fr">không</span></div>
+      </div>
+    </div>
+    <div class="wire" id="v-wire"></div>
+    <div class="controls">
+      <button data-c="t-up">EthTrcv_SetTransceiverMode(ACTIVE)</button>
+      <button data-c="t-down">EthTrcv_SetTransceiverMode(DOWN)</button>
+      <button data-c="c-up">Eth_SetControllerMode(ACTIVE)</button>
+      <button data-c="c-down">Eth_SetControllerMode(DOWN)</button>
+      <button data-c="an">EthTrcv_StartAutoNegotiation</button>
+      <button data-c="cable">Rút / cắm cáp</button>
+      <button id="v-reset">↺ Làm lại</button>
+    </div>
+    <div class="alert" id="v-alert"></div>
+    <div class="log" id="v-log"></div>
+    <div class="caption" id="v-cap">Bắt đầu: PHY đang ACTIVE và tự thương lượng, controller DOWN. Thử làm đúng thứ tự lên/xuống, rồi thử làm sai.</div>
+  </div>
+
+  <!-- ============ 5 ============ -->
+  <h2 id="baud">5. Tốc độ và duplex</h2>
+  <p>Khi auto-negotiation xong, LAN8720A chốt kết quả vào PHYSCSR: bit 12 (AUTODONE) = 1 và ba bit [4:2] cho biết tốc độ và duplex. Khi AN tắt, tốc độ là giá trị ép cứng trong BCR (bit 13: 100M, bit 8: full duplex). <code>EthTrcv_GetBaudRate</code> và <code>EthTrcv_GetDuplexMode</code> chọn nguồn đúng theo bit ANEN.</p>
+  <div class="demo">
+    <div class="demo-title">Bộ giải mã: EthTrcv_GetBaudRate / GetDuplexMode trả gì?</div>
+    <div class="controls">
+      <label>PHYSCSR <input class="mono" id="p-val" value="0x1058" size="8"></label>
+      <button data-p="0x1058">100M full (đo trên mạch)</button>
+      <button data-p="0x1048">100M half</button>
+      <button data-p="0x1054">10M full</button>
+      <button data-p="0x1044">10M half</button>
+      <button data-p="0x0040">AN chưa xong</button>
+      <label><input type="checkbox" id="p-anen" checked> BCR.ANEN = 1</label>
+      <label><input type="checkbox" id="p-s100" checked> BCR bit 13 (100M)</label>
+      <label><input type="checkbox" id="p-fd" checked> BCR bit 8 (full)</label>
+    </div>
+    <div class="bits16" id="p-bits"></div>
+    <div class="res">
+      <div>Nguồn dữ liệu<b id="p-src">–</b></div>
+      <div>EthTrcv_GetBaudRate<b id="p-br">–</b></div>
+      <div>EthTrcv_GetDuplexMode<b id="p-dm">–</b></div>
+      <div>Gọi Eth_Stm32_SetSpeedDuplex với<b id="p-mac">–</b></div>
+    </div>
+    <div class="caption" id="p-cap">Bấm vào từng bit để bật/tắt. Bit viền vàng là bit EthTrcv đọc.</div>
+  </div>
+  <p>Kết quả này phải được đưa sang MAC. Như bài 8 đã nói, SWS R4.x không có API chuẩn cho việc đó, nên tầng trên gọi hàm riêng <code>Eth_Stm32_SetSpeedDuplex(Ctrl, BaudRate, DuplexMode)</code>. Hàm nhận luôn kiểu enum của EthTrcv, nên chỉ cần chuyển tiếp kết quả.</p>
+
+  <!-- ============ 6 ============ -->
+  <h2 id="link-chg">6. Khi link thay đổi</h2>
+  <p>EthTrcv <b>không tự báo</b> khi link đổi. Trong AUTOSAR, EthIf hỏi <code>EthTrcv_GetLinkState</code> định kỳ (ở các bản SWS mới là trong <code>EthIf_MainFunctionState</code>; chu kỳ hỏi được cấu hình bằng số lần gọi main function). Thấy thay đổi thì EthIf gọi <code>EthSM_TrcvLinkStateChg(NetworkHandle, LinkState)</code>. EthSM quyết định mạng đang ONLINE hay tạm ngưng, rồi báo cho TcpIp và ComM. Bài 11 sẽ viết EthSM.</p>
+  <p>Ở bài 9, <code>L09_PollLink()</code> đóng vai EthIf: cứ 100 ms hỏi link. Khi link lên, nó hỏi baud rate và duplex rồi chỉnh MAC. Việc chỉnh MAC không có trong chuỗi chuẩn; ở bài 10 nó sẽ được đặt trong EthIf, ngay trước khi báo EthSM.</p>
+  <div class="demo">
+    <div class="demo-title">Chuỗi sự kiện: rút cáp và cắm lại</div>
+    <div class="controls">
+      <button id="q-unplug">Rút cáp</button>
+      <button id="q-plug">Cắm cáp</button>
+      <button id="q-reset">↺ Làm lại</button>
+    </div>
+    <div class="svg-scroll"><svg class="seq" id="q-svg" viewBox="0 0 780 330" width="100%"></svg></div>
+    <div class="caption" id="q-cap">Bấm <b>Rút cáp</b>. Các mũi tên cam là phần bài 9 làm thật trên mạch; mũi tên tím là phần của bài 10–11.</div>
+  </div>
+
+  <!-- ============ 7 ============ -->
+  <h2 id="cau-hinh">7. Cấu hình EthTrcv</h2>
+  <p>Giống Eth, cấu hình EthTrcv là "file sinh ra" (<code>EthTrcv_Cfg.h</code>, <code>EthTrcv_Cfg.c</code>). Trong SWS, các tham số nằm trong container <code>EthTrcvConfig</code>, mỗi transceiver một bản: chỉ số transceiver, controller mà nó gắn vào, địa chỉ MII, có dùng auto-negotiation không, tốc độ và duplex khi ép cứng. Tên ECUC chính xác khác nhau giữa các bản SWS, nên dự án dùng tên trường C dễ đọc:</p>
+<pre><code><span style="color:#7f8ea8">/* EthTrcv_Cfg.c */</span>
+{
+  .CtrlIdx        = EthConf_EthCtrlConfig_EthCtrl0, <span style="color:#7f8ea8">/* bus MDIO cua controller 0      */</span>
+  .MiiIdx         = 1U,                             <span style="color:#7f8ea8">/* LAN8720A cua mach o dia chi 1  */</span>
+  .AutoNegEnabled = TRUE,
+  .BaudRate       = ETHTRCV_BAUD_RATE_100MBIT,      <span style="color:#7f8ea8">/* chi dung khi tat AN            */</span>
+  .DuplexMode     = ETHTRCV_DUPLEX_MODE_FULL,
+}</code></pre>
+  <p>Địa chỉ MII là cấu hình tĩnh, không quét như driver BSP. Trong ECU thật, sơ đồ mạch cố định nên địa chỉ PHY cũng cố định; quét tốn thời gian khởi động và có thể nhầm khi có nhiều PHY trên một bus MDIO. Để chắc là đúng chip, <code>EthTrcv_Init</code> đọc ID1/ID2 và từ chối nếu không phải LAN8720A (hoặc LAN8742A).</p>
+
+  <!-- ============ 8 ============ -->
+  <h2 id="autosar">8. Liên hệ AUTOSAR</h2>
+  <ul>
+    <li>Phiên bản: <b>AUTOSAR R4.4</b> SWS Ethernet Transceiver Driver, rút gọn. Không có wakeup (<code>EthTrcv_SetTransceiverWakeupMode</code>...), không chẩn đoán cáp, không chế độ test.</li>
+    <li>Đường MII đi qua <code>EthIf_ReadMii</code>/<code>EthIf_WriteMii</code> của EthIf tối giản. Chữ ký giữ giống <code>Eth_ReadMii</code>; nếu bản SWS bạn dùng khác, chỉ cần sửa EthIf, EthTrcv gần như không đổi.</li>
+    <li><code>EthTrcv_Init</code> không đổi chế độ nguồn của PHY. Ai muốn ACTIVE thì gọi <code>EthTrcv_SetTransceiverMode</code>.</li>
+    <li>API riêng: <code>EthTrcv_Lan8720_GetDiag()</code> trả ID, giá trị thanh ghi đọc gần nhất, số lần link đổi, số lỗi MDIO.</li>
+    <li>Các bài sau: EthIf đầy đủ (bài 10) sẽ gọi EthTrcv theo cấu hình; EthSM (bài 11) điều khiển thứ tự DOWN/ACTIVE và phản ứng với link.</li>
+  </ul>
+
+  <!-- ============ 9 ============ -->
+  <h2 id="bai-tap">9. Bài tập trên mạch</h2>
+  <p>Đánh dấu các mục khi làm xong. Tiến độ được lưu trong trình duyệt và hiện trên trang lộ trình.</p>
+  <div class="card note tight">Đặt <code>LESSON_ID 9</code>. Code ở <code>App/Lessons/L09_EthTrcv/l09_ethtrcv.c</code>, lệnh bằng <code>l09_cmd</code>. lwIP không chạy. Để có lưu lượng ổn định, trên PC chạy <code>python tools/lesson08_udp.py send --to 192.168.0.255 --count 0 --rate 20</code> (20 gói broadcast mỗi giây; bài 9 đếm vào <code>l09_rx_fps</code>).</div>
+
+  <div class="card exercise">
+    <h3 data-num="9.1">EthTrcv thay driver BSP</h3>
+    <p>Thêm <code>l09_init_eth</code>, <code>l09_init_trcv</code>, <code>l09_phy_id1</code>, <code>l09_phy_id2</code>, <code>l09_link</code>, <code>l09_baud</code>, <code>l09_duplex</code>, <code>l09_mac_100m</code>, <code>l09_mac_fd</code> vào Live Expressions.</p>
+    <label class="check"><input type="checkbox" id="e91a"><span><code>l09_init_trcv = 1</code>, <code>l09_phy_id1 = 0x0007</code>, <code>l09_phy_id2 = 0xC0F1</code> (hoặc 0xC0Fx khác)</span></label>
+    <label class="check"><input type="checkbox" id="e91b"><span><code>l09_link = 1</code>, <code>l09_baud = 1</code>, <code>l09_duplex = 1</code>, và MAC khớp: <code>l09_mac_100m = 1</code>, <code>l09_mac_fd = 1</code>, <code>l09_mismatch = 0</code></span></label>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="9.2">Đổi tốc độ, MAC tự theo</h3>
+    <p>Chạy script gửi broadcast. Ghi <code>l09_cmd = 4</code>: PHY chỉ quảng bá 10 Mbit/s và thương lượng lại. Chờ link lên, rồi ghi <code>l09_cmd = 5</code> để trả lại như cũ.</p>
+    <label class="check"><input type="checkbox" id="e92a"><span>Sau lệnh 4: <code>l09_baud = 0</code>, <code>l09_mac_100m = 0</code>, <code>l09_mac_reconfigs</code> tăng, <code>l09_rx_fps</code> vẫn khoảng 20</span></label>
+    <label class="check"><input type="checkbox" id="e92b"><span>Ghi lại <code>l09_an_ms</code>: auto-negotiation mất bao lâu? (thường cỡ 1,5–3 giây; hãy tự đo)</span></label>
+    <details><summary>Câu hỏi: vì sao link phải rớt rồi lên lại?</summary><p>Thương lượng lại nghĩa là PHY ngừng truyền dữ liệu, gửi lại chuỗi xung FLP với ANAR mới (bài 2), chờ switch trả lời. Trong lúc đó không có link. <code>L09_PollLink()</code> thấy DOWN rồi ACTIVE, và ở lần ACTIVE nó hỏi lại tốc độ.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="9.3">Thí nghiệm: MAC sai tốc độ</h3>
+    <p>Đang 100M, ghi <code>l09_cmd = 6</code>: tắt <code>l09_auto_follow</code> và ép MAC xuống 10M trong khi PHY vẫn 100M. Quan sát vài giây, rồi ghi <code>l09_cmd = 7</code>.</p>
+    <label class="check"><input type="checkbox" id="e93a"><span>Sau lệnh 6: <code>l09_mismatch = 1</code>, <code>l09_rx_fps</code> tụt về 0 (hoặc <code>l09_rx_errors</code> tăng), dù <code>l09_link</code> vẫn = 1</span></label>
+    <label class="check"><input type="checkbox" id="e93b"><span>Sau lệnh 7: <code>l09_mismatch = 0</code>, <code>l09_rx_fps</code> trở lại khoảng 20</span></label>
+    <details><summary>Ý nghĩa</summary><p>Link vật lý vẫn tốt: PHY và switch vẫn nói chuyện với nhau ở 100M. Hỏng là đoạn RMII giữa PHY và MAC, vì MAC lấy mẫu sai nhịp. Đây là lý do mỗi lần link lên phải hỏi lại tốc độ, và là lý do driver cần <code>Eth_Stm32_SetSpeedDuplex</code>. Kết quả cụ thể (không nhận gì hay nhận frame lỗi) phụ thuộc phần cứng, hãy ghi lại điều bạn thấy.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="9.4">Tự giải mã PHYSCSR</h3>
+    <p>Điền <code>L09_DecodePhyscsr()</code> trong <code>l09_ethtrcv.c</code>. Mỗi khi link lên, bài học so kết quả của bạn với <code>EthTrcv_GetBaudRate</code>/<code>GetDuplexMode</code>. Dùng lệnh 4 rồi 5 để thử cả 10M và 100M.</p>
+    <label class="check"><input type="checkbox" id="e94a"><span>Trước khi sửa: mỗi lần link lên <code>l09_dec_bad</code> tăng</span></label>
+    <label class="check"><input type="checkbox" id="e94b"><span>Sau khi sửa: <code>l09_dec_ok</code> tăng ở cả 10M lẫn 100M</span></label>
+    <details><summary>Lời giải (chỉ mở khi đã tự thử)</summary>
+<pre><code>static Std_ReturnType L09_DecodePhyscsr(uint16_t physcsr, EthTrcv_BaudRateType *baud, EthTrcv_DuplexModeType *dup)
+{
+  if ((physcsr &amp; ETHTRCV_PHYSCSR_AUTODONE) == 0U) return E_NOT_OK;
+  switch ((physcsr &gt;&gt; 2) &amp; 0x7U)
+  {
+    case 1U: *baud = ETHTRCV_BAUD_RATE_10MBIT;  *dup = ETHTRCV_DUPLEX_MODE_HALF; return E_OK;
+    case 5U: *baud = ETHTRCV_BAUD_RATE_10MBIT;  *dup = ETHTRCV_DUPLEX_MODE_FULL; return E_OK;
+    case 2U: *baud = ETHTRCV_BAUD_RATE_100MBIT; *dup = ETHTRCV_DUPLEX_MODE_HALF; return E_OK;
+    case 6U: *baud = ETHTRCV_BAUD_RATE_100MBIT; *dup = ETHTRCV_DUPLEX_MODE_FULL; return E_OK;
+    default: return E_NOT_OK;
+  }
+}</code></pre>
+      <p>Cũng có thể giải mã theo từng bit: bit 3 = 100M, bit 2 = 10M, bit 4 = full duplex. Dùng <code>switch</code> trên cả ba bit giúp loại các mã không hợp lệ (ví dụ 000 hay 111).</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="9.5">DOWN và ACTIVE</h3>
+    <p>Ghi <code>l09_cmd = 2</code> (controller DOWN rồi PHY DOWN). Nhìn đèn LED trên đầu RJ45 và switch. Sau đó ghi <code>l09_cmd = 3</code>.</p>
+    <label class="check"><input type="checkbox" id="e95a"><span>Sau lệnh 2: <code>l09_trcv_mode = 0</code>, <code>l09_eth_mode = 0</code>, <code>l09_link = 0</code>, <code>l09_bcr</code> có bit 11 = 1 (ví dụ <code>0x0800</code> cộng các bit tốc độ); đèn link tắt</span></label>
+    <label class="check"><input type="checkbox" id="e95b"><span>Sau lệnh 3: link lên lại, <code>l09_an_ms</code> cho biết thời gian từ lệnh tới lúc link lên, MAC được đồng bộ lại</span></label>
+    <details><summary>Câu hỏi: nếu đảo thứ tự lệnh 2 (PHY DOWN trước, controller sau) thì sao?</summary><p>Trên module mà REF_CLK do PHY tạo ra, MAC/DMA có thể mất clock trong lúc vẫn bật. Thường thì không hỏng gì ngay, nhưng trạng thái MAC/DMA không còn đáng tin. AUTOSAR tránh rủi ro này bằng thứ tự do EthSM quản lý. Bạn có thể thử: sau đó gọi lệnh 3 và xem <code>l09_rx_fps</code> có trở lại bình thường không. Nếu không, cần <code>Eth_Init</code> lại (reset board).</p></details>
+  </div>
+
+  <!-- ============ 10 ============ -->
+  <h2 id="trac-nghiem">10. Tự kiểm tra</h2>
+  <div class="card quiz" id="quiz"></div>
+
+  <footer>Bài trước: <a href="lesson08-eth-driver.html">Bài 8 · Eth Driver (MCAL)</a> · Bài sau: <a href="lesson10-ethif.html">Bài 10 · EthIf</a> · <a href="index.html">Về lộ trình</a></footer>
+</main>
+</div>
+
+<script src="assets/common.js?v=3"></script>
+<script>
+const $ = s => document.querySelector(s);
+const logTo = (el, cls, txt) => { const d = document.createElement('div'); d.className = cls; d.textContent = txt; el.appendChild(d); el.scrollTop = el.scrollHeight; };
+
+/* =========================================================
+   2. Duong MII qua cac tang
+   ========================================================= */
+(() => {
+  const CR = 0x10;              /* Div102 cho HCLK 168 MHz */
+  const REGN = { 0: 'BCR', 1: 'BSR', 31: 'PHYSCSR' };
+  const miiar = (reg, w) => (1 << 11) | (reg << 6) | CR | (w ? 2 : 0) | 1;
+  /* Moi API = danh sach luot MDIO */
+  const OPS = {
+    link: { name: 'EthTrcv_GetLinkState(0, &ls)', ops: [['r', 1, 0x7829, 'lần 1: bit link (latched-low) có thể = 0 nếu link từng rớt'], ['r', 1, 0x782D, 'lần 2: trạng thái hiện tại, bit 2 = 1']], ret: 'ls = ETHTRCV_LINK_STATE_ACTIVE, E_OK' },
+    baud: { name: 'EthTrcv_GetBaudRate(0, &br)', ops: [['r', 0, 0x3100, 'BCR: ANEN = 1, vậy phải xem PHYSCSR'], ['r', 31, 0x1058, 'PHYSCSR: AUTODONE = 1, [4:2] = 110']], ret: 'br = ETHTRCV_BAUD_RATE_100MBIT, E_OK' },
+    down: { name: 'EthTrcv_SetTransceiverMode(0, DOWN)', ops: [['r', 0, 0x3100, 'BCR hiện tại: ANEN = 1, PDN = 0'], ['w', 0, 0x2100, 'bước 1: xóa ANEN (bit 12)'], ['w', 0, 0x2900, 'bước 2: đặt PDN (bit 11)']], ret: 'E_OK; PHY tắt, link rớt' },
+    an: { name: 'EthTrcv_StartAutoNegotiation(0)', ops: [['r', 0, 0x3100, 'BCR hiện tại'], ['w', 0, 0x3300, 'đặt ANEN + RESTART_AN (bit 9, tự xóa)']], ret: 'E_OK; link rớt ~2 s rồi lên lại' },
+  };
+  let api, steps, cur;
+  function build() {
+    api = OPS[$('#m-api').value];
+    steps = [];
+    steps.push({ L: 0, d: api.name, cap: `Tầng trên (bài 9: <code>L09_PollLink</code>; về sau: EthIf) gọi <b>${api.name}</b>. EthTrcv biết PHY là LAN8720A ở địa chỉ MII 1 (từ cấu hình) và biết cần đọc/ghi thanh ghi nào.` });
+    api.ops.forEach(([rw, reg, val, why], k) => {
+      const nm = REGN[reg];
+      const call = rw === 'r' ? `EthIf_ReadMii(0, 1, ${reg}, &v)` : `EthIf_WriteMii(0, 1, ${reg}, ${hex(val)})`;
+      steps.push({ L: 1, d: call, cap: `Lượt MDIO ${k + 1}/${api.ops.length}: EthTrcv gọi <b>${call.split('(')[0]}</b>. EthIf tối giản chuyển tiếp nguyên tham số.` });
+      steps.push({ L: 2, d: call.replace('EthIf_', 'Eth_'), cap: `Eth kiểm tra module đã INIT, <code>EnableMii</code> = TRUE, địa chỉ và số thanh ghi ≤ 31, rồi chờ MB = 0.` });
+      const a = miiar(reg, rw === 'w');
+      steps.push({ L: 3, d: (rw === 'w' ? `MACMIIDR = ${hex(val)}; ` : '') + `MACMIIAR = ${hex(a)}  (PA=1, MR=${reg}, CR=Div102, MW=${rw === 'w' ? 1 : 0}, MB=1)`, cap: rw === 'w' ? 'Ghi: đặt dữ liệu vào <b>MACMIIDR trước</b>, rồi ghi MACMIIAR với MW = 1 và MB = 1. Phần cứng bắt đầu phát khung.' : 'Đọc: ghi MACMIIAR với MW = 0 và MB = 1. Giữ nguyên CR (bộ chia MDC) đã đặt trong Eth_Init.', frame: [rw, reg, val] });
+      steps.push({ L: 4, d: `32 bit preamble + 01 ${rw === 'r' ? '10' : '01'} 00001 ${bin(reg, 5)} TA + 16 bit dữ liệu ≈ 39 µs`, cap: 'Khối MDIO trong MAC tự phát khung trên PC1 (MDC) và PA2 (MDIO). CPU chỉ ngồi chờ MB về 0.', frame: [rw, reg, val] });
+      steps.push({ L: 5, d: `${nm} ${rw === 'r' ? '→ trả ' : '← ghi '}${hex(val)} · ${why}`, cap: `LAN8720A ${rw === 'r' ? 'lái 16 bit dữ liệu sau TA' : 'nhận 16 bit và cập nhật thanh ghi'}: ${why}.`, frame: [rw, reg, val] });
+      steps.push({ L: -1, ret: true, d: rw === 'r' ? `v = ${hex(val)} (MACMIIDR) → E_OK` : 'E_OK', cap: rw === 'r' ? `MB về 0. Eth đọc MACMIIDR = ${hex(val)}, trả E_OK ngược lên EthIf rồi EthTrcv.` : 'MB về 0: ghi xong, E_OK đi ngược lên.' });
+    });
+    steps.push({ L: 0, ret: true, d: api.ret, cap: `EthTrcv đổi các giá trị thô thành kết quả theo kiểu chuẩn AUTOSAR: <b>${api.ret}</b>. Tầng trên không cần biết thanh ghi nào đã được dùng.` });
+    cur = -1; show();
+  }
+  function show() {
+    const rows = [...document.querySelectorAll('#m-layers .L')];
+    rows.forEach(r => { r.classList.remove('on', 'ret'); r.querySelector('.d').textContent = '–'; });
+    if (cur < 0) { $('#m-frame').innerHTML = ''; $('#m-cap').innerHTML = 'Chọn API rồi bấm <b>Bước tiếp</b>. Mỗi lượt MDIO mất khoảng 39 µs (64 bit ở MDC ≈ 1,65 MHz).'; $('#m-next').disabled = false; return; }
+    const s = steps[cur];
+    /* hien cac tang tu 0 toi tang hien tai cua luot dang chay */
+    let start = cur; while (start > 0 && steps[start].L !== 1 && steps[start].L !== 0) start--;
+    for (let k = start; k <= cur; k++) { const t = steps[k]; if (t.L >= 0) rows[t.L].querySelector('.d').textContent = t.d; }
+    if (start > 0) rows[0].querySelector('.d').textContent = api.name;
+    if (s.ret && s.L === -1) { [0, 1, 2].forEach(i => rows[i].classList.add('ret')); rows[2].querySelector('.d').textContent = s.d; }
+    else if (s.ret) { rows[0].classList.add('ret'); rows[0].querySelector('.d').textContent = s.d; }
+    else rows[s.L].classList.add('on');
+    if (s.frame) {
+      const [rw, reg, val] = s.frame;
+      $('#m-frame').innerHTML = `<span>PRE<small>32 × 1</small></span><span>01<small>ST</small></span><span class="k">${rw === 'r' ? '10' : '01'}<small>OP ${rw === 'r' ? 'đọc' : 'ghi'}</small></span><span>00001<small>PHYAD</small></span><span class="k">${bin(reg, 5)}<small>REGAD ${reg}</small></span><span>${rw === 'r' ? 'Z0' : '10'}<small>TA</small></span><span class="k">${bin(val, 16)}<small>DATA ${hex(val)} · ${rw === 'r' ? 'PHY lái' : 'MAC lái'}</small></span>`;
+    }
+    $('#m-cap').innerHTML = s.cap;
+    $('#m-next').disabled = cur >= steps.length - 1;
+  }
+  let playing = false;
+  $('#m-api').onchange = () => { playing = false; build(); };
+  $('#m-next').onclick = () => { if (cur < steps.length - 1) { cur++; show(); } };
+  $('#m-reset').onclick = () => { playing = false; cur = -1; show(); };
+  $('#m-play').onclick = async () => { if (playing) return; playing = true; cur = -1; for (let i = 0; i < steps.length && playing; i++) { cur = i; show(); await sleep(1500); } playing = false; };
+  build();
+})();
+
+/* =========================================================
+   4. Che do DOWN / ACTIVE
+   ========================================================= */
+(() => {
+  let S, timer = null;
+  const log = $('#v-log');
+  function reset() {
+    clearTimeout(timer);
+    S = { cm: 'DOWN', pdn: 0, anen: 1, cable: true, an: 'neg', link: 0, ad: 0, clkLost: false, broken: false };
+    log.innerHTML = '';
+    startAn(false);
+    draw();
+  }
+  function startAn(say = true) {
+    clearTimeout(timer);
+    S.link = 0; S.ad = 0;
+    if (S.pdn || !S.cable || !S.anen) { S.an = 'idle'; draw(); return; }
+    S.an = 'neg';
+    if (say) logTo(log, 'inf', '  PHY gửi xung FLP, thương lượng với switch...');
+    timer = setTimeout(() => { if (!S.pdn && S.cable) { S.an = 'done'; S.link = 1; S.ad = 1; logTo(log, 'ok', '  [PHY] AN xong: 100M full, BSR.link = 1'); draw(); } }, 2200);
+    draw();
+  }
+  function draw() {
+    const clk = !S.pdn;
+    $('#v-cm').textContent = S.cm;
+    $('#v-te').textContent = S.cm === 'ACTIVE' ? '1 / 1' : '0 / 0';
+    $('#v-clk').textContent = clk ? 'có' : 'mất (PHY power down)';
+    $('#v-pdn').textContent = `${S.pdn} / ${S.anen}`;
+    $('#v-link').textContent = S.link;
+    $('#v-ad').textContent = S.ad;
+    $('#v-cab').textContent = S.cable ? 'cắm' : 'rút';
+    $('#v-gls').textContent = S.link ? 'ACTIVE' : 'DOWN';
+    const flows = S.link && S.cm === 'ACTIVE' && !S.broken;
+    $('#v-fr').textContent = flows ? 'có' : 'không';
+    $('#b-mac').className = 'box ' + (S.broken ? 'r' : S.cm === 'ACTIVE' ? 'g' : '');
+    $('#b-phy').className = 'box ' + (S.pdn ? 'r' : S.link ? 'g' : 'a');
+    $('#b-sw').className = 'box ' + (flows ? 'g' : '');
+    $('#v-wire').className = 'wire ' + (S.link ? 'up' : S.an === 'neg' ? 'neg' : '');
+    const al = $('#v-alert');
+    if (S.broken) { al.className = 'alert r show'; al.innerHTML = '<b>Thứ tự sai:</b> controller đang ACTIVE khi PHY power down, MAC/DMA có thể đã mất REF_CLK. Trạng thái MAC/DMA không còn đáng tin. Cách an toàn: DOWN controller, ACTIVE PHY, rồi ACTIVE controller lại (trên mạch, nếu vẫn lỗi thì phải Eth_Init lại).'; }
+    else if (flows) { al.className = 'alert g show'; al.innerHTML = 'Link ACTIVE và controller ACTIVE: frame đi qua được. Đây là trạng thái EthSM gọi là ONLINE (bài 11).'; }
+    else al.className = 'alert';
+  }
+  const cap = h => $('#v-cap').innerHTML = h;
+  function cmd(c) {
+    if (c === 't-down') {
+      logTo(log, 'inf', '> EthTrcv_SetTransceiverMode(0, DOWN)');
+      if (S.pdn) { logTo(log, 'ok', '  E_OK (đã DOWN, không ghi gì)'); return draw(); }
+      logTo(log, 'inf', '  BCR: xóa ANEN, rồi đặt PDN'); S.anen = 0; S.pdn = 1; clearTimeout(timer); S.link = 0; S.ad = 0; S.an = 'idle';
+      if (S.cm === 'ACTIVE') { S.broken = true; logTo(log, 'bad', '  controller vẫn ACTIVE: có thể mất REF_CLK!'); cap('Sai thứ tự: PHY tắt khi MAC vẫn chạy. Đúng ra phải gọi <b>Eth_SetControllerMode(DOWN)</b> trước.'); }
+      else cap('Đúng thứ tự: controller đã DOWN, giờ PHY power down. Đèn link tắt, switch thấy cổng mất kết nối.');
+    } else if (c === 't-up') {
+      logTo(log, 'inf', '> EthTrcv_SetTransceiverMode(0, ACTIVE)');
+      if (!S.pdn) { logTo(log, 'ok', '  E_OK (đã ACTIVE, không ghi gì: không làm rớt link)'); cap('PHY đang ACTIVE: EthTrcv không ghi gì, để không khởi động lại auto-negotiation vô ích.'); return draw(); }
+      logTo(log, 'inf', '  BCR: xóa PDN, rồi ANEN + RESTART_AN'); S.pdn = 0; S.anen = 1; startAn();
+      cap('PHY bật lại và thương lượng từ đầu. REF_CLK có lại. Bây giờ mới nên bật controller.');
+    } else if (c === 'c-up') {
+      logTo(log, 'inf', '> Eth_SetControllerMode(0, ACTIVE)');
+      S.cm = 'ACTIVE';
+      if (S.pdn) { S.broken = true; logTo(log, 'bad', '  PHY đang power down: MAC bật khi có thể không có REF_CLK'); cap('Sai thứ tự: bật MAC khi PHY còn tắt. Đúng ra phải ACTIVE transceiver trước.'); }
+      else { if (S.broken) S.broken = false; logTo(log, 'ok', '  E_OK'); cap('Controller ACTIVE. Nếu link đã lên thì frame bắt đầu đi qua.'); }
+    } else if (c === 'c-down') {
+      logTo(log, 'inf', '> Eth_SetControllerMode(0, DOWN)'); S.cm = 'DOWN'; S.broken = false; logTo(log, 'ok', '  E_OK');
+      cap('Controller DOWN. Link vật lý vẫn có thể ACTIVE: switch vẫn thấy cổng sáng đèn, chỉ là board không gửi nhận.');
+    } else if (c === 'an') {
+      logTo(log, 'inf', '> EthTrcv_StartAutoNegotiation(0)');
+      if (S.pdn) { logTo(log, 'bad', '  PHY đang power down: ghi BCR được nhưng không có link'); S.anen = 1; cap('PHY đang DOWN nên không thương lượng được. Phải ACTIVE trước.'); return draw(); }
+      S.anen = 1; startAn(); cap('Link rớt ngay và PHY thương lượng lại (khoảng 2 giây trong mô phỏng; trên mạch hãy đo bằng <code>l09_an_ms</code>).');
+    } else if (c === 'cable') {
+      S.cable = !S.cable; logTo(log, 'inf', S.cable ? '* cắm cáp' : '* rút cáp');
+      if (!S.cable) { clearTimeout(timer); S.link = 0; S.ad = 0; S.an = 'idle'; cap('Rút cáp: BSR.link về 0 (và bị chốt ở 0 cho tới lần đọc kế). Controller không biết gì cho tới khi ai đó hỏi <code>EthTrcv_GetLinkState</code>.'); }
+      else { startAn(); cap('Cắm cáp: PHY tự thương lượng (ANEN = 1), không cần phần mềm ra lệnh.'); }
+    }
+    draw();
+  }
+  document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => cmd(b.dataset.c));
+  $('#v-reset').onclick = () => { reset(); cap('Đã làm lại.'); };
+  reset();
+})();
+
+/* =========================================================
+   5. Giai ma PHYSCSR / BCR
+   ========================================================= */
+(() => {
+  const NM = { 12: 'AUTODONE', 4: 'FD', 3: '100', 2: '10' };
+  const bitsEl = $('#p-bits');
+  for (let b = 15; b >= 0; b--) bitsEl.insertAdjacentHTML('beforeend', `<div class="bit ${NM[b] ? 'hl' : ''}" data-b="${b}">0<small>${b}${NM[b] ? '·' + NM[b] : ''}</small></div>`);
+  function val() { return (parseInt($('#p-val').value, 16) || 0) & 0xFFFF; }
+  function render() {
+    const v = val();
+    bitsEl.querySelectorAll('.bit').forEach(el => { const b = +el.dataset.b, on = (v >> b) & 1; el.classList.toggle('on', !!on); el.firstChild.textContent = on; });
+    const anen = $('#p-anen').checked;
+    let br, dm, src, ok = true, why;
+    if (!anen) {
+      src = 'BCR (AN tắt, ép cứng)';
+      br = $('#p-s100').checked ? 'ETHTRCV_BAUD_RATE_100MBIT' : 'ETHTRCV_BAUD_RATE_10MBIT';
+      dm = $('#p-fd').checked ? 'ETHTRCV_DUPLEX_MODE_FULL' : 'ETHTRCV_DUPLEX_MODE_HALF';
+      why = 'AN tắt: EthTrcv không nhìn PHYSCSR mà lấy giá trị ép cứng trong BCR bit 13 và bit 8. Nhớ là switch phía bên kia vẫn có thể đang AN: dễ gây duplex mismatch (bài 2).';
+    } else {
+      src = 'PHYSCSR (AN bật)';
+      if (!((v >> 12) & 1)) { ok = false; why = 'AUTODONE = 0: auto-negotiation chưa xong, kết quả [4:2] chưa có nghĩa. EthTrcv trả <b>E_NOT_OK</b>; tầng trên hỏi lại ở chu kỳ sau.'; }
+      else {
+        const c = (v >> 2) & 7;
+        const T = { 1: ['10MBIT', 'HALF'], 5: ['10MBIT', 'FULL'], 2: ['100MBIT', 'HALF'], 6: ['100MBIT', 'FULL'] };
+        if (!T[c]) { ok = false; why = `[4:2] = ${bin(c, 3)} không phải mã hợp lệ: EthTrcv trả <b>E_NOT_OK</b>.`; }
+        else { br = 'ETHTRCV_BAUD_RATE_' + T[c][0]; dm = 'ETHTRCV_DUPLEX_MODE_' + T[c][1]; why = `AUTODONE = 1, [4:2] = ${bin(c, 3)}: bit 3 = 100M, bit 2 = 10M, bit 4 = full duplex.`; }
+      }
+    }
+    $('#p-src').textContent = src;
+    $('#p-br').textContent = ok ? br + ', E_OK' : 'E_NOT_OK';
+    $('#p-dm').textContent = ok ? dm + ', E_OK' : 'E_NOT_OK';
+    $('#p-mac').textContent = ok ? `FES = ${br.includes('100') ? 1 : 0}, DM = ${dm.includes('FULL') ? 1 : 0}` : '(chưa gọi: chờ chu kỳ sau)';
+    $('#p-br').style.color = $('#p-dm').style.color = ok ? 'var(--green)' : 'var(--red)';
+    $('#p-cap').innerHTML = why;
+  }
+  bitsEl.onclick = e => { const el = e.target.closest('.bit'); if (!el) return; $('#p-val').value = hex(val() ^ (1 << +el.dataset.b)); render(); };
+  document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { $('#p-val').value = b.dataset.p; $('#p-anen').checked = true; render(); });
+  ['#p-val', '#p-anen', '#p-s100', '#p-fd'].forEach(s => $(s).addEventListener('input', render));
+  render();
+})();
+
+/* =========================================================
+   6. Chuoi su kien khi link doi
+   ========================================================= */
+(() => {
+  const svg = $('#q-svg');
+  const LANES = [['LAN8720A', 60], ['EthTrcv', 185], ['EthIf / L09_PollLink', 330], ['Eth (MAC)', 480], ['EthSM (bài 11)', 610], ['TcpIp / ComM', 720]];
+  const X = Object.fromEntries(LANES.map(([n, x]) => [n.split(' ')[0], x]));
+  function base() {
+    svg.innerHTML = '';
+    LANES.forEach(([n, x]) => {
+      svg.appendChild(svgEl('rect', { x: x - 58, y: 8, width: 116, height: 26, rx: 6, fill: '#1d2638', stroke: '#2b3750' }));
+      svg.appendChild(svgEl('text', { x, y: 25, 'text-anchor': 'middle', fill: '#e4e9f3', 'font-size': 10.5 }, n));
+      svg.appendChild(svgEl('line', { x1: x, y1: 34, x2: x, y2: 322, stroke: '#2b3750', 'stroke-dasharray': '4 4' }));
+    });
+    const defs = svgEl('defs');
+    [['ah-a', '#ffb84d'], ['ah-v', '#b48cff'], ['ah-g', '#4cd69a']].forEach(([id, c]) => {
+      const m = svgEl('marker', { id, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' });
+      m.appendChild(svgEl('path', { d: 'M0,0 L10,5 L0,10 z', fill: c })); defs.appendChild(m);
+    });
+    svg.appendChild(defs);
+  }
+  function arrow(from, to, y, label, kind) {
+    const c = kind === 'v' ? '#b48cff' : kind === 'g' ? '#4cd69a' : '#ffb84d';
+    const x1 = X[from], x2 = X[to];
+    const g = svgEl('g', { opacity: 0 });
+    if (x1 === x2) {
+      g.appendChild(svgEl('path', { d: `M${x1},${y} h30 v14 h-28`, fill: 'none', stroke: c, 'stroke-width': 1.6, 'marker-end': `url(#ah-${kind})` }));
+      g.appendChild(svgEl('text', { x: x1 + 36, y: y + 11, fill: c, 'font-size': 11 }, label));
+    } else {
+      g.appendChild(svgEl('line', { x1, y1: y, x2: x2 + (x2 > x1 ? -4 : 4), y2: y, stroke: c, 'stroke-width': 1.6, 'marker-end': `url(#ah-${kind})` }));
+      g.appendChild(svgEl('text', { x: (x1 + x2) / 2, y: y - 5, 'text-anchor': 'middle', fill: c, 'font-size': 11 }, label));
+    }
+    svg.appendChild(g);
+    g.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 400, fill: 'forwards' });
+  }
+  const UNPLUG = [
+    ['LAN8720A', 'LAN8720A', 'BSR.link = 0 (chốt)', 'a', 'Cáp rút: PHY xóa bit link trong BSR và giữ ở 0 (latched-low). Chưa ai biết.'],
+    ['EthIf', 'EthTrcv', 'EthTrcv_GetLinkState()', 'a', 'Chu kỳ hỏi kế tiếp (100 ms ở bài 9): EthIf gọi <code>EthTrcv_GetLinkState</code>.'],
+    ['EthTrcv', 'LAN8720A', 'đọc BSR × 2 (qua EthIf→Eth)', 'a', 'EthTrcv đọc BSR hai lần qua đường MII ở mục 2.'],
+    ['EthTrcv', 'EthIf', 'ETHTRCV_LINK_STATE_DOWN', 'g', 'Kết quả DOWN. EthIf so với lần trước (ACTIVE): <b>có thay đổi</b>.'],
+    ['EthIf', 'EthSM', 'EthSM_TrcvLinkStateChg(net, DOWN)', 'v', 'EthIf báo EthSM. Từ đây là bài 11: EthSM chuyển trạng thái mạng sang tạm ngưng (ONHOLD).'],
+    ['EthSM', 'TcpIp', 'báo TcpIp / ComM', 'v', 'EthSM báo TcpIp (đặt chế độ ONHOLD: giữ địa chỉ IP nhưng không gửi) và ComM. Controller <b>vẫn ACTIVE</b>: chỉ dây cáp mất, không cần tắt MAC.'],
+  ];
+  const PLUG = [
+    ['LAN8720A', 'LAN8720A', 'AN xong, BSR.link = 1', 'a', 'Cắm cáp: PHY tự thương lượng (~2 s). Xong thì BSR.link = 1, PHYSCSR có kết quả.'],
+    ['EthIf', 'EthTrcv', 'EthTrcv_GetLinkState()', 'a', 'Chu kỳ hỏi kế tiếp thấy link ACTIVE: có thay đổi.'],
+    ['EthTrcv', 'EthIf', 'ETHTRCV_LINK_STATE_ACTIVE', 'g', 'Trước khi báo lên, cần chắc MAC chạy đúng tốc độ.'],
+    ['EthIf', 'EthTrcv', 'GetBaudRate / GetDuplexMode', 'a', 'Hỏi tốc độ và duplex đã thương lượng (PHYSCSR).'],
+    ['EthIf', 'Eth', 'Eth_Stm32_SetSpeedDuplex(100M, FULL)', 'a', 'Gọi hàm riêng của Eth: đổi MACCR.FES/DM. Bước này <b>ngoài chuẩn</b>; bài 9 làm trong <code>L09_PollLink</code>, bài 10 sẽ đặt trong EthIf.'],
+    ['EthIf', 'EthSM', 'EthSM_TrcvLinkStateChg(net, ACTIVE)', 'v', 'Báo EthSM: link lại có.'],
+    ['EthSM', 'TcpIp', 'báo TcpIp ONLINE / ComM', 'v', 'EthSM đưa mạng về ONLINE; TcpIp gửi nhận lại bình thường (bài 11–12).'],
+  ];
+  let token = 0;
+  async function play(seq) {
+    const my = ++token; base();
+    for (let i = 0; i < seq.length; i++) {
+      if (my !== token) return;
+      const [f, t, l, k, c] = seq[i];
+      arrow(f, t, 60 + i * 38, l, k);
+      $('#q-cap').innerHTML = c;
+      await sleep(1900);
+    }
+  }
+  $('#q-unplug').onclick = () => play(UNPLUG);
+  $('#q-plug').onclick = () => play(PLUG);
+  $('#q-reset').onclick = () => { token++; base(); $('#q-cap').innerHTML = 'Bấm <b>Rút cáp</b> hoặc <b>Cắm cáp</b>.'; };
+  base();
+})();
+
+/* =========================================================
+   10. Trac nghiem
+   ========================================================= */
+initQuiz('#quiz', [
+  ['Vì sao EthTrcv nằm ở tầng ECU Abstraction chứ không phải MCAL?', ['Vì nó chậm hơn', 'Vì nó phụ thuộc linh kiện PHY trên board, không phụ thuộc vi điều khiển', 'Vì nó dùng ngắt'], 1,
+    'Đổi PHY thì thay EthTrcv; đổi MCU thì thay Eth.'],
+  ['EthTrcv đọc thanh ghi PHY bằng cách nào trong dự án?', ['Ghi thẳng ETH->MACMIIAR', 'EthIf_ReadMii → Eth_ReadMii → MACMIIAR', 'Gọi HAL_ETH_ReadPHYRegister'], 1,
+    'Chỉ Eth (MCAL) được chạm thanh ghi của MCU.'],
+  ['Vì sao EthTrcv_GetLinkState đọc BSR hai lần?', ['Để chống nhiễu', 'Bit link là latched-low: lần 1 trả "có rớt từ lần trước không", lần 2 trả trạng thái hiện tại', 'Vì MDIO hay lỗi'], 1,
+    'Xem lại bài 1 và 2 về bit latched-low.'],
+  ['Thứ tự đúng khi đưa mạng xuống DOWN?', ['PHY DOWN trước, controller sau', 'Controller DOWN trước, rồi PHY DOWN', 'Thứ tự nào cũng được'], 1,
+    'PHY có thể là nguồn REF_CLK của MAC; tắt PHY khi MAC còn chạy là rủi ro.'],
+  ['PHYSCSR = 0x1054 và ANEN = 1. EthTrcv_GetBaudRate trả gì?', ['100 Mbit', '10 Mbit (bit [4:2] = 101: 10M full duplex)', 'E_NOT_OK'], 1,
+    '0x54 >> 2 = 0x15, ba bit thấp = 101.'],
+  ['Link đổi từ DOWN sang ACTIVE. Ai báo cho EthSM?', ['EthTrcv tự gọi EthSM qua ngắt', 'EthIf, sau khi hỏi EthTrcv_GetLinkState định kỳ và thấy thay đổi', 'Eth Driver'], 1,
+    'EthTrcv chỉ trả lời khi được hỏi; EthIf gọi EthSM_TrcvLinkStateChg.'],
+  ['Link vẫn ACTIVE nhưng không nhận được frame, l09_mismatch = 1. Nguyên nhân?', ['Cáp hỏng', 'MACCR.FES/DM không khớp với tốc độ/duplex PHY đã thương lượng', 'PHY bị power down'], 1,
+    'Đoạn RMII giữa PHY và MAC chạy sai nhịp.'],
+]);
+
+initTocSpy();
+initProgress(9);
+</script>
+</body>
+</html>

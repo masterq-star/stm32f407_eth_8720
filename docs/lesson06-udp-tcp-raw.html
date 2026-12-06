@@ -1,0 +1,1494 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bài 6 · UDP và TCP với lwIP raw API</title>
+<link rel="stylesheet" href="assets/style.css?v=3">
+<style>
+  .grid2 > * { min-width: 0; }
+  /* --- Header layout --- */
+  .words { display: grid; gap: 4px; margin: 10px 0; }
+  .word { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; align-items: stretch; }
+  .word .nm { font-family: var(--mono); font-size: 12px; color: var(--accent); display: flex; align-items: center; }
+  .word .fields { display: flex; gap: 2px; min-width: 0; }
+  .word .f { min-width: 0; background: var(--panel2); border: 1px solid var(--line); border-radius: 5px; padding: 6px; font-size: 12px; text-align: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .word .f.key { border-color: var(--amber); color: #ffe2b0; }
+  .flagbtns { display: flex; gap: 4px; flex-wrap: wrap; margin: 8px 0; }
+  .flagbtns button { font-family: var(--mono); min-width: 54px; }
+  .flagbtns button.on { background: #2a1d10; border-color: var(--amber); color: var(--amber); }
+  /* --- So do tuan tu --- */
+  .seq-svg { min-width: 720px; }
+  .seq-svg text { font-family: var(--mono); }
+  .vars { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin-top: 10px; }
+  .vars div { background: var(--panel2); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; color: var(--muted); }
+  .vars b { display: block; color: var(--text); font-family: var(--mono); font-size: 15px; }
+  /* --- Cua so truot --- */
+  .segrow { position: relative; display: grid; grid-template-columns: repeat(16, minmax(0, 1fr)); gap: 3px; margin: 30px 0 6px; min-width: 640px; }
+  .seg { height: 34px; border-radius: 5px; border: 1px solid var(--line); background: var(--panel2); font-family: var(--mono); font-size: 11px; display: flex; align-items: center; justify-content: center; transition: background .2s, border-color .2s; }
+  .seg.acked { background: #13301f; border-color: #2f8a62; color: var(--green); }
+  .seg.fly { background: #2a1d10; border-color: #6a5326; color: var(--amber); }
+  .seg.ok { border-color: #2b7cc0; color: #4fb3ff; }
+  .seg.blk { opacity: .45; }
+  .seg.rx-ok { background: #13301f; border-color: #2f8a62; color: var(--green); }
+  .seg.rx-buf { background: #13283d; border-color: #2b7cc0; color: #4fb3ff; }
+  .seg.rx-ooo { background: #2d1a3d; border-color: var(--violet); color: var(--violet); }
+  .wbracket { position: absolute; top: -22px; height: 78px; border: 2px solid var(--accent); border-radius: 7px; pointer-events: none; transition: left .25s, width .25s; }
+  .wbracket span { position: absolute; top: -2px; left: 6px; font-size: 11px; color: var(--accent); font-family: var(--mono); background: var(--panel); padding: 0 4px; transform: translateY(-60%); white-space: nowrap; }
+  .rowlbl { font-size: 12px; color: var(--muted); margin-top: 4px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-top: 12px; }
+  .stats div { background: var(--panel2); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; color: var(--muted); }
+  .stats b { display: block; color: var(--text); font-family: var(--mono); font-size: 15px; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+  .log { font-family: var(--mono); font-size: 12px; color: var(--muted); max-height: 120px; overflow-y: auto; background: #0b101a; border-radius: 8px; padding: 6px 10px; margin-top: 8px; }
+  .log div.new { color: var(--text); }
+  /* --- Luong pbuf --- */
+  .flow { display: flex; align-items: stretch; gap: 6px; min-width: 760px; }
+  .flow .blk { flex: 1; background: var(--panel2); border: 1px solid var(--line); border-radius: 9px; padding: 8px; text-align: center; font-size: 12.5px; transition: all .3s; position: relative; }
+  .flow .blk b { display: block; font-size: 13px; font-family: var(--mono); }
+  .flow .blk small { color: var(--muted); }
+  .flow .arr { align-self: center; color: var(--muted); }
+  .flow .blk.on { border-color: var(--amber); box-shadow: 0 0 0 3px rgba(255, 184, 77, .2); }
+  .flow .blk.bad { border-color: var(--red); box-shadow: 0 0 0 3px rgba(255, 107, 122, .25); }
+  .pbtoken { display: inline-flex; gap: 10px; align-items: center; padding: 8px 14px; border-radius: 9px; border: 2px solid var(--line); background: var(--panel2); font-family: var(--mono); font-size: 13px; transition: all .3s; }
+  .pbtoken.lwip { border-color: #2b7cc0; }
+  .pbtoken.app { border-color: var(--amber); }
+  .pbtoken.pool { border-color: #2f8a62; opacity: .7; }
+  .pbtoken.bad { border-color: var(--red); color: var(--red); }
+  .meter { height: 14px; border-radius: 7px; background: #0b101a; overflow: hidden; margin-top: 4px; }
+  .meter div { height: 100%; background: var(--green); transition: width .3s, background .3s; }
+  /* --- May trang thai --- */
+  .fsm-svg { min-width: 720px; }
+  .fsm-svg .st rect { fill: var(--panel2); stroke: var(--line); stroke-width: 1.5; transition: all .3s; }
+  .fsm-svg .st text { fill: var(--text); font-family: var(--mono); font-size: 12.5px; }
+  .fsm-svg .st .num { fill: var(--muted); font-size: 10.5px; }
+  .fsm-svg .st.on rect { fill: #2a1d10; stroke: var(--amber); stroke-width: 2.5; }
+  .fsm-svg .st.past rect { stroke: #6a5326; }
+  .fsm-svg .st { cursor: pointer; }
+  .fsm-svg .ed line { stroke: #4a5a78; stroke-width: 1.4; transition: all .3s; }
+  .fsm-svg .ed text { fill: var(--muted); font-size: 10.5px; transition: fill .3s; }
+  .fsm-svg .ed rect { fill: var(--bg); opacity: .85; }
+  .fsm-svg .ed.on line { stroke: var(--amber); stroke-width: 2.6; }
+  .fsm-svg .ed.on text { fill: var(--amber); }
+  .fsm-svg .ed.dash line { stroke-dasharray: 5 4; }
+  .side-pc { color: #4fb3ff; } .side-brd { color: var(--amber); }
+  /* --- Bai tap code --- */
+  .cx-ta { display: block; width: 100%; box-sizing: border-box; min-height: 52px; background: #0a0f18; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font-family: var(--mono); font-size: 13px; }
+  #cx-out { margin-top: 8px; } #cx-out td.mono { word-break: break-all; }
+  main td, main th { overflow-wrap: anywhere; }   /* bang khong day trang rong hon man hinh hep */
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">Bài 06 · UDP và TCP<small>Ethernet trong AUTOSAR</small></div>
+    <div class="progress"><div id="progress-bar"></div></div>
+    <small id="progress-label" style="color:var(--muted);font-size:12px"></small>
+    <nav>
+      <a href="#muc-tieu">Mục tiêu</a>
+      <a href="#giao-van">1. Tầng giao vận và port</a>
+      <a href="#udp">2. UDP</a>
+      <a href="#udp-raw">3. UDP trong lwIP và quy tắc pbuf</a>
+      <a href="#tcp-header">4. Header TCP</a>
+      <a href="#ket-noi">5. Mở, truyền, đóng kết nối</a>
+      <a href="#cua-so">6. Cửa sổ trượt và gửi lại</a>
+      <a href="#trang-thai">7. Máy trạng thái TCP</a>
+      <a href="#tcp-raw">8. TCP raw API của lwIP</a>
+      <a href="#autosar">9. Liên hệ AUTOSAR</a>
+      <a href="#bai-tap-code">10. Bài tập code</a>
+      <a href="#bai-tap">11. Bài tập trên mạch</a>
+      <a href="#trac-nghiem">12. Tự kiểm tra</a>
+    </nav>
+    <a class="back" href="index.html">← Về lộ trình</a>
+  </aside>
+
+<main>
+  <span class="tag">Phần A · Nền tảng phần cứng</span><span class="tag">~3 giờ</span><span class="tag">cần bài 3, 5</span>
+  <h1>Bài 6: UDP và TCP với lwIP raw API</h1>
+  <p class="lead">Board đã có IP và trả lời ping. Bài này đi lên một tầng: viết một UDP echo server và một TCP echo server bằng raw API của lwIP, đồng thời hiểu vì sao TCP cần số thứ tự, ACK, cửa sổ và cả một máy trạng thái 11 trạng thái.</p>
+
+  <section id="muc-tieu" class="card note">
+    <b>Sau bài này bạn sẽ:</b>
+    <ul style="margin:6px 0 0">
+      <li>Phân biệt UDP và TCP: header, port, có kết nối hay không, ai lo việc mất gói.</li>
+      <li>Dùng được <code>udp_new / udp_bind / udp_recv / udp_sendto</code> và nắm chắc <b>ai phải giải phóng pbuf</b>.</li>
+      <li>Theo được số <b>seq/ack</b> qua bắt tay 3 bước, truyền dữ liệu và đóng kết nối bằng FIN.</li>
+      <li>Giải thích cửa sổ trượt, MSS, gửi lại khi hết giờ và gửi lại nhanh khi có 3 ACK trùng.</li>
+      <li>Viết callback TCP đúng luật lwIP: <code>tcp_recved</code>, <code>tcp_write</code> có/không COPY, xử lý <code>p == NULL</code>, <code>tcp_err</code>.</li>
+      <li>Tự viết được bộ giải mã header UDP/TCP, phép so sánh số thứ tự 32 bit, phép tính cửa sổ gửi và một UDP server nhỏ đúng luật sở hữu pbuf (mục 10, board tự chấm).</li>
+      <li>Thấy được vị trí của TcpIp và SoAd trong AUTOSAR so với raw API.</li>
+    </ul>
+  </section>
+
+  <!-- ============ 1. Giao van ============ -->
+  <h2 id="giao-van">1. Tầng giao vận và port</h2>
+  <p>IP (bài 5) chỉ đưa gói từ <b>máy</b> này tới <b>máy</b> kia. Trên một máy có nhiều chương trình cùng dùng mạng, nên cần thêm một con số để biết gói thuộc về chương trình nào: <b>port</b> (16 bit, 0–65535). Một đầu kết nối được xác định bằng cặp <b>(IP, port)</b>. Một kết nối TCP được xác định bằng <b>4 thông số</b>: IP nguồn, port nguồn, IP đích, port đích.</p>
+  <table>
+    <tr><th>Trên mạch này</th><th>Giao thức</th><th>Port</th><th>Ghi chú</th></tr>
+    <tr><td>UDP echo server (bài này)</td><td>UDP</td><td class="mono">5000</td><td><code>L06_UDP_PORT</code></td></tr>
+    <tr><td>TCP echo server (bài này)</td><td>TCP</td><td class="mono">5001</td><td><code>L06_TCP_PORT</code></td></tr>
+    <tr><td>DHCP client của lwIP</td><td>UDP</td><td class="mono">68 → 67</td><td>đã chạy sẵn, chiếm 1 <code>udp_pcb</code></td></tr>
+    <tr><td>Script Python trên PC</td><td>UDP/TCP</td><td class="mono">tạm thời</td><td>Windows tự chọn port nguồn (ephemeral), thường ≥ 49152</td></tr>
+  </table>
+  <p>Trong lwIP, mỗi "đầu" như vậy là một <b>PCB</b> (protocol control block): <code>struct udp_pcb</code> hoặc <code>struct tcp_pcb</code>. Số PCB được cấp tĩnh lúc biên dịch. Với cấu hình hiện tại (giá trị mặc định trong <code>opt.h</code>, <code>lwipopts.h</code> không đổi): <code>MEMP_NUM_UDP_PCB = 4</code>, <code>MEMP_NUM_TCP_PCB = 5</code>, <code>MEMP_NUM_TCP_PCB_LISTEN = 8</code>.</p>
+
+  <!-- ============ 2. UDP ============ -->
+  <h2 id="udp">2. UDP: gửi rồi quên</h2>
+  <p>UDP (User Datagram Protocol) chỉ thêm đúng <b>8 byte</b> vào trước dữ liệu. Không bắt tay, không ACK, không gửi lại, không sắp xếp thứ tự. Mỗi lần gửi là một <b>datagram</b> độc lập; bên nhận nhận nguyên datagram hoặc không nhận gì.</p>
+  <div class="card tight">
+    <div class="demo-title">Header UDP (8 byte)</div>
+    <div class="words">
+      <div class="word"><span class="nm">byte 0–3</span><div class="fields"><span class="f key" style="flex:1">Source port (16)</span><span class="f key" style="flex:1">Destination port (16)</span></div></div>
+      <div class="word"><span class="nm">byte 4–7</span><div class="fields"><span class="f" style="flex:1">Length (16) = 8 + dữ liệu</span><span class="f" style="flex:1">Checksum (16)</span></div></div>
+      <div class="word"><span class="nm">byte 8…</span><div class="fields"><span class="f" style="flex:1">Dữ liệu (tối đa 1472 byte để không bị phân mảnh với MTU 1500)</span></div></div>
+    </div>
+  </div>
+  <p>Checksum UDP tính trên header, dữ liệu và một "pseudo-header" gồm IP nguồn/đích, protocol và độ dài. Trong IPv4, checksum = 0 nghĩa là "không kiểm tra". Trên board, <code>CHECKSUM_GEN_UDP = 0</code> vì MAC của STM32 tự chèn checksum bằng phần cứng (bài 4).</p>
+  <div class="grid2">
+    <div class="card tight ok"><b>Khi nào dùng UDP?</b> Dữ liệu chu kỳ mà gói cũ hết giá trị khi có gói mới (giá trị cảm biến, trạng thái), cần độ trễ thấp và ổn định, hoặc giao thức tự lo độ tin cậy. Trong xe: SOME/IP event, SOME/IP-SD, DoIP vehicle announcement, UdpNm, gPTP (thực ra gPTP chạy thẳng trên Ethernet).</div>
+    <div class="card tight warn"><b>Cái giá.</b> Mất gói thì ứng dụng phải tự biết (đánh số thứ tự) và tự quyết có gửi lại hay không. Gửi nhanh hơn bên nhận xử lý thì gói bị bỏ âm thầm, không ai báo.</div>
+  </div>
+
+  <!-- ============ 3. UDP raw ============ -->
+  <h2 id="udp-raw">3. UDP trong lwIP và quy tắc pbuf</h2>
+  <p>lwIP có ba kiểu API: <b>raw</b> (callback), netconn và socket. Dự án tắt netconn/socket (<code>LWIP_NETCONN 0</code>, <code>LWIP_SOCKET 0</code>) vì chạy <code>NO_SYS = 1</code>, không có RTOS. Raw API nghĩa là: bạn đăng ký hàm callback, lwIP gọi hàm đó khi có gói.</p>
+<pre><code><span style="color:#7f8ea8">/* L06_Init(): goi 1 lan sau MX_LWIP_Init() */</span>
+struct udp_pcb *pcb = udp_new();
+udp_bind(pcb, IP_ADDR_ANY, 5000);        <span style="color:#7f8ea8">/* nghe moi IP cua board, cong 5000 */</span>
+udp_recv(pcb, UdpRecv, NULL);            <span style="color:#7f8ea8">/* NULL = 'arg' truyen lai cho callback */</span>
+
+<span style="color:#7f8ea8">/* lwIP goi ham nay ben trong MX_LWIP_Process() */</span>
+static void UdpRecv(void *arg, struct udp_pcb *pcb, struct pbuf *p,
+                    const ip_addr_t *addr, u16_t port)
+{
+  udp_sendto(pcb, p, addr, port);        <span style="color:#7f8ea8">/* KHONG giai phong p */</span>
+  pbuf_free(p);                          <span style="color:#7f8ea8">/* callback so huu p -> phai free */</span>
+}</code></pre>
+  <div class="card warn">
+    <b>Ba luật về pbuf phải thuộc lòng</b>
+    <ol style="margin:6px 0 0">
+      <li><code>udp_recv</code> callback: lwIP <b>trao quyền sở hữu</b> <code>p</code> cho bạn. Bạn phải <code>pbuf_free(p)</code> đúng một lần (hoặc giữ lại để free sau).</li>
+      <li><code>udp_sendto</code> / <code>udp_send</code>: <b>không</b> giải phóng <code>p</code>. Bạn cấp hay bạn được trao thì bạn free.</li>
+      <li>Mỗi pbuf có bộ đếm <code>ref</code>. <code>pbuf_free</code> giảm ref; về 0 mới thật sự trả bộ nhớ. Free thêm lần nữa là lỗi nghiêm trọng.</li>
+    </ol>
+  </div>
+  <p>Gói nhận được trên board này là <b>pbuf_custom kiểu PBUF_REF</b> trỏ thẳng vào buffer DMA trong <code>RX_POOL</code> (bài 3). Quên free một gói là mất một trong 12 buffer nhận. Mất đủ 12 là Ethernet ngừng nhận hẳn, kể cả ping.</p>
+
+  <div class="demo">
+    <div class="demo-title">Minh họa: một gói đi qua lwIP và ai đang giữ pbuf</div>
+    <div class="controls">
+      <label>Tình huống <select id="pb-sc">
+        <option value="udp-ok">UDP echo đúng</option>
+        <option value="udp-leak">UDP quên pbuf_free</option>
+        <option value="udp-double">UDP free hai lần</option>
+        <option value="tcp-ok">TCP echo đúng</option>
+        <option value="tcp-norecved">TCP quên tcp_recved</option>
+        <option value="tcp-errmem">TCP trả ERR_MEM (đúng cách)</option>
+        <option value="tcp-uaf">TCP free rồi lại trả ERR_MEM</option>
+      </select></label>
+      <button id="pb-next">Bước tiếp ›</button>
+      <button class="primary" id="pb-play">▶ Chạy cả gói</button>
+      <button id="pb-reset">↺ Làm lại</button>
+    </div>
+    <div class="svg-scroll"><div class="flow" id="pb-flow">
+      <div class="blk"><b>DMA</b><small>buffer RX_POOL</small></div><span class="arr">→</span>
+      <div class="blk"><b>ethernet_input</b><small>EtherType 0x0800</small></div><span class="arr">→</span>
+      <div class="blk"><b>ip4_input</b><small>IP đích, protocol</small></div><span class="arr">→</span>
+      <div class="blk"><b id="pb-l4">udp_input</b><small>tìm PCB theo port</small></div><span class="arr">→</span>
+      <div class="blk"><b>callback</b><small>code của bạn</small></div><span class="arr">→</span>
+      <div class="blk"><b id="pb-tx">udp_sendto</b><small>gửi trả</small></div>
+    </div></div>
+    <div style="display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin-top:12px">
+      <span class="pbtoken" id="pb-tok">pbuf · ref = 0 · chưa có</span>
+      <div style="flex:1;min-width:180px;font-size:12.5px;color:var(--muted)">RX_POOL còn trống: <b id="pb-pool" class="mono" style="color:var(--text)">12 / 12</b><div class="meter"><div id="pb-poolbar" style="width:100%"></div></div></div>
+      <div style="flex:1;min-width:180px;font-size:12.5px;color:var(--muted)">Cửa sổ nhận TCP (rcv_wnd): <b id="pb-wnd" class="mono" style="color:var(--text)">2144</b><div class="meter"><div id="pb-wndbar" style="width:100%"></div></div></div>
+    </div>
+    <div class="caption" id="pb-cap">Chọn tình huống rồi bấm <b>Bước tiếp</b>. Bấm <b>Chạy cả gói</b> nhiều lần ở các tình huống "quên" để thấy tài nguyên cạn dần.</div>
+  </div>
+
+  <!-- ============ 4. TCP header ============ -->
+  <h2 id="tcp-header">4. Header TCP</h2>
+  <p>TCP (Transmission Control Protocol) biến đường truyền "có thể mất, có thể đảo thứ tự" của IP thành một <b>dòng byte</b> tin cậy, đúng thứ tự, hai chiều. Để làm được việc đó, header TCP tối thiểu là <b>20 byte</b> (tới 60 byte nếu có option).</p>
+  <div class="card tight">
+    <div class="demo-title">Header TCP (20 byte + option)</div>
+    <div class="words">
+      <div class="word"><span class="nm">0–3</span><div class="fields"><span class="f key" style="flex:1">Source port</span><span class="f key" style="flex:1">Destination port</span></div></div>
+      <div class="word"><span class="nm">4–7</span><div class="fields"><span class="f key" style="flex:1">Sequence number (32): số thứ tự byte đầu tiên trong segment</span></div></div>
+      <div class="word"><span class="nm">8–11</span><div class="fields"><span class="f key" style="flex:1">Acknowledgment number (32): byte tiếp theo tôi đang chờ</span></div></div>
+      <div class="word"><span class="nm">12–15</span><div class="fields"><span class="f" style="flex:1">Data offset (4)</span><span class="f" style="flex:1">Reserved</span><span class="f key" style="flex:3">Flags: CWR ECE URG ACK PSH RST SYN FIN</span><span class="f key" style="flex:3">Window (16)</span></div></div>
+      <div class="word"><span class="nm">16–19</span><div class="fields"><span class="f" style="flex:1">Checksum</span><span class="f" style="flex:1">Urgent pointer</span></div></div>
+      <div class="word"><span class="nm">20…</span><div class="fields"><span class="f" style="flex:1">Options: MSS (chỉ trong SYN), window scale, SACK, timestamp…</span></div></div>
+    </div>
+  </div>
+  <ul>
+    <li><b>Sequence number</b> đánh số từng <b>byte</b>, không phải từng gói. Số đầu tiên (ISN) được chọn khi mở kết nối. lwIP 2.1.2 mặc định lấy ISN từ một bộ đếm tăng dần (<code>tcp_next_iss()</code>, khởi đầu 6510), không phải số ngẫu nhiên mạnh.</li>
+    <li><b>SYN và FIN mỗi cái chiếm 1 số thứ tự</b>, dù không mang byte dữ liệu nào. Nhờ vậy chúng cũng được ACK và gửi lại như dữ liệu.</li>
+    <li><b>Acknowledgment number</b> là ACK <b>tích lũy</b>: "tôi đã nhận đủ mọi byte trước số này". Chỉ có nghĩa khi cờ ACK bật.</li>
+    <li><b>Window</b>: số byte bên gửi header này còn nhận thêm được. lwIP của dự án không bật window scale (<code>LWIP_WND_SCALE 0</code>), nên cửa sổ tối đa 65535.</li>
+  </ul>
+  <div class="demo">
+    <div class="demo-title">Bấm vào cờ để ghép byte Flags</div>
+    <div class="flagbtns" id="fl-btns"></div>
+    <div class="caption" id="fl-cap"></div>
+  </div>
+
+  <!-- ============ 5. Ket noi ============ -->
+  <h2 id="ket-noi">5. Mở kết nối, truyền dữ liệu, đóng kết nối</h2>
+  <p>Kịch bản dưới đây đúng là thứ xảy ra khi chạy <code>python tools/lesson06_tcp_echo.py 192.168.0.110</code>: PC là <b class="side-pc">client</b>, board là <b class="side-brd">server</b> đang LISTEN trên cổng 5001. Board quảng cáo <b>MSS 536</b> (<code>TCP_MSS</code>) và <b>cửa sổ 2144</b> byte (<code>TCP_WND = 4 × TCP_MSS</code>).</p>
+  <div class="demo">
+    <div class="demo-title">Sơ đồ tuần tự: SYN → SYN/ACK → ACK → dữ liệu → FIN</div>
+    <div class="controls">
+      <label>Ai đóng trước <select id="hs-who"><option value="pc">PC đóng trước (bình thường)</option><option value="brd">Board đóng trước (l06_cmd = 1)</option></select></label>
+      <label>Dữ liệu <input id="hs-len" type="number" min="1" max="536" value="5" style="width:64px"> byte</label>
+      <button id="hs-reset">↺ Làm lại</button>
+      <button id="hs-next">Bước tiếp ›</button>
+      <button class="primary" id="hs-play">▶ Chạy hết</button>
+    </div>
+    <div class="svg-scroll"><svg class="seq-svg" id="hs-svg" viewBox="0 0 760 600" width="100%"></svg></div>
+    <div class="vars">
+      <div><span class="side-pc">PC</span> snd_nxt<b id="hv-ps">–</b></div>
+      <div><span class="side-pc">PC</span> rcv_nxt<b id="hv-pr">–</b></div>
+      <div><span class="side-brd">Board</span> pcb-&gt;snd_nxt<b id="hv-bs">–</b></div>
+      <div><span class="side-brd">Board</span> pcb-&gt;rcv_nxt<b id="hv-br">–</b></div>
+    </div>
+    <div class="caption" id="hs-cap">Bấm <b>Bước tiếp</b>. ISN của PC lấy là 1000 cho dễ đọc (thực tế là số ngẫu nhiên 32 bit).</div>
+  </div>
+  <div class="grid2">
+    <div class="card tight note"><b>Quy tắc tính ack.</b> ack = seq của segment nhận được + số byte dữ liệu + 1 nếu có SYN + 1 nếu có FIN. Ví dụ PC gửi seq = 1001 với 5 byte → board trả ack = 1006.</div>
+    <div class="card tight warn"><b>TIME_WAIT.</b> Bên đóng trước phải chờ 2·MSL trước khi giải phóng, để ACK cuối nếu bị mất thì vẫn trả lời được FIN gửi lại, và để gói cũ còn lạc trên mạng không lẫn vào kết nối mới cùng 4 thông số. lwIP: <code>TCP_MSL = 60000</code> ms nên TIME_WAIT kéo dài <b>120 s</b>, chiếm một <code>tcp_pcb</code>. Hết PCB thì <code>tcp_alloc()</code> tự hủy PCB TIME_WAIT cũ nhất.</div>
+  </div>
+  <p><b>RST</b> (reset) là cách đóng "thô bạo": hủy ngay, không FIN, không TIME_WAIT. Board gửi RST khi nhận SYN tới một port không ai LISTEN, hoặc khi bạn gọi <code>tcp_abort()</code>. Khi board nhận RST, lwIP gọi callback <code>tcp_err</code> với <code>ERR_RST</code> (-14) rồi giải phóng PCB.</p>
+
+  <!-- ============ 6. Cua so ============ -->
+  <h2 id="cua-so">6. Cửa sổ trượt, MSS và gửi lại</h2>
+  <p>Nếu bên gửi chờ ACK cho từng segment rồi mới gửi segment tiếp, tốc độ bị chặn bởi thời gian khứ hồi (RTT). TCP cho phép gửi trước nhiều byte chưa được ACK, miễn là không vượt quá <b>cửa sổ</b> bên nhận quảng cáo. Các khái niệm, kèm tên biến trong <code>struct tcp_pcb</code>:</p>
+  <table>
+    <tr><th>Khái niệm</th><th>Biến lwIP</th><th>Ý nghĩa</th></tr>
+    <tr><td>Byte cũ nhất chưa được ACK</td><td><code>lastack</code></td><td>Mép trái cửa sổ gửi.</td></tr>
+    <tr><td>Byte mới tiếp theo sẽ gửi</td><td><code>snd_nxt</code></td><td><code>snd_nxt − lastack</code> = số byte đang "bay".</td></tr>
+    <tr><td>Cửa sổ bên kia cho phép</td><td><code>snd_wnd</code></td><td>Lấy từ trường Window của segment nhận được.</td></tr>
+    <tr><td>Cửa sổ nhận của mình</td><td><code>rcv_wnd</code></td><td>Giảm khi dữ liệu tới, tăng lại khi ứng dụng gọi <code>tcp_recved()</code>.</td></tr>
+    <tr><td>MSS</td><td><code>mss</code></td><td>Số byte dữ liệu tối đa trong một segment. Mỗi bên báo MSS của mình trong SYN; bên gửi dùng giá trị nhỏ hơn.</td></tr>
+    <tr><td>Cửa sổ nghẽn</td><td><code>cwnd</code></td><td>Giới hạn do chính bên gửi tự đặt để tránh nghẽn mạng (slow start). Lượng gửi thực tế ≤ min(<code>cwnd</code>, <code>snd_wnd</code>).</td></tr>
+  </table>
+  <p><b>Gửi lại khi hết giờ (RTO).</b> Mỗi segment chưa ACK có đồng hồ. lwIP ước lượng RTT (thuật toán Jacobson), RTO ban đầu là 3 s, mỗi lần hết giờ thì RTO tăng gấp đôi (bảng <code>tcp_backoff</code>) và <code>cwnd</code> về 1 MSS. Sau <code>TCP_MAXRTX = 12</code> lần vẫn không được ACK (với SYN là <code>TCP_SYNMAXRTX = 6</code>), lwIP bỏ kết nối và gọi <code>tcp_err(ERR_ABRT)</code>.</p>
+  <p><b>Gửi lại nhanh (fast retransmit).</b> Bên nhận gặp segment đến sai thứ tự sẽ gửi lại ACK cũ (ACK trùng). Bên gửi thấy <b>3 ACK trùng</b> thì gửi lại ngay segment bị thiếu, không chờ RTO (<code>pcb-&gt;dupacks &gt;= 3</code> trong <code>tcp_in.c</code>). lwIP giữ lại segment đến sớm trong hàng đợi <code>ooseq</code> (<code>TCP_QUEUE_OOSEQ = 1</code>), nên khi lỗ được lấp, một ACK có thể xác nhận cả loạt.</p>
+
+  <div class="demo">
+    <div class="demo-title">Mô phỏng cửa sổ trượt: 16 segment × 536 byte, có thể làm mất gói</div>
+    <div class="controls">
+      <label>Cửa sổ nhận (TCP_WND) <input type="range" id="sw-w" min="1" max="8" value="4"> <b id="sw-wv" class="mono">4 × 536 = 2144</b></label>
+      <label>Mất <select id="sw-loss"><option value="-1">không mất gói</option><option value="2" selected>segment #2</option><option value="9">segment #9</option></select></label>
+      <label><input type="checkbox" id="sw-ackloss"> Mất ACK của #5</label>
+      <label><input type="checkbox" id="sw-hold"> Bên nhận chưa gọi <code>tcp_recved</code></label>
+      <label>Tốc độ <input type="range" id="sw-speed" min="1" max="5" value="2"></label>
+    </div>
+    <div class="controls">
+      <button class="primary" id="sw-run">▶ Chạy</button>
+      <button id="sw-pause">❚❚ Dừng</button>
+      <button id="sw-step">+1 tick</button>
+      <button id="sw-reset">↺ Làm lại</button>
+    </div>
+    <div class="svg-scroll">
+      <div style="min-width:640px">
+        <div class="rowlbl">Bên gửi (board): mỗi ô là một segment, số trong ô là chỉ số segment</div>
+        <div class="segrow" id="sw-tx"><div class="wbracket" id="sw-br"><span>cửa sổ</span></div></div>
+        <svg id="sw-wire" viewBox="0 0 760 110" width="100%" style="display:block;margin:6px 0"></svg>
+        <div class="rowlbl">Bên nhận (PC): đã giao ứng dụng / trong buffer chưa đọc / đến sớm (ooseq)</div>
+        <div class="segrow" id="sw-rx" style="margin-top:6px"></div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><i style="background:#13301f;border:1px solid #2f8a62"></i>đã ACK</span>
+      <span><i style="background:#2a1d10;border:1px solid #6a5326"></i>đang bay (chưa ACK)</span>
+      <span><i style="border:1px solid #2b7cc0"></i>được phép gửi</span>
+      <span><i style="background:#2d1a3d;border:1px solid var(--violet)"></i>đến sớm, chờ lấp lỗ</span>
+    </div>
+    <div class="stats">
+      <div>lastack<b id="sw-la">–</b></div>
+      <div>snd_nxt<b id="sw-sn">–</b></div>
+      <div>Đang bay<b id="sw-fly">0</b></div>
+      <div>Cửa sổ quảng cáo<b id="sw-adv">–</b></div>
+      <div>ACK trùng<b id="sw-dup">0</b></div>
+      <div>Đã gửi lại<b id="sw-rtx" style="color:var(--red)">0</b></div>
+      <div>Tick<b id="sw-t">0</b></div>
+    </div>
+    <div class="log" id="sw-log"></div>
+    <div class="caption" id="sw-cap">Bấm <b>Chạy</b>. Mặc định segment #2 bị mất với cửa sổ 4: bên gửi nhận đủ 3 ACK trùng và gửi lại nhanh. Thử cửa sổ 2: không đủ ACK trùng, phải chờ hết RTO.</div>
+  </div>
+  <div class="card note tight">Mô phỏng đơn giản hóa: bên nhận ACK từng segment (thực tế lwIP và Windows thường dùng <b>delayed ACK</b>: ACK mỗi 2 segment hoặc sau một khoảng ngắn; lwIP gửi ACK trễ ở <code>tcp_fasttmr</code> mỗi 250 ms), RTO được rút ngắn, và không vẽ <code>cwnd</code>. Khi cửa sổ về 0, lwIP thật dùng persist timer để gửi gói thăm dò (zero-window probe).</div>
+
+  <!-- ============ 7. May trang thai ============ -->
+  <h2 id="trang-thai">7. Máy trạng thái TCP trong lwIP</h2>
+  <p>Mỗi <code>tcp_pcb</code> có trường <code>state</code> kiểu <code>enum tcp_state</code> (file <code>lwip/tcpbase.h</code>). Con số cạnh tên trạng thái là giá trị bạn sẽ thấy ở biến <code>l06_tcp_state</code> khi chạy bài tập.</p>
+  <div class="demo">
+    <div class="demo-title">Sơ đồ trạng thái: bấm kịch bản để xem đường đi, bấm vào một trạng thái để đọc giải thích</div>
+    <div class="controls">
+      <button data-fsm="server">Board là server (bài này)</button>
+      <button data-fsm="client">Board là client (tcp_connect)</button>
+      <button data-fsm="active">Board đóng trước</button>
+      <button data-fsm="simul">Hai bên đóng cùng lúc</button>
+      <button data-fsm="rst">Nhận RST</button>
+      <button data-fsm="leak">Quên tcp_close</button>
+    </div>
+    <div class="svg-scroll"><svg class="fsm-svg" id="fsm-svg" viewBox="0 0 760 640" width="100%"></svg></div>
+    <div class="caption" id="fsm-cap">Đường đậm màu cam là chuyển trạng thái đang xét. Nhãn trên mũi tên: <i>sự kiện / hành động</i>.</div>
+  </div>
+
+  <!-- ============ 8. TCP raw ============ -->
+  <h2 id="tcp-raw">8. TCP raw API của lwIP</h2>
+  <p>Trình tự dựng một TCP server, giống hệt <code>L06_Init()</code>:</p>
+<pre><code>struct tcp_pcb *pcb = tcp_new();
+tcp_bind(pcb, IP_ADDR_ANY, 5001);
+struct tcp_pcb *lpcb = tcp_listen(pcb);  <span style="color:#7f8ea8">/* tra ve PCB LISTEN nho hon; pcb cu bi giai phong neu thanh cong */</span>
+tcp_accept(lpcb, TcpAccept);
+
+static err_t TcpAccept(void *arg, struct tcp_pcb *newpcb, err_t err)
+{
+  tcp_arg (newpcb, slot);                <span style="color:#7f8ea8">/* con tro rieng cho ket noi nay */</span>
+  tcp_recv(newpcb, TcpRecv);
+  tcp_sent(newpcb, TcpSent);
+  tcp_err (newpcb, TcpErr);
+  tcp_poll(newpcb, TcpPoll, 2);          <span style="color:#7f8ea8">/* 2 x 500 ms */</span>
+  return ERR_OK;
+}</code></pre>
+  <table>
+    <tr><th>Hàm</th><th>Việc làm</th><th>Luật cần nhớ</th></tr>
+    <tr><td><code>tcp_recv</code> → <code>err_t cb(arg, pcb, p, err)</code></td><td>Có dữ liệu mới, hoặc <code>p == NULL</code> khi bên kia gửi FIN</td><td>Trả <code>ERR_OK</code> = bạn nhận <code>p</code> và phải free. Trả lỗi khác (ví dụ <code>ERR_MEM</code>) = lwIP giữ <code>p</code> (<code>refused_data</code>) và gọi lại sau, <b>bạn không được free</b>. Chỉ trả <code>ERR_ABRT</code> khi vừa gọi <code>tcp_abort()</code>.</td></tr>
+    <tr><td><code>tcp_recved(pcb, len)</code></td><td>Báo đã tiêu thụ <code>len</code> byte</td><td>Không gọi thì <code>rcv_wnd</code> giảm dần về 0 và bên kia ngừng gửi. lwIP chỉ gửi gói cập nhật cửa sổ khi cửa sổ tăng ≥ <code>TCP_WND_UPDATE_THRESHOLD</code> (536 trong <code>lwipopts.h</code>).</td></tr>
+    <tr><td><code>tcp_write(pcb, data, len, flags)</code></td><td>Xếp dữ liệu vào hàng đợi gửi</td><td>Không gửi ngay. <code>TCP_WRITE_FLAG_COPY</code>: lwIP chép dữ liệu sang pbuf mới (từ heap <code>MEM_SIZE</code>). Không có COPY: lwIP chỉ giữ con trỏ, <b>dữ liệu phải còn nguyên tới khi được ACK</b> (biết qua <code>tcp_sent</code>). <code>TCP_WRITE_FLAG_MORE</code>: còn dữ liệu nữa, không đặt PSH. Trả <code>ERR_MEM</code> khi vượt <code>tcp_sndbuf(pcb)</code> hoặc <code>TCP_SND_QUEUELEN</code>.</td></tr>
+    <tr><td><code>tcp_output(pcb)</code></td><td>Gửi những gì trong hàng đợi mà cửa sổ cho phép</td><td>Gọi sau <code>tcp_write</code> nếu muốn gửi ngay. Nếu không, lwIP cũng tự gửi ở cuối <code>tcp_input</code> hoặc ở timer.</td></tr>
+    <tr><td><code>tcp_sent</code> → <code>cb(arg, pcb, len)</code></td><td>Bên kia đã ACK thêm <code>len</code> byte</td><td>Chỗ để ghi tiếp dữ liệu lớn theo từng phần, hoặc giải phóng buffer đã đưa vào <code>tcp_write</code> không COPY.</td></tr>
+    <tr><td><code>tcp_err</code> → <code>void cb(arg, err)</code></td><td>Kết nối chết bất thường: RST (<code>ERR_RST</code>), hết lần gửi lại hoặc bị hủy (<code>ERR_ABRT</code>)</td><td>Lúc được gọi, <b>PCB đã bị giải phóng</b>: không được gọi bất cứ hàm <code>tcp_*</code> nào với nó. Vì vậy callback không có tham số pcb, chỉ có <code>arg</code>.</td></tr>
+    <tr><td><code>tcp_poll(pcb, cb, n)</code></td><td>Gọi <code>cb</code> mỗi <code>n</code> × 500 ms (<code>TCP_SLOW_INTERVAL</code>)</td><td>Dùng cho timeout khi im lặng, thử đóng lại khi <code>tcp_close</code> thất bại, gửi tiếp dữ liệu còn tồn.</td></tr>
+    <tr><td><code>tcp_close(pcb)</code></td><td>Gửi FIN, giao PCB cho lwIP</td><td>Sau khi trả <code>ERR_OK</code>, <b>không được dùng pcb nữa</b>: lwIP tự giải phóng sau LAST_ACK hoặc TIME_WAIT. Có thể trả <code>ERR_MEM</code>: thử lại sau, hoặc <code>tcp_abort()</code>.</td></tr>
+    <tr><td><code>tcp_abort(pcb)</code></td><td>Gửi RST, giải phóng ngay</td><td>Gọi <code>tcp_err(ERR_ABRT)</code> nếu còn đăng ký. Gọi trong callback thì callback phải trả <code>ERR_ABRT</code>.</td></tr>
+  </table>
+  <div class="card warn">
+    <b>Callback chạy ở đâu?</b> <code>NO_SYS = 1</code>: mọi callback ở trên được gọi từ bên trong <code>MX_LWIP_Process()</code> → <code>ethernetif_input()</code> (khi có gói) hoặc <code>sys_check_timeouts()</code> (timer TCP 250 ms). Tức là chạy trong vòng lặp chính, cùng ngữ cảnh với <code>L06_MainFunction()</code>. Vì thế gọi <code>tcp_close()</code> từ <code>L06_MainFunction()</code> là an toàn. Ngược lại, <b>tuyệt đối không gọi API lwIP từ ngắt</b> (ví dụ <code>HAL_GPIO_EXTI_Callback</code>): lwIP không có khóa khi <code>NO_SYS = 1</code>, ngắt chen vào giữa lúc lwIP đang sửa danh sách PCB sẽ làm hỏng bộ nhớ. Callback cũng không được block lâu: trong lúc đó không gói nào được nhận.
+  </div>
+  <p><b>Cấu hình bộ nhớ TCP trên board</b> (mặc định <code>opt.h</code> trừ khi ghi khác):</p>
+  <table>
+    <tr><th>Tham số</th><th>Giá trị</th><th>Hệ quả</th></tr>
+    <tr><td><code>TCP_MSS</code></td><td>536</td><td>Mỗi segment tối đa 536 byte dữ liệu. Gửi 1000 byte = 2 segment.</td></tr>
+    <tr><td><code>TCP_WND</code></td><td>4 × 536 = 2144</td><td>PC gửi trước được tối đa 2144 byte chưa ACK.</td></tr>
+    <tr><td><code>TCP_SND_BUF</code></td><td>2 × 536 = 1072</td><td><code>tcp_sndbuf()</code> lớn nhất. Board chỉ giữ được 1072 byte chưa ACK.</td></tr>
+    <tr><td><code>TCP_SND_QUEUELEN</code></td><td>9 (<code>lwipopts.h</code>)</td><td>Số pbuf tối đa trong hàng đợi gửi.</td></tr>
+    <tr><td><code>MEM_SIZE</code></td><td>1600</td><td>Heap cho pbuf <code>PBUF_RAM</code>: dữ liệu <code>tcp_write</code> COPY, header UDP, ICMP reply… Khá nhỏ, nên <code>tcp_write</code> có thể trả <code>ERR_MEM</code>.</td></tr>
+    <tr><td><code>MEMP_NUM_TCP_SEG</code></td><td>16</td><td>Số segment TCP đang xếp hàng (gửi + ooseq) cho mọi kết nối.</td></tr>
+  </table>
+  <div class="card tight note"><b>Nagle.</b> lwIP bật thuật toán Nagle mặc định: khi đang có dữ liệu chưa ACK, segment nhỏ mới sẽ chờ. Với echo kiểu hỏi–đáp thì không sao. Ứng dụng cần độ trễ thấp cho gói nhỏ có thể gọi <code>tcp_nagle_disable(pcb)</code>.</div>
+
+  <div class="card">
+    <div class="demo-title">UDP và TCP: so sánh nhanh trên board này</div>
+    <table>
+      <tr><th></th><th>UDP</th><th>TCP</th></tr>
+      <tr><td>Kết nối</td><td>Không. <code>udp_bind</code> rồi nhận từ bất kỳ ai</td><td>Có. LISTEN → accept, mỗi PC một <code>tcp_pcb</code></td></tr>
+      <tr><td>Đơn vị dữ liệu</td><td>Datagram, giữ nguyên ranh giới</td><td>Dòng byte. 2 lần <code>send()</code> trên PC có thể tới thành 1 lần <code>TcpRecv</code> hoặc ngược lại</td></tr>
+      <tr><td>Mất gói</td><td>Ứng dụng tự lo</td><td>Tự gửi lại (RTO, fast retransmit)</td></tr>
+      <tr><td>Thứ tự</td><td>Không đảm bảo</td><td>Đảm bảo</td></tr>
+      <tr><td>Điều khiển luồng</td><td>Không</td><td>Cửa sổ + <code>tcp_recved</code></td></tr>
+      <tr><td>Header</td><td>8 byte</td><td>20–60 byte</td></tr>
+      <tr><td>Callback nhận</td><td><code>void</code>, luôn phải free p</td><td><code>err_t</code>, ERR_OK thì free, lỗi khác thì không</td></tr>
+      <tr><td>Bộ nhớ trên board</td><td>1 <code>udp_pcb</code></td><td>1 PCB listen + 1 <code>tcp_pcb</code> mỗi kết nối + hàng đợi gửi + TIME_WAIT 120 s</td></tr>
+    </table>
+  </div>
+
+  <!-- ============ 9. AUTOSAR ============ -->
+  <h2 id="autosar">9. Liên hệ AUTOSAR</h2>
+  <p>Trong AUTOSAR Classic, UDP/TCP/IP nằm trong module <b>TcpIp</b>. Ứng dụng không gọi TcpIp trực tiếp: phía trên có <b>SoAd</b> (Socket Adaptor, bài 12), nối socket với PDU của PduR. lwIP + code bài này đóng vai TcpIp + một phần SoAd. Các API dưới đây có trong SWS TcpIp (R4.x); kiểu trả về và chi tiết tham số khác nhau đôi chút giữa các phiên bản.</p>
+  <table>
+    <tr><th>lwIP raw API</th><th>AUTOSAR TcpIp</th><th>Khác biệt</th></tr>
+    <tr><td><code>udp_new()</code> / <code>tcp_new()</code></td><td><code>TcpIp_GetSocket(Domain, Protocol, &amp;SocketId)</code></td><td>AUTOSAR dùng <b>socket ID</b> (số), không dùng con trỏ PCB. Số socket cấu hình tĩnh.</td></tr>
+    <tr><td><code>udp_bind</code> / <code>tcp_bind</code></td><td><code>TcpIp_Bind(SocketId, LocalAddrId, &amp;Port)</code></td><td>Bind vào một <b>LocalAddrId</b> (địa chỉ IP đã cấu hình), không phải IP thô.</td></tr>
+    <tr><td><code>tcp_listen</code> + <code>tcp_accept</code></td><td><code>TcpIp_TcpListen(SocketId, MaxChannels)</code>, rồi TcpIp gọi lên <code>SoAd_TcpAccepted()</code></td><td>Có giới hạn số kết nối ngay khi listen.</td></tr>
+    <tr><td><code>tcp_connect</code></td><td><code>TcpIp_TcpConnect(SocketId, &amp;RemoteAddr)</code>, xong thì gọi <code>SoAd_TcpConnected()</code></td><td>Tương tự.</td></tr>
+    <tr><td><code>udp_sendto</code></td><td><code>TcpIp_UdpTransmit(SocketId, DataPtr, &amp;RemoteAddr, TotalLength)</code></td><td>Truyền con trỏ dữ liệu phẳng, không có pbuf. <code>DataPtr = NULL</code> thì TcpIp gọi <code>SoAd_CopyTxData()</code> để kéo dữ liệu.</td></tr>
+    <tr><td><code>tcp_write</code> + <code>tcp_output</code></td><td><code>TcpIp_TcpTransmit(SocketId, DataPtr, AvailableLength, ForceRetrieve)</code></td><td>TcpIp luôn chép dữ liệu vào buffer riêng (tương tự COPY).</td></tr>
+    <tr><td><code>tcp_sent</code> callback</td><td><code>SoAd_TxConfirmation(SocketId, Length)</code></td><td>Báo số byte đã được ACK.</td></tr>
+    <tr><td><code>udp_recv</code> / <code>tcp_recv</code> callback</td><td><code>SoAd_RxIndication(SocketId, RemoteAddrPtr, BufPtr, Length)</code></td><td>Buffer chỉ hợp lệ <b>trong lúc hàm chạy</b>, không có chuyện "giữ pbuf". Không có quy tắc free.</td></tr>
+    <tr><td><code>tcp_recved</code></td><td><code>TcpIp_TcpReceived(SocketId, Length)</code></td><td>Cùng ý nghĩa: mở lại cửa sổ nhận.</td></tr>
+    <tr><td><code>tcp_close</code> / <code>tcp_abort</code></td><td><code>TcpIp_Close(SocketId, Abort)</code></td><td><code>Abort = FALSE</code> → FIN, <code>TRUE</code> → RST.</td></tr>
+    <tr><td><code>tcp_err</code>, <code>recv(p = NULL)</code></td><td><code>SoAd_TcpIpEvent(SocketId, Event)</code></td><td>Sự kiện <code>TCPIP_TCP_FIN_RECEIVED</code>, <code>TCPIP_TCP_RESET</code>, <code>TCPIP_TCP_CLOSED</code>, <code>TCPIP_UDP_CLOSED</code>.</td></tr>
+    <tr><td><code>MX_LWIP_Process()</code></td><td><code>TcpIp_MainFunction()</code></td><td>Timer TCP và xử lý chu kỳ, gọi từ BswM/SchM.</td></tr>
+  </table>
+  <div class="card note"><b>Điểm khác lớn nhất.</b> Raw API của lwIP để ứng dụng chạm thẳng vào PCB, pbuf, cửa sổ, và dễ gây lỗi bộ nhớ (rò pbuf, dùng PCB đã free). AUTOSAR đặt ranh giới rõ: tầng trên chỉ thấy socket ID và buffer phẳng; mọi bộ nhớ thuộc về TcpIp; việc mở/đóng socket theo cấu hình do SoAd lo (bài 12). Khi viết lớp TcpIp bọc lwIP ở phần B, bảng ánh xạ trên chính là thứ bạn sẽ cài đặt.</div>
+
+  <!-- ============ 10. Bai tap code ============ -->
+  <h2 id="bai-tap-code">10. Bài tập code</h2>
+  <p>Các bài ở mục 11 chủ yếu là chạy script rồi quan sát. Mục này bắt bạn tự viết những đoạn code nhỏ chạm thẳng vào kiến thức của bài: đọc từng trường header UDP/TCP, so sánh số thứ tự 32 bit, tính cửa sổ gửi, và viết một UDP server đúng luật sở hữu pbuf. Board tự chấm: có đáp án tính sẵn (offline) và có đối chiếu với lwIP trên gói thật (online).</p>
+  <div class="card note tight">
+    <b>Cách làm.</b> Mở <code>App/Lessons/L06_UdpTcp/l06_udptcp.c</code>, tìm khu vực <code>BAI TAP CODE</code> ngay đầu file. Mỗi bài là một hàm có comment mô tả đầu vào, đầu ra, gợi ý. Khi chưa viết, hàm trả về giá trị "chưa làm" (<code>EX_UNIMPL_I32</code> = -1, <code>EX_UNIMPL_U32</code>, <code>EX_UNIMPL_U16</code>…) nên board không bị treo và các bài khác vẫn chạy bình thường. Viết xong thì build, nạp, rồi thêm <code>l06_ex</code> (mở mảng, xem 6 ô đầu) và <code>l06_ex_done</code> vào Live Expressions.
+  </div>
+  <table>
+    <tr><th>Giá trị ô <code>l06_ex[i]</code></th><th>Ý nghĩa</th></tr>
+    <tr><td class="mono">0</td><td>Chưa chấm: bài online đang chờ dữ liệu thật (chưa chạy script, chưa có kết nối…)</td></tr>
+    <tr><td class="mono">1</td><td><b>ĐẠT</b></td></tr>
+    <tr><td class="mono">2</td><td><b>SAI</b>: hàm trả kết quả nhưng không khớp đáp án, hoặc không khớp lwIP trên gói thật</td></tr>
+    <tr><td class="mono">3</td><td>Hàm vẫn còn TODO</td></tr>
+  </table>
+  <p>Phần offline chạy một lần trong <code>L06_Init()</code>. Ghi <code>l06_cmd = 99</code> để chấm lại (ví dụ sau khi một bài online báo SAI và bạn muốn xóa trạng thái đó). Bài offline đã ĐẠT vẫn được kiểm tiếp trên gói thật: chỉ cần một lần không khớp lwIP là ô chuyển sang 2.</p>
+  <table>
+    <tr><th>Ô</th><th>Bài</th><th>Hàm</th><th>Chấm thế nào</th></tr>
+    <tr><td class="mono">l06_ex[0]</td><td>code 6.1</td><td><code>Ex_UdpParseHeader</code></td><td>6 vector + mọi datagram tới cổng 5000</td></tr>
+    <tr><td class="mono">l06_ex[1]</td><td>code 6.2</td><td><code>Ex_TcpParseHeader</code></td><td>8 vector + mọi segment tới cổng 5001</td></tr>
+    <tr><td class="mono">l06_ex[2]</td><td>code 6.3</td><td><code>Ex_SeqDiff</code>, <code>Ex_TcpUsableWnd</code></td><td>13 vector + pcb thật khi ESTABLISHED</td></tr>
+    <tr><td class="mono">l06_ex[3]</td><td>code 6.4</td><td>TODO trong <code>TcpRecv</code></td><td>sau mỗi lần PC đóng kết nối</td></tr>
+    <tr><td class="mono">l06_ex[4]</td><td>code 6.5</td><td><code>Ex_CmdParse</code></td><td>17 vector</td></tr>
+    <tr><td class="mono">l06_ex[5]</td><td>code 6.6</td><td><code>Ex_UdpCmdServe</code></td><td>30 lệnh thật liên tiếp qua cổng 5002</td></tr>
+  </table>
+
+  <div class="card exercise">
+    <h3 data-num="code 6.1">Đọc header UDP</h3>
+    <p><span class="pill g">cơ bản</span> · offline + online</p>
+    <p><b>Mục tiêu:</b> tự tách 4 trường của header 8 byte ở mục 2, nắm thứ tự byte mạng (big-endian) và ý nghĩa của trường Length (tính cả header).</p>
+<pre><code>typedef struct { uint16_t srcPort, dstPort, length, checksum; } L06_UdpHdr_t;
+static int32_t Ex_UdpParseHeader(const uint8_t *seg, uint32_t avail, L06_UdpHdr_t *out);
+<span style="color:#7f8ea8">/* tra ve Length - 8 (so byte du lieu); avail &lt; 8 -&gt; -2; Length &lt; 8 hoac &gt; avail -&gt; -3 */</span></code></pre>
+    <table>
+      <tr><th>Vào (byte đầu, <code>avail</code>)</th><th>Ra</th></tr>
+      <tr><td class="mono">C3 50 13 88 00 0D AB CD 68 65 6C 6C 6F, 13</td><td><code>5</code>; src 50000, dst 5000, length 13, checksum 0xABCD</td></tr>
+      <tr><td class="mono">cùng byte, avail 20 (có byte đệm phía sau)</td><td><code>5</code>: dùng Length, không dùng avail</td></tr>
+      <tr><td class="mono">… 00 08 …, 8</td><td><code>0</code>: datagram rỗng vẫn hợp lệ</td></tr>
+      <tr><td class="mono">… 00 07 …, 13 &nbsp;/&nbsp; … 00 10 …, 13</td><td><code>-3</code> (Length &lt; 8 / Length &gt; avail)</td></tr>
+      <tr><td class="mono">avail 7</td><td><code>-2</code></td></tr>
+    </table>
+    <p><b>Online:</b> khi đã ĐẠT, mỗi datagram tới cổng 5000 (chạy <code>lesson06_udp_echo.py</code>) được giải lại bằng hàm của bạn. Header nằm ngay trước <code>p-&gt;payload</code> vì <code>udp_input()</code> chỉ dời con trỏ payload qua 8 byte. Kết quả được so với giá trị lwIP đưa vào callback (port, <code>p-&gt;tot_len</code>); <code>l06_ex_udp_live</code> đếm số lần khớp, <code>l06_ex_udp_len</code> và <code>l06_ex_udp_csum</code> hiện Length và Checksum thật. Checksum có thể khác 0 hoặc bằng 0 tùy card mạng của PC.</p>
+    <label class="check"><input type="checkbox" id="c61"><span><code>l06_ex[0] = 1</code>, chạy script UDP xong thì <code>l06_ex_udp_live</code> tăng đúng bằng số gói và ô vẫn là 1</span></label>
+    <details><summary>Gợi ý</summary><ol>
+      <li>Kiểm tra <code>avail</code> trước khi đọc bất kỳ byte nào.</li>
+      <li>Ghép 2 byte: byte thấp địa chỉ là byte <b>cao</b> của số. Ép kiểu về <code>uint16_t</code>.</li>
+      <li>Điền đủ <code>*out</code> rồi mới xét Length: so với 8 và với <code>avail</code>.</li>
+    </ol></details>
+    <details><summary>Lời giải</summary>
+<pre><code>static int32_t Ex_UdpParseHeader(const uint8_t *seg, uint32_t avail, L06_UdpHdr_t *out)
+{
+  if (avail &lt; 8U) return L06_ERR_SHORT;
+  out-&gt;srcPort  = (uint16_t)((seg[0] &lt;&lt; 8) | seg[1]);
+  out-&gt;dstPort  = (uint16_t)((seg[2] &lt;&lt; 8) | seg[3]);
+  out-&gt;length   = (uint16_t)((seg[4] &lt;&lt; 8) | seg[5]);
+  out-&gt;checksum = (uint16_t)((seg[6] &lt;&lt; 8) | seg[7]);
+  if ((out-&gt;length &lt; 8U) || (out-&gt;length &gt; avail)) return L06_ERR_FORMAT;
+  return (int32_t)out-&gt;length - 8;
+}</code></pre>
+      <p>Không ép con trỏ <code>seg</code> sang <code>uint16_t *</code>: vừa sai thứ tự byte trên Cortex-M (little-endian), vừa có thể đọc địa chỉ lẻ. Ghép từng byte thì đúng trên mọi CPU. Length lớn hơn avail nghĩa là datagram bị cắt; nhỏ hơn avail là chuyện bình thường (frame Ethernet tối thiểu 60 byte nên gói nhỏ có byte đệm).</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="code 6.2">Đọc header TCP và tên các cờ</h3>
+    <p><span class="pill g">cơ bản</span> · offline + online</p>
+    <p><b>Mục tiêu:</b> đọc seq/ack 32 bit, Data offset (đơn vị 4 byte) và byte cờ của mục 4; tách từng cờ bằng mặt nạ bit.</p>
+<pre><code>typedef struct {
+  uint16_t srcPort, dstPort;  uint32_t seq, ack;
+  uint8_t  hdrLen;            <span style="color:#7f8ea8">/* byte */</span>
+  uint8_t  flags;             <span style="color:#7f8ea8">/* byte 13 &amp; 0x3F */</span>
+  uint8_t  fin, syn, rst, psh, ackf, urg;
+  uint16_t wnd;
+} L06_TcpHdr_t;
+static int32_t Ex_TcpParseHeader(const uint8_t *seg, uint32_t avail, L06_TcpHdr_t *out);
+<span style="color:#7f8ea8">/* tra ve hdrLen (20..60); avail &lt; 20 -&gt; -2; Data offset &lt; 5 hoac hdrLen &gt; avail -&gt; -3 */</span></code></pre>
+    <table>
+      <tr><th>Vào</th><th>Ra</th></tr>
+      <tr><td>SYN của PC: <span class="mono">D4 31 13 89 12 34 56 78 00 00 00 00 80 02 FA F0 …</span> (32 byte)</td><td><code>32</code>; seq 0x12345678, flags 0x02, syn = 1, wnd 64240</td></tr>
+      <tr><td>SYN/ACK của board: <span class="mono">… 60 12 08 60 …</span> (24 byte)</td><td><code>24</code>; flags 0x12, syn = ackf = 1, wnd 2144</td></tr>
+      <tr><td>FIN/ACK có byte 13 = <span class="mono">D1</span> (CWR, ECE bật)</td><td><code>20</code>; flags phải là <b>0x11</b>: bỏ 2 bit cao</td></tr>
+      <tr><td>byte 12 = <span class="mono">51</span> (bit NS bật)</td><td><code>20</code>: chỉ lấy 4 bit cao</td></tr>
+      <tr><td>byte 12 = <span class="mono">40</span> / byte 12 = <span class="mono">F0</span> với 40 byte</td><td><code>-3</code> / <code>-3</code></td></tr>
+    </table>
+    <p><b>Online:</b> module chèn một hàm vào <code>gnetif.input</code> (xem mọi frame trước <code>ethernet_input</code>, rồi chuyển tiếp nguyên vẹn). Với mỗi segment tới cổng 5001, nó giải bằng hàm của bạn và bằng macro của lwIP (<code>TCPH_HDRLEN_BYTES</code>, <code>TCPH_FLAGS</code>, <code>lwip_ntohl</code>), so từng trường. Khi ĐẠT, <code>l06_rx_tcp_seq/ack/flags/wnd/hdrlen</code> hiện segment mới nhất và <code>l06_rx_tcp_nsyn/nfin/nrst</code> đếm các cờ. Thử chạy <code>lesson06_tcp_echo.py</code>: SYN của Windows thường có <code>hdrlen</code> 32 (option MSS, window scale, SACK), các segment sau là 20.</p>
+    <label class="check"><input type="checkbox" id="c62"><span><code>l06_ex[1] = 1</code>; sau một lần chạy script TCP, <code>l06_rx_tcp_nsyn = 1</code>, <code>l06_rx_tcp_nfin = 1</code>, <code>l06_ex_tcp_live</code> tăng</span></label>
+    <details><summary>Gợi ý</summary><ol>
+      <li>Seq/ack: ghép 4 byte, ép từng byte sang <code>uint32_t</code> trước khi dịch 24 bit (tránh tràn kiểu <code>int</code>).</li>
+      <li>Data offset = <code>seg[12] &gt;&gt; 4</code>, nhân 4 thành byte.</li>
+      <li>Mỗi cờ là một bit: <code>(flags &amp; TCP_SYN) ? 1 : 0</code>.</li>
+    </ol></details>
+    <details><summary>Lời giải</summary>
+<pre><code>static int32_t Ex_TcpParseHeader(const uint8_t *seg, uint32_t avail, L06_TcpHdr_t *out)
+{
+  if (avail &lt; 20U) return L06_ERR_SHORT;
+  out-&gt;srcPort = (uint16_t)((seg[0] &lt;&lt; 8) | seg[1]);
+  out-&gt;dstPort = (uint16_t)((seg[2] &lt;&lt; 8) | seg[3]);
+  out-&gt;seq = ((uint32_t)seg[4] &lt;&lt; 24) | ((uint32_t)seg[5] &lt;&lt; 16) | ((uint32_t)seg[6] &lt;&lt; 8) | seg[7];
+  out-&gt;ack = ((uint32_t)seg[8] &lt;&lt; 24) | ((uint32_t)seg[9] &lt;&lt; 16) | ((uint32_t)seg[10] &lt;&lt; 8) | seg[11];
+  out-&gt;hdrLen = (uint8_t)((seg[12] &gt;&gt; 4) * 4U);
+  out-&gt;flags  = (uint8_t)(seg[13] &amp; 0x3FU);
+  out-&gt;fin  = (out-&gt;flags &amp; TCP_FIN) ? 1U : 0U;
+  out-&gt;syn  = (out-&gt;flags &amp; TCP_SYN) ? 1U : 0U;
+  out-&gt;rst  = (out-&gt;flags &amp; TCP_RST) ? 1U : 0U;
+  out-&gt;psh  = (out-&gt;flags &amp; TCP_PSH) ? 1U : 0U;
+  out-&gt;ackf = (out-&gt;flags &amp; TCP_ACK) ? 1U : 0U;
+  out-&gt;urg  = (out-&gt;flags &amp; TCP_URG) ? 1U : 0U;
+  out-&gt;wnd = (uint16_t)((seg[14] &lt;&lt; 8) | seg[15]);
+  if ((out-&gt;hdrLen &lt; 20U) || (out-&gt;hdrLen &gt; avail)) return L06_ERR_FORMAT;
+  return out-&gt;hdrLen;
+}</code></pre>
+      <p><code>seg[4] &lt;&lt; 24</code> không ép kiểu sẽ dịch trên <code>int</code> có dấu: với byte ≥ 0x80 là hành vi không xác định. Mặt nạ 0x3F giống <code>TCP_FLAGS</code> của lwIP: lwIP 2.1.2 không xử lý ECN nên bỏ CWR/ECE.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="code 6.3">Số thứ tự quay vòng và cửa sổ gửi</h3>
+    <p><span class="pill a">trung bình</span> · offline + online</p>
+    <p><b>Mục tiêu:</b> so sánh seq đúng cả khi bộ đếm 32 bit vừa quay qua <code>0xFFFFFFFF</code> (vì sao lwIP có <code>TCP_SEQ_LT</code>), và tính số byte đang bay, số byte còn được gửi từ <code>snd_nxt</code>, <code>lastack</code>, <code>snd_wnd</code> của mục 6.</p>
+<pre><code>static int32_t  Ex_SeqDiff(uint32_t a, uint32_t b);   <span style="color:#7f8ea8">/* &gt; 0: a sau b, &lt; 0: a truoc b */</span>
+static uint32_t Ex_TcpUsableWnd(uint32_t snd_nxt, uint32_t lastack, uint32_t snd_wnd, uint32_t *inFlight);</code></pre>
+    <table>
+      <tr><th>Vào</th><th>Ra</th></tr>
+      <tr><td><code>Ex_SeqDiff(100, 50)</code> / <code>(50, 100)</code></td><td><code>50</code> / <code>-50</code></td></tr>
+      <tr><td><code>Ex_SeqDiff(0x00000010, 0xFFFFFFF0)</code></td><td><code>32</code>: 0x10 nằm <b>sau</b> 0xFFFFFFF0</td></tr>
+      <tr><td><code>Ex_SeqDiff(0, 0x80000001)</code></td><td><code>2147483647</code></td></tr>
+      <tr><td><code>Ex_TcpUsableWnd(1536, 1000, 2144)</code></td><td><code>1608</code>, inFlight 536</td></tr>
+      <tr><td><code>Ex_TcpUsableWnd(0x100, 0xFFFFFF00, 2144)</code></td><td><code>1632</code>, inFlight 512</td></tr>
+      <tr><td><code>Ex_TcpUsableWnd(3000, 1000, 1500)</code></td><td><code>0</code>, inFlight 2000 (PC thu hẹp cửa sổ)</td></tr>
+    </table>
+    <p><b>Online:</b> mỗi 100 ms, khi có kết nối ESTABLISHED, module gọi hàm của bạn với pcb thật và so với phép tính trực tiếp trên <code>pcb-&gt;snd_nxt</code>, <code>pcb-&gt;lastack</code>, <code>pcb-&gt;snd_wnd</code>. Kết quả hiện ở <code>l06_tcp_inflight</code> và <code>l06_tcp_usable</code>. Chạy <code>--mode stream --seconds 5</code> để thấy inflight khác 0.</p>
+    <label class="check"><input type="checkbox" id="c63"><span><code>l06_ex[2] = 1</code>; trong lúc stream, <code>l06_ex_wnd_live</code> tăng và <code>l06_tcp_inflight</code> không vượt 1072 (<code>TCP_SND_BUF</code>)</span></label>
+    <details><summary>Gợi ý</summary><ol>
+      <li>Phép trừ <code>uint32_t</code> tự quay vòng theo modulo 2<sup>32</sup>. Câu hỏi chỉ còn là đọc kết quả như số có dấu.</li>
+      <li>Số byte đang bay chính là khoảng cách từ <code>lastack</code> tới <code>snd_nxt</code>.</li>
+      <li>Đừng để <code>snd_wnd - inFlight</code> âm: kiểu không dấu sẽ thành số rất lớn.</li>
+    </ol></details>
+    <details><summary>Lời giải</summary>
+<pre><code>static int32_t Ex_SeqDiff(uint32_t a, uint32_t b)
+{
+  return (int32_t)(a - b);
+}
+
+static uint32_t Ex_TcpUsableWnd(uint32_t snd_nxt, uint32_t lastack, uint32_t snd_wnd, uint32_t *inFlight)
+{
+  uint32_t inf = (uint32_t)Ex_SeqDiff(snd_nxt, lastack);   <span style="color:#7f8ea8">/* = snd_nxt - lastack, dung ca khi quay vong */</span>
+  *inFlight = inf;
+  return (snd_wnd &gt; inf) ? (snd_wnd - inf) : 0U;
+}</code></pre>
+      <p>Trừ trên kiểu không dấu (luôn có nghĩa trong C) rồi mới ép sang <code>int32_t</code>; đó đúng là cách <code>TCP_SEQ_LT(a,b)</code> trong <code>tcp_priv.h</code> làm. Viết <code>(int32_t)a - (int32_t)b</code> thì có thể tràn số có dấu, là hành vi không xác định. Quy tắc chỉ đúng khi hai số cách nhau dưới 2<sup>31</sup>: TCP bảo đảm điều này vì cửa sổ nhỏ hơn rất nhiều.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="code 6.4">TCP echo (TODO có sẵn trong TcpRecv)</h3>
+    <p><span class="pill a">trung bình</span> · online</p>
+    <p><b>Mục tiêu:</b> đúng là bài 6.4 ở mục 11: echo bằng <code>tcp_write</code> + <code>tcp_recved</code> + <code>tcp_output</code> + <code>pbuf_free</code>, và đóng kết nối khi <code>p == NULL</code>. Ở đây board tự chấm thay cho việc bạn tự so số.</p>
+    <p><b>Cách chấm:</b> 1,5 s sau mỗi lần PC gửi FIN (<code>l06_tcp_fin_rx</code> tăng), module so <code>l06_tcp_tx_acked</code> với <code>l06_tcp_rx_bytes</code> và đếm pcb cổng 5001 còn ở CLOSE_WAIT.</p>
+    <table>
+      <tr><th>Tình huống</th><th><code>l06_ex[3]</code></th><th><code>l06_ex_echo_note</code></th></tr>
+      <tr><td>Chưa echo byte nào (<code>tx_acked = 0</code>)</td><td>3</td><td>2 nếu còn CLOSE_WAIT</td></tr>
+      <tr><td>Số byte PC đã ACK khác số byte nhận</td><td>2</td><td>1</td></tr>
+      <tr><td>Echo đủ nhưng quên đóng (TODO b)</td><td>2</td><td>2</td></tr>
+      <tr><td>Đủ cả hai</td><td>1</td><td>0</td></tr>
+    </table>
+<pre><code>python tools/lesson06_tcp_echo.py 192.168.0.110 -n 50</code></pre>
+    <label class="check"><input type="checkbox" id="c64"><span>Sau khi script thoát khoảng 2 giây, <code>l06_ex[3] = 1</code> và <code>l06_ex_echo_note = 0</code></span></label>
+    <details><summary>Gợi ý</summary><ol>
+      <li>Làm theo 5 bước trong comment TODO (a). Nhớ <code>TCP_WRITE_FLAG_COPY</code>.</li>
+      <li>Khi trả <code>ERR_MEM</code> thì không được free <code>p</code>.</li>
+      <li>Nhánh <code>p == NULL</code>: chỉ cần trả về kết quả của <code>TcpCloseConn(c, tpcb)</code>.</li>
+    </ol></details>
+    <details><summary>Lời giải</summary><p>Xem lời giải đầy đủ ở bài 6.4, mục 11 bên dưới. Bộ chấm dùng chính các biến đếm mà lời giải đó cập nhật.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="code 6.5">Phân tích lệnh văn bản cho UDP server</h3>
+    <p><span class="pill a">trung bình</span> · offline</p>
+    <p><b>Mục tiêu:</b> xử lý dữ liệu nhận được như một mảng byte có độ dài, <b>không có <code>'\0'</code> ở cuối</b> (payload UDP không phải chuỗi C), và kiểm tra kích thước bộ đệm trước khi ghi.</p>
+<pre><code>static uint16_t Ex_CmdParse(const char *req, uint16_t len, char *out, uint16_t cap);
+<span style="color:#7f8ea8">/* "PING" -&gt; "PONG"; "ECHO &lt;text&gt;" -&gt; "&lt;text&gt;"; "ADD &lt;a&gt; &lt;b&gt;" (1..9 chu so) -&gt; tong;
+   khac -&gt; "ERR". Bo "\r\n" / "\n" o cuoi. Tra loi dai hon cap -&gt; tra 0. */</span></code></pre>
+    <table>
+      <tr><th>Vào (<code>req</code>, <code>len</code>, <code>cap</code>)</th><th>Ra</th></tr>
+      <tr><td class="mono">"PING\r\n", 6, 64</td><td>"PONG"</td></tr>
+      <tr><td class="mono">"PING-rac", 4, 64</td><td>"PONG": chỉ được đọc 4 byte</td></tr>
+      <tr><td class="mono">"ADD 999999999 999999999", 23, 64</td><td>"1999999998"</td></tr>
+      <tr><td class="mono">"ADD 1234567890 1" / "ADD  5 6" / "ADD 5 6 "</td><td>"ERR" (10 chữ số / 2 dấu cách / dấu cách thừa)</td></tr>
+      <tr><td class="mono">"ECHO ", 5, 64 &nbsp;/&nbsp; "ping", 4, 64</td><td>"ERR"</td></tr>
+      <tr><td class="mono">"ECHO 0123456789", 15, 5</td><td><code>0</code>: trả lời 10 byte không vừa</td></tr>
+    </table>
+    <label class="check"><input type="checkbox" id="c65"><span><code>l06_ex[4] = 1</code></span></label>
+    <details><summary>Gợi ý</summary><ol>
+      <li>Cắt <code>"\r\n"</code> hoặc <code>"\n"</code> bằng cách giảm <code>len</code>, không sửa <code>req</code>.</li>
+      <li>So tiền tố bằng <code>memcmp</code> kèm điều kiện độ dài, không dùng <code>strcmp</code>/<code>strlen</code> trên <code>req</code>.</li>
+      <li>Với ADD: tìm dấu cách đầu tiên sau "ADD ", hai phần phải toàn chữ số, mỗi phần 1–9 ký tự. Tổng tối đa 1 999 999 998, vừa <code>uint32_t</code>. Đổi số ra chữ bằng chia 10 rồi đảo ngược.</li>
+    </ol></details>
+    <details><summary>Lời giải</summary>
+<pre><code>static int ParseNum(const char *s, uint16_t n, uint32_t *v)
+{
+  if ((n == 0U) || (n &gt; 9U)) return 0;
+  uint32_t x = 0;
+  for (uint16_t i = 0; i &lt; n; i++)
+  {
+    if ((s[i] &lt; '0') || (s[i] &gt; '9')) return 0;
+    x = x * 10U + (uint32_t)(s[i] - '0');
+  }
+  *v = x;
+  return 1;
+}
+
+static uint16_t Ex_CmdParse(const char *req, uint16_t len, char *out, uint16_t cap)
+{
+  char tmp[11];
+  const char *rep = "ERR";
+  uint16_t n = 3;
+
+  if ((len &gt;= 2U) &amp;&amp; (req[len - 2U] == '\r') &amp;&amp; (req[len - 1U] == '\n')) len -= 2U;
+  else if ((len &gt;= 1U) &amp;&amp; (req[len - 1U] == '\n')) len -= 1U;
+
+  if ((len == 4U) &amp;&amp; (memcmp(req, "PING", 4) == 0))
+  {
+    rep = "PONG"; n = 4;
+  }
+  else if ((len &gt; 5U) &amp;&amp; (memcmp(req, "ECHO ", 5) == 0))
+  {
+    rep = req + 5; n = (uint16_t)(len - 5U);
+  }
+  else if ((len &gt; 4U) &amp;&amp; (memcmp(req, "ADD ", 4) == 0))
+  {
+    const char *a = req + 4;
+    uint16_t rest = (uint16_t)(len - 4U), sp = 0;
+    while ((sp &lt; rest) &amp;&amp; (a[sp] != ' ')) sp++;
+    uint32_t x, y;
+    if ((sp &lt; rest) &amp;&amp; ParseNum(a, sp, &amp;x) &amp;&amp; ParseNum(a + sp + 1, (uint16_t)(rest - sp - 1U), &amp;y))
+    {
+      uint32_t sum = x + y;            <span style="color:#7f8ea8">/* toi da 1999999998: vua uint32 */</span>
+      uint16_t k = 0;
+      char rev[11];
+      do { rev[k++] = (char)('0' + (sum % 10U)); sum /= 10U; } while (sum != 0U);
+      for (uint16_t i = 0; i &lt; k; i++) tmp[i] = rev[k - 1U - i];
+      rep = tmp; n = k;
+    }
+  }
+  if (n &gt; cap) return 0;
+  memcpy(out, rep, n);
+  return n;
+}</code></pre>
+      <p>Mọi phép đọc đều nằm trong <code>[0, len)</code>: không bao giờ đọc quá dữ liệu nhận được. Hai dấu cách liền nhau làm phần số thứ nhất rỗng (<code>sp = 0</code>), còn dấu cách thừa ở cuối làm phần thứ hai chứa ký tự không phải số, nên cả hai đều ra "ERR". Không dùng <code>sprintf</code> cho gọn bộ nhớ (newlib-nano), và vì muốn tự kiểm soát độ dài.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="code 6.6">UDP command server đúng luật sở hữu pbuf</h3>
+    <p><span class="pill r">nâng cao</span> · online</p>
+    <p><b>Mục tiêu:</b> tự làm trọn vòng đời của hai pbuf: pbuf <b>được trao</b> (request) và pbuf <b>tự cấp</b> (reply), đúng ba luật ở mục 3. Module đã mở cổng 5002 và gọi hàm của bạn từ callback <code>udp_recv</code>.</p>
+<pre><code>static int32_t Ex_UdpCmdServe(struct udp_pcb *pcb, struct pbuf *p, const ip_addr_t *addr, u16_t port);
+<span style="color:#7f8ea8">/* tra so byte da tra loi; -2 neu pbuf_alloc NULL; -3 neu Ex_CmdParse tra 0 hoac udp_sendto loi */</span></code></pre>
+    <p><b>Cách chấm.</b> Trước khi gọi hàm của bạn, module gọi <code>pbuf_ref(p)</code> để giữ thêm một tham chiếu. Sau khi hàm trả về, nó đọc <code>p-&gt;ref</code>: bằng 1 là bạn đã free đúng một lần; bằng 2 là quên free (module tự trả lại để không mất buffer RX); bằng 0 là free hai lần. Độ dài trả lời được so với <code>Ex_CmdParse</code> của bạn (nên phải làm code 6.5 trước). Quên free pbuf trả lời thì heap <code>MEM_SIZE</code> = 1600 byte cạn sau chừng hai chục lệnh, <code>pbuf_alloc</code> trả NULL và bài bị chấm SAI. Cần 30 lệnh đúng liên tiếp để ĐẠT.</p>
+<pre><code>python tools/lesson06_udp_echo.py 192.168.0.110 --cmd
+python tools/lesson06_udp_echo.py 192.168.0.110 --cmd -n 200 -v</code></pre>
+    <table>
+      <tr><th><code>l06_ex_cmd_note</code></th><th>Ý nghĩa</th></tr>
+      <tr><td class="mono">0</td><td>Lệnh gần nhất được phục vụ đúng (<code>l06_ex_cmd_ok</code> tăng)</td></tr>
+      <tr><td class="mono">1</td><td>Không free <code>p</code> (rò pbuf nhận)</td></tr>
+      <tr><td class="mono">2</td><td>Free <code>p</code> hai lần</td></tr>
+      <tr><td class="mono">3</td><td>Độ dài trả lời sai, hoặc hàm trả -2/-3 (thường do rò pbuf trả lời làm heap cạn)</td></tr>
+      <tr><td class="mono">4</td><td>Code 6.5 chưa ĐẠT nên chưa chấm được</td></tr>
+    </table>
+    <label class="check"><input type="checkbox" id="c66"><span>Script báo "dung 60, sai 0, khong tra loi 0", <code>l06_ex[5] = 1</code>; chạy thêm <code>-n 200</code> vẫn không mất trả lời nào</span></label>
+    <details><summary>Gợi ý</summary><ol>
+      <li><code>p</code> có thể là chuỗi pbuf: dùng <code>pbuf_copy_partial(p, buf, L06_CMD_MAX, 0)</code> thay vì đọc thẳng <code>p-&gt;payload</code>.</li>
+      <li>Sau khi đã chép xong thì free <code>p</code> và không chạm vào nó nữa. <code>addr</code> trỏ vào biến toàn cục của lwIP chứ không nằm trong <code>p</code>, nhưng chép ra trước vẫn là thói quen tốt.</li>
+      <li><code>pbuf_alloc(PBUF_TRANSPORT, n, PBUF_RAM)</code> để lwIP có sẵn chỗ chèn header UDP/IP/Ethernet phía trước. Gửi xong thì free.</li>
+    </ol></details>
+    <details><summary>Lời giải</summary>
+<pre><code>static int32_t Ex_UdpCmdServe(struct udp_pcb *pcb, struct pbuf *p, const ip_addr_t *addr, u16_t port)
+{
+  char req[L06_CMD_MAX], rep[L06_CMD_MAX];
+  uint16_t len = pbuf_copy_partial(p, req, L06_CMD_MAX, 0);   <span style="color:#7f8ea8">/* xu ly ca chuoi pbuf */</span>
+  pbuf_free(p);                       <span style="color:#7f8ea8">/* duoc trao p: free dung 1 lan, sau do khong dung p nua */</span>
+
+  uint16_t n = Ex_CmdParse(req, len, rep, L06_CMD_MAX);
+  if (n == 0U) return -3;
+
+  struct pbuf *r = pbuf_alloc(PBUF_TRANSPORT, n, PBUF_RAM);   <span style="color:#7f8ea8">/* chua san cho cho header */</span>
+  if (r == NULL) return -2;
+  memcpy(r-&gt;payload, rep, n);
+  err_t e = udp_sendto(pcb, r, addr, port);
+  pbuf_free(r);                       <span style="color:#7f8ea8">/* udp_sendto khong free: ta cap thi ta free */</span>
+  return (e == ERR_OK) ? (int32_t)n : -3;
+}</code></pre>
+      <p>Free <code>p</code> sớm giúp trả buffer RX về <code>RX_POOL</code> ngay, trước cả khi gửi trả lời. <code>r</code> luôn bị free dù <code>udp_sendto</code> thành công hay thất bại. Nếu ARP chưa có địa chỉ PC, lwIP tự giữ thêm một tham chiếu tới <code>r</code> trong hàng đợi ARP, nên việc bạn free vẫn đúng: pbuf chỉ thật sự về heap khi cả hai bên đã thả.</p>
+    </details>
+  </div>
+
+  <div class="demo">
+    <div class="demo-title">Tự kiểm: giải header và tính seq giống hệt hàm trên board</div>
+    <div class="controls">
+      <label>Loại <select id="cx-mode"><option value="udp">UDP (code 6.1)</option><option value="tcp">TCP (code 6.2)</option></select></label>
+      <label>avail <input id="cx-avail" type="number" min="0" max="1500" value="" placeholder="= số byte" style="width:90px"></label>
+      <button data-cx="udp">Mẫu UDP</button>
+      <button data-cx="tcp">Mẫu SYN</button>
+      <button data-cx="fin">Mẫu FIN + CWR/ECE</button>
+    </div>
+    <textarea class="mono cx-ta" id="cx-in" spellcheck="false" rows="2"></textarea>
+    <table id="cx-out"></table>
+    <div class="controls" style="margin-top:10px">
+      <label>a <input id="cx-a" class="mono" value="0x00000010" style="width:110px"></label>
+      <label>b <input id="cx-b" class="mono" value="0xFFFFFFF0" style="width:110px"></label>
+      <span class="mono" id="cx-seq"></span>
+    </div>
+    <div class="controls">
+      <label>snd_nxt <input id="cx-nxt" class="mono" value="0x00000100" style="width:110px"></label>
+      <label>lastack <input id="cx-una" class="mono" value="0xFFFFFF00" style="width:110px"></label>
+      <label>snd_wnd <input id="cx-wnd" class="mono" value="2144" style="width:80px"></label>
+      <span class="mono" id="cx-wout"></span>
+    </div>
+    <div class="caption" id="cx-cap">Dán byte hex (cách nhau bởi dấu cách). Bảng hiện giá trị trả về và các trường của struct mà hàm của bạn phải điền. Ô a, b, snd_nxt… nhận số thập phân hoặc 0x.</div>
+  </div>
+
+  <!-- ============ 11. Bai tap ============ -->
+  <h2 id="bai-tap">11. Bài tập trên mạch</h2>
+  <p>Đánh dấu các mục khi làm xong. Tiến độ được lưu trong trình duyệt và hiện trên trang lộ trình.</p>
+  <div class="card note tight">Đặt <code>LESSON_ID 6</code> trong <code>App/lesson_select.h</code>. Code nằm ở <code>App/Lessons/L06_UdpTcp/l06_udptcp.c</code>. Script PC nằm trong <code>tools/</code>, chỉ cần Python 3 (không cài thêm gì). Chạy từ thư mục gốc dự án. Ra lệnh bằng <code>l06_cmd</code>: 1 = board đóng kết nối (FIN), 2 = board hủy (RST), 3 = hủy mọi kết nối cổng 5001, 4 = xóa bộ đếm, 5 = gửi UDP "hello" tới PC vừa gửi.</div>
+
+  <div class="card exercise">
+    <h3 data-num="6.1">UDP echo và RTT</h3>
+    <p>Nạp code, chờ DHCP xong. Thêm vào Live Expressions: <code>l06_init_ok</code>, <code>l06_udp_rx_pkts</code>, <code>l06_udp_tx_pkts</code>, <code>l06_udp_last_ip</code>, <code>l06_udp_last_port</code>. Trên PC:</p>
+<pre><code>python tools/lesson06_udp_echo.py 192.168.0.110
+python tools/lesson06_udp_echo.py 192.168.0.110 -n 1000 --size 1472 --interval 0.002</code></pre>
+    <label class="check"><input type="checkbox" id="e61a"><span><code>l06_init_ok = 3</code>, script báo mất 0 gói, <code>l06_udp_rx_pkts</code> tăng đúng bằng số gói đã gửi</span></label>
+    <label class="check"><input type="checkbox" id="e61b"><span><code>l06_udp_last_ip</code> là IP của PC (xem <code>ipconfig</code>), <code>l06_udp_last_port</code> đổi mỗi lần chạy script. Vì sao?</span></label>
+    <label class="check"><input type="checkbox" id="e61c"><span>Ghi lại RTT trung bình với gói 64 byte và 1472 byte. Chênh lệch có khớp với thời gian truyền thêm ~1400 byte × 2 chiều ở 100 Mbps không?</span></label>
+    <details><summary>Gợi ý</summary><p>Port nguồn do Windows chọn mỗi lần tạo socket mới (ephemeral port). 1400 byte ở 100 Mbit/s mất khoảng 112 µs mỗi chiều trên dây, cộng thêm thời gian chép và xử lý ở PC. RTT còn phụ thuộc vào việc vòng lặp chính gọi <code>MX_LWIP_Process()</code> dày hay thưa.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="6.2">UDP không gửi lại</h3>
+    <p>Ghi <code>l06_udp_drop_every = 10</code>: board cố ý không trả lời 1 gói trong mỗi 10 gói. Chạy <code>python tools/lesson06_udp_echo.py 192.168.0.110 -n 200</code>.</p>
+    <label class="check"><input type="checkbox" id="e62a"><span>Script báo mất đúng ~10 %, liệt kê các seq bị mất; <code>l06_udp_dropped</code> khớp</span></label>
+    <label class="check"><input type="checkbox" id="e62b"><span>Ghi <code>l06_cmd = 5</code> ngay sau khi chạy script: board gửi một datagram tới port cũ của PC. Script đã thoát nên không ai nhận. PC có báo gì cho board không?</span></label>
+    <details><summary>Đáp án</summary><p>Không ai gửi lại gói bị mất: UDP không có ACK. Với <code>l06_cmd = 5</code>, Windows thường trả về gói ICMP "port unreachable" (có thể bị tường lửa chặn). lwIP nhận ICMP này nhưng <b>không</b> báo lên <code>udp_recv</code>. Với UDP, ứng dụng hoàn toàn không biết gói có tới hay không.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="6.3">TCP khi chưa làm TODO: server "nuốt" dữ liệu</h3>
+    <p>Chưa sửa gì trong <code>TcpRecv()</code>. Thêm <code>l06_tcp_state</code>, <code>l06_tcp_conn</code>, <code>l06_tcp_rx_bytes</code>, <code>l06_tcp_fin_rx</code>, <code>l06_tcp_rejected</code>.</p>
+<pre><code>python tools/lesson06_tcp_echo.py 192.168.0.110 --mode send --seconds 3
+python tools/lesson06_tcp_echo.py 192.168.0.110</code></pre>
+    <label class="check"><input type="checkbox" id="e63a"><span>Chế độ <code>send</code> chạy được và <code>l06_tcp_rx_bytes</code> tăng; chế độ echo thì script báo timeout vì board không trả gì</span></label>
+    <label class="check"><input type="checkbox" id="e63b"><span>Sau khi script thoát: <code>l06_tcp_fin_rx</code> tăng nhưng <code>l06_tcp_state = 7</code> (CLOSE_WAIT) mãi, <code>l06_tcp_conn</code> không giảm</span></label>
+    <label class="check"><input type="checkbox" id="e63c"><span>Chạy script thêm vài lần tới khi <code>l06_tcp_rejected</code> tăng (hết 4 slot <code>L06_MAX_CONN</code>). Ghi <code>l06_cmd = 3</code> để dọn</span></label>
+    <details><summary>Giải thích</summary><p>PC gửi FIN, lwIP tự ACK và chuyển PCB sang CLOSE_WAIT, rồi gọi <code>TcpRecv(p = NULL)</code>. Nếu ứng dụng không gọi <code>tcp_close()</code>, TCP không bao giờ gửi FIN của board. Không có timer nào tự giải phóng CLOSE_WAIT (keepalive đang tắt). Đây là lỗi rò kết nối kinh điển trên server thật.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="6.4">Viết TCP echo (TODO trong TcpRecv)</h3>
+    <p>Điền 2 chỗ <code>TODO</code> trong <code>TcpRecv()</code>: (a) echo bằng <code>tcp_write</code> + <code>tcp_recved</code> + <code>tcp_output</code> + <code>pbuf_free</code>; (b) khi <code>p == NULL</code> thì đóng bằng <code>TcpCloseConn()</code>. Kiểm tra:</p>
+<pre><code>python tools/lesson06_tcp_echo.py 192.168.0.110 -n 200 --size 100
+python tools/lesson06_tcp_echo.py 192.168.0.110 -n 50 --size 1400</code></pre>
+    <label class="check"><input type="checkbox" id="e64a"><span>Script báo "sai nội dung: 0"; <code>l06_tcp_rx_bytes == l06_tcp_tx_acked</code></span></label>
+    <label class="check"><input type="checkbox" id="e64b"><span>Sau khi script đóng, <code>l06_tcp_conn</code> về 0 và <code>l06_tcp_state</code> về 1 (chỉ còn LISTEN); <code>l06_tcp_n_timewait = 0</code>. Vì sao board không vào TIME_WAIT?</span></label>
+    <label class="check"><input type="checkbox" id="e64c"><span>Với <code>--size 1400</code>, <code>l06_tcp_rx_segs</code> tăng nhanh hơn số thông điệp. Giải thích bằng MSS</span></label>
+    <details><summary>Lời giải (chỉ mở khi đã tự thử)</summary>
+<pre><code>static err_t TcpRecv(void *arg, struct tcp_pcb *tpcb, struct pbuf *p, err_t err)
+{
+  L06_Conn_t *c = (L06_Conn_t *)arg;
+
+  if (p == NULL)
+  {
+    l06_tcp_fin_rx++;
+    return TcpCloseConn(c, tpcb);          <span style="color:#7f8ea8">/* (b): gui FIN, CLOSE_WAIT -&gt; LAST_ACK */</span>
+  }
+
+  if (c != NULL) c->idleS = 0;
+  const uint16_t len = p->tot_len;
+
+  <span style="color:#7f8ea8">/* (a) 1. khong du cho gui: tra ERR_MEM, KHONG free -&gt; lwIP goi lai sau */</span>
+  if (len &gt; tcp_sndbuf(tpcb))
+  {
+    l06_tcp_refused++;
+    return ERR_MEM;
+  }
+  <span style="color:#7f8ea8">/* 2. p co the la mot chuoi pbuf: ghi tung mat xich */</span>
+  for (struct pbuf *q = p; q != NULL; q = q-&gt;next)
+  {
+    err_t e = tcp_write(tpcb, q-&gt;payload, q-&gt;len, TCP_WRITE_FLAG_COPY);
+    if (e != ERR_OK)
+    {
+      if (q == p)                          <span style="color:#7f8ea8">/* chua ghi duoc gi: tra lai nguyen p */</span>
+      {
+        l06_tcp_refused++;
+        return ERR_MEM;
+      }
+      break;                               <span style="color:#7f8ea8">/* hiem: da ghi mot phan, phan con lai bi bo */</span>
+    }
+  }
+  tcp_recved(tpcb, len);                   <span style="color:#7f8ea8">/* 3. mo lai cua so nhan */</span>
+  tcp_output(tpcb);                        <span style="color:#7f8ea8">/* 4. gui ngay, ACK di kem du lieu echo */</span>
+  pbuf_free(p);                            <span style="color:#7f8ea8">/* 5. ta da nhan p (se tra ERR_OK) nen ta free */</span>
+  CountRx(len);
+  return ERR_OK;
+}</code></pre>
+      <p><b>Vì sao COPY?</b> <code>p-&gt;payload</code> nằm trong buffer DMA của <code>RX_POOL</code>, bị trả về pool ngay ở <code>pbuf_free(p)</code>. Nếu <code>tcp_write</code> không COPY, lwIP sẽ giữ con trỏ tới vùng nhớ đã được DMA ghi đè bằng frame khác.</p>
+      <p><b>Vì sao board không vào TIME_WAIT?</b> PC đóng trước nên PC là bên chịu TIME_WAIT. Board đi CLOSE_WAIT → LAST_ACK → CLOSED.</p>
+      <p><b>Hạn chế của lời giải.</b> Trường hợp <code>tcp_write</code> thất bại giữa chừng một chuỗi pbuf thì phần sau bị mất. Bản chắc chắn hơn: lưu pbuf còn dư vào slot, gửi tiếp trong <code>TcpSent</code>/<code>TcpPoll</code> (đó cũng là cách ví dụ <code>tcpecho_raw</code> của lwIP làm).</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="6.5">Đọc seq, ack và cửa sổ trên mạch</h3>
+    <p>Thêm <code>l06_tcp_snd_nxt</code>, <code>l06_tcp_lastack</code>, <code>l06_tcp_rcv_nxt</code>, <code>l06_tcp_rcv_wnd</code>, <code>l06_tcp_snd_wnd</code>, <code>l06_tcp_mss</code>, <code>l06_tcp_sndbuf</code>. Chạy <code>python tools/lesson06_tcp_echo.py 192.168.0.110 -n 1 --size 100 --hold 30</code> và đọc trong 30 giây giữ kết nối.</p>
+    <label class="check"><input type="checkbox" id="e65a"><span><code>l06_tcp_mss = 536</code>, <code>l06_tcp_rcv_wnd = 2144</code>, <code>l06_tcp_sndbuf = 1072</code>, <code>snd_nxt == lastack</code> (không còn byte nào đang bay)</span></label>
+    <label class="check"><input type="checkbox" id="e65b"><span>Chạy lại với <code>-n 3</code>: <code>l06_tcp_snd_nxt</code> và <code>l06_tcp_rcv_nxt</code> tăng thêm đúng 300 so với ISN + 1 của mỗi bên</span></label>
+    <label class="check"><input type="checkbox" id="e65c"><span>Thí nghiệm zero window: tạm xóa dòng <code>tcp_recved()</code> trong lời giải, chạy <code>--mode send --seconds 5</code>. <code>l06_tcp_rcv_wnd</code> giảm về 0 và script đứng ở <code>sendall</code>. Nhớ trả lại dòng đó</span></label>
+    <details><summary>Ghi chú</summary><p><code>l06_tcp_snd_wnd</code> là cửa sổ do Windows quảng cáo. Vì board không đàm phán window scale, giá trị này tối đa 65535. Khi bỏ <code>tcp_recved()</code>, sau 2144 byte cửa sổ đóng hẳn; PC chỉ còn gửi gói thăm dò. Đây là cơ chế điều khiển luồng: bên nhận chậm làm bên gửi chậm theo, không mất byte nào.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="6.6">Board đóng trước, TIME_WAIT và RST</h3>
+    <p>Chạy <code>python tools/lesson06_tcp_echo.py 192.168.0.110 -n 1 --no-close</code>. Khi script đang chờ, ghi <code>l06_cmd = 1</code>.</p>
+    <label class="check"><input type="checkbox" id="e66a"><span>Script in "Nhận FIN từ board". <code>l06_tcp_state</code> đi qua 5 → 6 → 10 (có thể quá nhanh để thấy 5, 6), <code>l06_tcp_n_timewait = 1</code></span></label>
+    <label class="check"><input type="checkbox" id="e66b"><span>Bấm giờ: sau khoảng 120 s <code>l06_tcp_n_timewait</code> về 0 (2 × <code>TCP_MSL</code>)</span></label>
+    <label class="check"><input type="checkbox" id="e66c"><span>Chạy <code>python tools/lesson06_tcp_echo.py 192.168.0.110 -n 1 --rst</code>: <code>l06_tcp_errors</code> tăng, <code>l06_tcp_last_err = -14</code> (<code>ERR_RST</code>), không có TIME_WAIT ở bên nào</span></label>
+    <details><summary>Câu hỏi thêm: mở 6 kết nối cùng lúc thì sao?</summary><p>Board chỉ có 4 slot (<code>L06_MAX_CONN</code>) nên kết nối thứ 5 bị <code>tcp_abort</code> trong <code>TcpAccept</code> (PC thấy "connection reset"). Nếu nâng slot lên mà vẫn giữ <code>MEMP_NUM_TCP_PCB = 5</code>, lwIP sẽ hết PCB: nó thử hủy PCB TIME_WAIT cũ nhất, rồi PCB LAST_ACK/CLOSING; không còn gì để hủy thì gọi accept với <code>ERR_MEM</code> và bỏ SYN.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="6.7">Đo thông lượng TCP</h3>
+    <p>Sau khi làm xong 6.4, chạy <code>python tools/lesson06_tcp_echo.py 192.168.0.110 --mode stream --seconds 5 --size 1024</code>, rồi <code>--mode send</code>. Theo dõi <code>l06_tcp_refused</code>.</p>
+    <label class="check"><input type="checkbox" id="e67a"><span>Ghi lại kB/s hai chế độ. Echo chậm hơn bao nhiêu so với chỉ gửi?</span></label>
+    <label class="check"><input type="checkbox" id="e67b"><span>Liệt kê những giới hạn trên board giải thích con số này (gợi ý: <code>TCP_SND_BUF</code>, <code>TCP_WND</code>, <code>MEM_SIZE</code>, <code>HAL_ETH_Transmit</code> polling ở bài 3, lần gọi lại <code>refused_data</code> mỗi 250 ms)</span></label>
+    <details><summary>Gợi ý</summary><p>Con số phụ thuộc vào PC và mạch nên hãy tự đo. Khi echo, board chỉ giữ được 1072 byte chưa ACK, nên mỗi lần đầy nó trả <code>ERR_MEM</code> và chờ ACK của PC. Muốn thử tăng tốc, có thể chỉnh <code>TCP_WND</code>, <code>TCP_SND_BUF</code>, <code>MEM_SIZE</code> trong CubeMX (file <code>.ioc</code>, mục LWIP) rồi sinh lại code và đo lại. Nhớ là RAM của F407 có hạn.</p></details>
+  </div>
+
+  <!-- ============ 12. Trac nghiem ============ -->
+  <h2 id="trac-nghiem">12. Tự kiểm tra</h2>
+  <div class="card quiz" id="quiz"></div>
+
+  <footer>Bài trước: <a href="lesson05-frame-arp-ip-icmp.html">Bài 5 · Khung Ethernet II, ARP, IPv4, ICMP</a> · Bài sau: <a href="lesson07-dhcp-link.html">Bài 7 · DHCP, IP tĩnh và xử lý rớt link</a> · <a href="index.html">Về lộ trình</a></footer>
+</main>
+</div>
+
+<script src="assets/common.js?v=3"></script>
+<script>
+const $ = s => document.querySelector(s);
+
+/* =========================================================
+   1. Luong pbuf / callback
+   ========================================================= */
+(() => {
+  const POOL = 12, WND = 2144, LEN = 536;
+  let pool = POOL, wnd = WND, cur = -1, playing = false;
+  const B = { dma: 0, eth: 1, ip: 2, l4: 3, cb: 4, tx: 5 };
+  const commonUdp = [
+    { b: B.dma, own: 'lwip', ref: 1, cap: 'DMA chép frame vào một buffer của <code>RX_POOL</code>. <code>HAL_ETH_RxLinkCallback</code> bọc buffer thành <b>pbuf_custom</b> kiểu PBUF_REF, <b>ref = 1</b>. Chưa chép byte nào bằng CPU.' },
+    { b: B.eth, own: 'lwip', ref: 1, cap: '<code>MX_LWIP_Process()</code> → <code>ethernetif_input()</code> → <code>netif-&gt;input</code> = <code>ethernet_input()</code>: EtherType 0x0800 → IPv4.' },
+    { b: B.ip, own: 'lwip', ref: 1, cap: '<code>ip4_input()</code>: IP đích là 192.168.0.110, protocol = 17 → UDP.' },
+    { b: B.l4, own: 'lwip', ref: 1, cap: '<code>udp_input()</code> tìm <code>udp_pcb</code> đã bind cổng 5000. <code>p-&gt;payload</code> được dịch qua header, giờ trỏ vào dữ liệu UDP.' },
+    { b: B.cb, own: 'app', ref: 1, cap: 'lwIP gọi <code>UdpRecv(arg, pcb, p, addr, port)</code>. <b>Từ lúc này p thuộc về bạn.</b> lwIP sẽ không đụng tới nó nữa.' },
+    { b: B.tx, own: 'app', ref: 2, cap: '<code>udp_sendto(pcb, p, addr, port)</code>: p là PBUF_REF nên không chèn thêm header vào trước được. lwIP cấp một pbuf header 8 byte (PBUF_RAM), nối p vào sau (<code>pbuf_chain</code> tăng <b>ref của p lên 2</b>), rồi gửi.' },
+    { b: B.cb, own: 'app', ref: 1, cap: 'Gửi xong, lwIP free pbuf header của nó: ref của p về <b>1</b>. <code>udp_sendto</code> trả về; p vẫn là của bạn.' },
+  ];
+  const commonTcp = [
+    commonUdp[0], commonUdp[1],
+    { b: B.ip, own: 'lwip', ref: 1, cap: '<code>ip4_input()</code>: protocol = 6 → TCP.' },
+    { b: B.l4, own: 'lwip', ref: 1, cap: '<code>tcp_input()</code> tìm PCB theo 4 thông số (IP/port hai đầu), kiểm tra seq, tăng <code>rcv_nxt</code>, <b>giảm rcv_wnd</b> đi 536 byte và lên lịch gửi ACK.', wnd: -LEN },
+    { b: B.cb, own: 'app', ref: 1, cap: 'lwIP gọi <code>TcpRecv(arg, tpcb, p, ERR_OK)</code>. Nếu trả ERR_OK thì p thuộc về bạn.' },
+  ];
+  const S = {
+    'udp-ok': { l4: 'udp_input', tx: 'udp_sendto', steps: [...commonUdp,
+      { b: B.cb, own: 'pool', ref: 0, cap: '<code>pbuf_free(p)</code>: ref 1 → 0. <code>pbuf_free_custom()</code> trả buffer về RX_POOL. <span style="color:var(--green)">Đúng luật.</span>', pool: +1 }] },
+    'udp-leak': { l4: 'udp_input', tx: 'udp_sendto', steps: [...commonUdp,
+      { b: B.cb, own: 'bad', ref: 1, bad: true, cap: 'Callback <b>return mà không pbuf_free(p)</b>. ref vẫn 1, không còn ai giữ con trỏ: buffer này mất vĩnh viễn. Bấm <b>Chạy cả gói</b> thêm vài lần.', leak: true }] },
+    'udp-double': { l4: 'udp_input', tx: 'udp_sendto', steps: [...commonUdp,
+      { b: B.cb, own: 'pool', ref: 0, cap: '<code>pbuf_free(p)</code>: ref về 0, buffer về pool.', pool: +1 },
+      { b: B.cb, own: 'bad', ref: -1, bad: true, cap: 'Gọi <code>pbuf_free(p)</code> <b>lần nữa</b>: ref đã là 0. Nếu bật assert, lwIP dừng ở <code>"pbuf_free: p-&gt;ref &gt; 0"</code>. Nếu không, buffer bị trả hai lần vào pool, hai descriptor cùng trỏ một buffer → dữ liệu hỏng ngẫu nhiên, rất khó tìm.' }] },
+    'tcp-ok': { l4: 'tcp_input', tx: 'tcp_write', steps: [...commonTcp,
+      { b: B.tx, own: 'app', ref: 1, cap: '<code>tcp_write(tpcb, p-&gt;payload, len, TCP_WRITE_FLAG_COPY)</code>: chép 536 byte sang pbuf mới trong heap, xếp vào hàng đợi gửi. <code>tcp_sndbuf</code> giảm.' },
+      { b: B.cb, own: 'app', ref: 1, cap: '<code>tcp_recved(tpcb, 536)</code>: <b>rcv_wnd tăng lại</b>. Rồi <code>tcp_output()</code> gửi dữ liệu echo, ACK đi kèm.', wnd: +LEN },
+      { b: B.cb, own: 'pool', ref: 0, cap: '<code>pbuf_free(p)</code>; <code>return ERR_OK</code>. Buffer về RX_POOL. <span style="color:var(--green)">Đúng luật.</span>', pool: +1 }] },
+    'tcp-norecved': { l4: 'tcp_input', tx: 'tcp_write', steps: [...commonTcp,
+      { b: B.tx, own: 'app', ref: 1, cap: '<code>tcp_write(..., COPY)</code> + <code>tcp_output()</code>: echo vẫn chạy.' },
+      { b: B.cb, own: 'pool', ref: 0, bad: true, cap: '<code>pbuf_free(p)</code>; <code>return ERR_OK</code>, nhưng <b>quên tcp_recved()</b>. rcv_wnd không được trả lại. Bấm <b>Chạy cả gói</b> thêm vài lần để thấy cửa sổ về 0.', pool: +1 }] },
+    'tcp-errmem': { l4: 'tcp_input', tx: 'tcp_write', steps: [...commonTcp,
+      { b: B.cb, own: 'lwip', ref: 1, cap: '<code>tcp_sndbuf(tpcb)</code> &lt; 536: không đủ chỗ echo. Callback <b>trả ERR_MEM và không free p</b>.' },
+      { b: B.l4, own: 'lwip', ref: 1, cap: 'lwIP cất p vào <code>pcb-&gt;refused_data</code>. Trong lúc đó segment dữ liệu mới tới sẽ bị bỏ (PC tự gửi lại sau). Cửa sổ chưa mở lại nên PC cũng chậm lại.' },
+      { b: B.cb, own: 'app', ref: 1, cap: 'Ở <code>tcp_fasttmr</code> (250 ms sau) hoặc khi có segment kế tiếp, lwIP <b>gọi lại TcpRecv với chính p đó</b>. PC đã ACK dữ liệu cũ nên giờ đủ chỗ.' },
+      { b: B.tx, own: 'app', ref: 1, cap: '<code>tcp_write(..., COPY)</code>, <code>tcp_recved()</code>, <code>tcp_output()</code>.', wnd: +LEN },
+      { b: B.cb, own: 'pool', ref: 0, cap: '<code>pbuf_free(p)</code>; <code>return ERR_OK</code>. <span style="color:var(--green)">Đúng luật: ERR_MEM là cách xin "để sau" an toàn.</span>', pool: +1 }] },
+    'tcp-uaf': { l4: 'tcp_input', tx: 'tcp_write', steps: [...commonTcp,
+      { b: B.cb, own: 'pool', ref: 0, cap: 'Không đủ chỗ gửi. Callback gọi <code>pbuf_free(p)</code> rồi <b>vẫn trả ERR_MEM</b>.', pool: +1 },
+      { b: B.l4, own: 'bad', ref: 0, bad: true, cap: 'lwIP hiểu ERR_MEM là "chưa nhận", nên vẫn cất con trỏ p vào <code>refused_data</code>. Nhưng buffer đã về pool và DMA có thể ghi frame khác vào. Lần gọi lại sẽ đọc rác hoặc free lần hai: <b>use-after-free</b>.' }] },
+  };
+  const blks = () => [...document.querySelectorAll('#pb-flow .blk')];
+  function meters() {
+    $('#pb-pool').textContent = pool + ' / ' + POOL;
+    $('#pb-poolbar').style.width = (pool / POOL * 100) + '%';
+    $('#pb-poolbar').style.background = pool <= 2 ? 'var(--red)' : pool <= 6 ? 'var(--amber)' : 'var(--green)';
+    $('#pb-wnd').textContent = wnd + (wnd === 0 ? ' (zero window)' : '');
+    $('#pb-wndbar').style.width = (wnd / WND * 100) + '%';
+    $('#pb-wndbar').style.background = wnd === 0 ? 'var(--red)' : wnd < WND ? 'var(--amber)' : 'var(--green)';
+  }
+  function token(st) {
+    const t = $('#pb-tok');
+    if (!st) { t.className = 'pbtoken'; t.textContent = 'pbuf · chưa có'; return; }
+    const who = { lwip: 'lwIP giữ', app: 'callback của bạn giữ', pool: 'đã trả về RX_POOL', bad: 'LỖI' }[st.own];
+    t.className = 'pbtoken ' + st.own;
+    t.textContent = `pbuf · ref = ${st.ref < 0 ? '0 → âm!' : st.ref} · ${who}`;
+  }
+  function show(i) {
+    const sc = S[$('#pb-sc').value];
+    $('#pb-l4').textContent = sc.l4; $('#pb-tx').textContent = sc.tx;
+    cur = i;
+    if (i < 0) { blks().forEach(b => b.classList.remove('on', 'bad')); token(null); meters(); return; }
+    const st = sc.steps[i];
+    if (i === 0) {
+      if (pool === 0) {
+        $('#pb-cap').innerHTML = '<b style="color:var(--red)">RX_POOL đã cạn.</b> Không còn buffer để gắn vào descriptor Rx: DMA báo RBUS, mọi frame mới bị bỏ, kể cả ping và ARP (bài 3). Chỉ có reset board mới cứu được. Bấm <b>Làm lại</b>.';
+        cur = -1; playing = false; return;
+      }
+      pool--;
+    }
+    if (st.wnd) wnd = Math.max(0, Math.min(WND, wnd + st.wnd));
+    if (st.pool) pool = Math.min(POOL, pool + st.pool);
+    blks().forEach((b, k) => { b.classList.toggle('on', k === st.b && !st.bad); b.classList.toggle('bad', k === st.b && !!st.bad); });
+    token(st); meters();
+    let cap = st.cap;
+    if (i === 3 && sc.l4 === 'tcp_input' && wnd === 0 && $('#pb-sc').value === 'tcp-norecved') cap += ' <b style="color:var(--red)">rcv_wnd = 0: board quảng cáo cửa sổ 0, PC phải ngừng gửi. Kết nối "treo" dù không có lỗi nào.</b>';
+    $('#pb-cap').innerHTML = `<b>Bước ${i + 1}/${sc.steps.length}.</b> ` + cap + (i === sc.steps.length - 1 ? ' <i>(Bấm Bước tiếp để cho gói tiếp theo đi vào.)</i>' : '');
+  }
+  function next() {
+    const sc = S[$('#pb-sc').value];
+    if (cur >= sc.steps.length - 1) cur = -1;
+    show(cur + 1);
+  }
+  $('#pb-next').onclick = next;
+  $('#pb-play').onclick = async () => {
+    if (playing) return; playing = true;
+    const sc = S[$('#pb-sc').value];
+    if (cur >= sc.steps.length - 1) cur = -1;
+    while (playing && cur < sc.steps.length - 1) { show(cur + 1); if (cur < 0) break; await sleep(1100); }
+    playing = false;
+  };
+  const reset = () => { playing = false; pool = POOL; wnd = WND; cur = -1; show(-1); $('#pb-cap').innerHTML = 'Đã làm lại. Bấm <b>Bước tiếp</b>.'; };
+  $('#pb-reset').onclick = reset;
+  $('#pb-sc').onchange = reset;
+  show(-1);
+})();
+
+/* =========================================================
+   2. Co TCP
+   ========================================================= */
+(() => {
+  const F = [['CWR', 0x80, 'Congestion Window Reduced (ECN)'], ['ECE', 0x40, 'ECN-Echo'], ['URG', 0x20, 'Urgent pointer hợp lệ (hầu như không dùng)'], ['ACK', 0x10, 'Trường Acknowledgment hợp lệ. Mọi segment sau SYN đầu tiên đều bật'],
+    ['PSH', 0x08, 'Push: bên nhận nên chuyển dữ liệu lên ứng dụng ngay'], ['RST', 0x04, 'Reset: hủy kết nối ngay'], ['SYN', 0x02, 'Đồng bộ số thứ tự: chỉ có ở 2 segment đầu'], ['FIN', 0x01, 'Bên gửi không còn dữ liệu để gửi']];
+  let v = 0x12;
+  const KNOWN = { 0x02: 'SYN: bước 1 của bắt tay (client → server)', 0x12: 'SYN + ACK: bước 2 (server → client)', 0x10: 'ACK thuần: bước 3, hoặc chỉ xác nhận dữ liệu', 0x18: 'PSH + ACK: segment mang dữ liệu thông thường', 0x11: 'FIN + ACK: xin đóng chiều gửi của mình', 0x04: 'RST: ví dụ board trả lời SYN tới port không ai LISTEN', 0x14: 'RST + ACK: cách lwIP và Windows thường trả lời SYN tới port đóng', 0x19: 'FIN + PSH + ACK: dữ liệu cuối kèm FIN', 0x03: 'SYN + FIN: tổ hợp vô lý, thường là gói dò quét cổng' };
+  const box = $('#fl-btns');
+  F.forEach(([n, m, d]) => { const b = document.createElement('button'); b.textContent = n; b.title = d; b.onclick = () => { v ^= m; render(); }; box.appendChild(b); });
+  function render() {
+    [...box.children].forEach((b, i) => b.classList.toggle('on', !!(v & F[i][1])));
+    const on = F.filter(f => v & f[1]);
+    $('#fl-cap').innerHTML = `Flags = <code>${hex(v, 2)}</code> = <code>${bin(v, 8)}</code> → <b>${on.map(f => f[0]).join(' + ') || '(không cờ nào)'}</b>. ${KNOWN[v] || ''}<br>${on.map(f => `<b>${f[0]}</b>: ${f[2]}`).join(' · ')}`;
+  }
+  render();
+})();
+
+/* =========================================================
+   3. So do tuan tu 3-way handshake + du lieu + FIN
+   ========================================================= */
+(() => {
+  const svg = $('#hs-svg');
+  const XP = 170, XB = 590, Y0 = 108, DY = 44;
+  const PI = 1000, BI = 6510;
+  let steps = [], cur = -1, token = 0;
+  function build() {
+    const D = Math.max(1, Math.min(536, +$('#hs-len').value || 5));
+    const who = $('#hs-who').value;
+    const s = [
+      { d: 'pc', f: 'SYN', seq: PI, ack: null, len: 0, x: 'win=64240 <MSS=1460>', p: 'SYN_SENT', b: 'SYN_RCVD',
+        cap: 'PC gọi <code>connect()</code>: gửi <b>SYN</b> với ISN = 1000 và MSS của nó (1460). Board đang LISTEN; lwIP tạo một <code>tcp_pcb</code> mới cho kết nối, chuyển sang <b>SYN_RCVD</b>. Chưa gọi callback nào.' },
+      { d: 'brd', f: 'SYN,ACK', seq: BI, ack: PI + 1, len: 0, x: 'win=2144 <MSS=536>', p: 'ESTABLISHED', b: 'SYN_RCVD',
+        cap: 'Board trả <b>SYN+ACK</b>: ISN của board = 6510, ack = 1001 (SYN của PC chiếm 1 số). Board báo MSS 536 và cửa sổ 2144. PC nhận xong là <b>ESTABLISHED</b>. Hai bên sẽ dùng MSS = min(1460, 536) = 536 khi gửi tới board.' },
+      { d: 'pc', f: 'ACK', seq: PI + 1, ack: BI + 1, len: 0, x: 'win=64240', p: 'ESTABLISHED', b: 'ESTABLISHED',
+        cap: 'PC gửi <b>ACK</b> = 6511. Board sang <b>ESTABLISHED</b> và lwIP gọi <code>TcpAccept(arg, newpcb, ERR_OK)</code>: chỗ đăng ký <code>tcp_recv/sent/err/poll</code>. <code>l06_tcp_conn</code> = 1. Ba bước, 3 gói, không có byte dữ liệu nào.' },
+      { d: 'pc', f: 'PSH,ACK', seq: PI + 1, ack: BI + 1, len: D, x: `"${D} byte"`, p: 'ESTABLISHED', b: 'ESTABLISHED',
+        cap: `PC gửi ${D} byte dữ liệu, seq = 1001. lwIP trên board kiểm tra seq == <code>rcv_nxt</code>, tăng <code>rcv_nxt</code> lên ${PI + 1 + D}, giảm <code>rcv_wnd</code> đi ${D}, rồi gọi <code>TcpRecv(p = ${D} byte)</code>.` },
+      { d: 'brd', f: 'PSH,ACK', seq: BI + 1, ack: PI + 1 + D, len: D, x: 'win=2144', p: 'ESTABLISHED', b: 'ESTABLISHED',
+        cap: `Trong <code>TcpRecv</code>: <code>tcp_write(COPY)</code>, <code>tcp_recved(${D})</code>, <code>tcp_output()</code>. Segment echo mang luôn <b>ACK = ${PI + 1 + D}</b> (piggyback), không cần gói ACK riêng. Cửa sổ đã được trả lại nên vẫn là 2144.` },
+      { d: 'pc', f: 'ACK', seq: PI + 1 + D, ack: BI + 1 + D, len: 0, x: 'win=64240', p: 'ESTABLISHED', b: 'ESTABLISHED',
+        cap: `PC ACK dữ liệu echo (thường trễ một chút do delayed ACK). lwIP trên board xóa segment khỏi hàng đợi <code>unacked</code> và gọi <code>TcpSent(len = ${D})</code>: <code>l06_tcp_tx_acked += ${D}</code>.` },
+    ];
+    if (who === 'pc') s.push(
+      { d: 'pc', f: 'FIN,ACK', seq: PI + 1 + D, ack: BI + 1 + D, len: 0, x: '', p: 'FIN_WAIT_1', b: 'CLOSE_WAIT',
+        cap: 'Script gọi <code>close()</code>: PC gửi <b>FIN</b> và sang FIN_WAIT_1. Board nhận FIN: lwIP tăng <code>rcv_nxt</code> thêm 1, sang <b>CLOSE_WAIT</b>, gọi <code>TcpRecv(p = NULL)</code>. Nếu bạn chưa làm TODO 6.4 (b), board chỉ trả ACK và nằm ở đây mãi.' },
+      { d: 'brd', f: 'FIN,ACK', seq: BI + 1 + D, ack: PI + 2 + D, len: 0, x: '', p: 'TIME_WAIT', b: 'LAST_ACK',
+        cap: 'Callback gọi <code>tcp_close()</code>: lwIP gửi FIN của board, sang <b>LAST_ACK</b>. ACK cho FIN của PC thường đi chung trong cùng segment này. PC nhận FIN+ACK ở FIN_WAIT_1 nên nhảy thẳng sang <b>TIME_WAIT</b> (nếu ACK và FIN tách rời thì PC đi qua FIN_WAIT_2).' },
+      { d: 'pc', f: 'ACK', seq: PI + 2 + D, ack: BI + 2 + D, len: 0, x: '', p: 'TIME_WAIT', b: 'CLOSED',
+        cap: 'PC ACK FIN của board. Board <b>CLOSED</b>: lwIP giải phóng PCB, <code>l06_tcp_state</code> quay về 1 (chỉ còn PCB LISTEN). PC giữ TIME_WAIT (Windows thường khoảng 2 phút) rồi mới xong.' });
+    else s.push(
+      { d: 'brd', f: 'FIN,ACK', seq: BI + 1 + D, ack: PI + 1 + D, len: 0, x: '', p: 'CLOSE_WAIT', b: 'FIN_WAIT_1',
+        cap: 'Bạn ghi <code>l06_cmd = 1</code>: <code>L06_MainFunction</code> gọi <code>tcp_close()</code>. Board gửi <b>FIN</b>, sang FIN_WAIT_1. PC sang CLOSE_WAIT; <code>recv()</code> của script trả về 0 byte.' },
+      { d: 'pc', f: 'ACK', seq: PI + 1 + D, ack: BI + 2 + D, len: 0, x: '', p: 'CLOSE_WAIT', b: 'FIN_WAIT_2',
+        cap: 'Hệ điều hành của PC ACK ngay FIN của board. Board sang <b>FIN_WAIT_2</b>: chiều board → PC đã đóng, chiều PC → board vẫn mở (half-close). lwIP chỉ chờ ở đây tối đa 20 s (<code>TCP_FIN_WAIT_TIMEOUT</code>) vì ứng dụng đã đóng.' },
+      { d: 'pc', f: 'FIN,ACK', seq: PI + 1 + D, ack: BI + 2 + D, len: 0, x: '', p: 'LAST_ACK', b: 'TIME_WAIT',
+        cap: 'Script thấy recv = 0 nên gọi <code>close()</code>: PC gửi FIN, sang LAST_ACK. Board nhận FIN ở FIN_WAIT_2 → <b>TIME_WAIT</b> và trả ACK.' },
+      { d: 'brd', f: 'ACK', seq: BI + 2 + D, ack: PI + 2 + D, len: 0, x: '', p: 'CLOSED', b: 'TIME_WAIT',
+        cap: 'PC nhận ACK cuối, CLOSED. <b>Board ở TIME_WAIT 120 s</b>: <code>l06_tcp_n_timewait = 1</code>, PCB nằm trong danh sách <code>tcp_tw_pcbs</code>. Đây là lý do server thường để client đóng trước.' });
+    /* tinh snd_nxt / rcv_nxt sau moi buoc */
+    const v = { ps: null, pr: null, bs: null, br: null };
+    s.forEach(st => {
+      const n = st.len + (st.f.includes('SYN') ? 1 : 0) + (st.f.includes('FIN') ? 1 : 0);
+      if (st.d === 'pc') { v.ps = st.seq + n; v.br = st.seq + n; } else { v.bs = st.seq + n; v.pr = st.seq + n; }
+      st.v = { ...v };
+    });
+    return s;
+  }
+  function draw() {
+    svg.innerHTML = '';
+    const H = Y0 + steps.length * DY + 30;
+    svg.setAttribute('viewBox', `0 0 760 ${H}`);
+    const defs = svgEl('defs');
+    [['ah-pc', '#4fb3ff'], ['ah-brd', '#ffb84d'], ['ah-dim', '#4a5a78']].forEach(([id, c]) => {
+      const m = svgEl('marker', { id, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' });
+      m.appendChild(svgEl('path', { d: 'M0,0 L10,5 L0,10 z', fill: c })); defs.appendChild(m);
+    });
+    svg.appendChild(defs);
+    [[XP, 'PC (client)', '#4fb3ff', 'cổng ~5xxxx'], [XB, 'STM32 (server)', '#ffb84d', '192.168.0.110:5001']].forEach(([x, n, c, sub]) => {
+      svg.appendChild(svgEl('rect', { x: x - 80, y: 8, width: 160, height: 40, rx: 8, fill: '#1d2638', stroke: c }));
+      svg.appendChild(svgEl('text', { x, y: 25, 'text-anchor': 'middle', fill: c, 'font-size': 13, 'font-weight': 700 }, n));
+      svg.appendChild(svgEl('text', { x, y: 41, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 10.5 }, sub));
+      svg.appendChild(svgEl('line', { x1: x, y1: 84, x2: x, y2: H - 10, stroke: '#2b3750', 'stroke-width': 2 }));
+    });
+    const stP = cur < 0 ? 'CLOSED' : steps[cur].p, stB = cur < 0 ? 'LISTEN' : steps[cur].b;
+    [[XP, stP, '#4fb3ff'], [XB, stB, '#ffb84d']].forEach(([x, s, c]) => {
+      svg.appendChild(svgEl('rect', { x: x - 64, y: 56, width: 128, height: 24, rx: 12, fill: '#2a1d10', stroke: c }));
+      svg.appendChild(svgEl('text', { x, y: 72, 'text-anchor': 'middle', fill: '#e4e9f3', 'font-size': 12, 'font-weight': 700 }, s));
+    });
+    steps.forEach((st, i) => {
+      if (i > cur) return;
+      const y = Y0 + i * DY, active = i === cur;
+      const fromX = st.d === 'pc' ? XP : XB, toX = st.d === 'pc' ? XB : XP;
+      const col = active ? (st.d === 'pc' ? '#4fb3ff' : '#ffb84d') : '#4a5a78';
+      const mk = active ? (st.d === 'pc' ? 'ah-pc' : 'ah-brd') : 'ah-dim';
+      const ln = svgEl('line', { x1: fromX, y1: y, x2: toX, y2: y + 18, stroke: col, 'stroke-width': active ? 2.4 : 1.4, 'marker-end': `url(#${mk})` });
+      if (active) {
+        const len = Math.hypot(toX - fromX, 18);
+        ln.style.strokeDasharray = len; ln.style.strokeDashoffset = len;
+        ln.style.transition = 'stroke-dashoffset .6s ease-out';
+        requestAnimationFrame(() => requestAnimationFrame(() => { ln.style.strokeDashoffset = 0; }));
+      }
+      svg.appendChild(ln);
+      const lbl = `${st.f}  seq=${st.seq}${st.ack !== null ? '  ack=' + st.ack : ''}${st.len ? '  len=' + st.len : ''}`;
+      svg.appendChild(svgEl('text', { x: (XP + XB) / 2, y: y + 2, 'text-anchor': 'middle', fill: active ? '#e4e9f3' : '#95a1b8', 'font-size': 11.5, 'font-weight': active ? 700 : 400 }, lbl));
+      if (st.x) svg.appendChild(svgEl('text', { x: (XP + XB) / 2, y: y + 30, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 10 }, st.x));
+      const prevP = i === 0 ? 'CLOSED' : steps[i - 1].p, prevB = i === 0 ? 'LISTEN' : steps[i - 1].b;
+      if (st.p !== prevP) svg.appendChild(svgEl('text', { x: XP - 10, y: y + (st.d === 'pc' ? 4 : 22), 'text-anchor': 'end', fill: active ? '#4fb3ff' : '#6d7c99', 'font-size': 10.5 }, '→ ' + st.p));
+      if (st.b !== prevB) svg.appendChild(svgEl('text', { x: XB + 10, y: y + (st.d === 'brd' ? 4 : 22), 'text-anchor': 'start', fill: active ? '#ffb84d' : '#6d7c99', 'font-size': 10.5 }, '→ ' + st.b));
+    });
+    const v = cur < 0 ? {} : steps[cur].v;
+    const f = x => (x === null || x === undefined) ? '–' : x;
+    $('#hv-ps').textContent = f(v.ps); $('#hv-pr').textContent = f(v.pr); $('#hv-bs').textContent = f(v.bs); $('#hv-br').textContent = f(v.br);
+    $('#hs-cap').innerHTML = cur < 0 ? 'Bấm <b>Bước tiếp</b>. ISN của PC lấy là 1000 cho dễ đọc (thực tế là số 32 bit khó đoán). Board đang <b>LISTEN</b> (<code>l06_tcp_state = 1</code>).' : `<b>Bước ${cur + 1}/${steps.length}.</b> ` + steps[cur].cap;
+    $('#hs-next').disabled = cur >= steps.length - 1;
+  }
+  function reset() { token++; steps = build(); cur = -1; draw(); }
+  $('#hs-reset').onclick = reset;
+  $('#hs-who').onchange = reset;
+  $('#hs-len').onchange = reset;
+  $('#hs-next').onclick = () => { if (cur < steps.length - 1) { cur++; draw(); } };
+  $('#hs-play').onclick = async () => {
+    const my = ++token;
+    if (cur >= steps.length - 1) cur = -1;
+    while (cur < steps.length - 1) { if (my !== token) return; cur++; draw(); await sleep(2300); }
+  };
+  reset();
+})();
+
+/* =========================================================
+   4. Mo phong cua so truot
+   ========================================================= */
+(() => {
+  const N = 16, MSS = 536, ISN = 6511, TRAVEL = 6, RTO = 30;
+  const wire = $('#sw-wire');
+  let S, running = false, raf = 0, lastTs = 0, acc = 0;
+  const seqOf = i => ISN + i * MSS;
+  function reset() {
+    S = { t: 0, lastack: 0, sndNxt: 0, adv: +$('#sw-w').value, rcvNxt: 0, ooo: new Set(), unread: 0, consumed: 0,
+          pk: [], rtoStart: 0, dup: 0, rtx: 0, lostDone: false, ackLostDone: false, lastAdv: +$('#sw-w').value, done: false };
+    $('#sw-log').innerHTML = '';
+    log('Bắt đầu: cửa sổ ' + S.adv + ' segment = ' + S.adv * MSS + ' byte.');
+    render();
+  }
+  function log(msg) {
+    const box = $('#sw-log');
+    box.querySelectorAll('.new').forEach(e => e.classList.remove('new'));
+    const d = document.createElement('div'); d.className = 'new'; d.innerHTML = `[${String(S.t).padStart(3, ' ')}] ${msg}`;
+    box.appendChild(d); box.scrollTop = box.scrollHeight;
+    $('#sw-cap').innerHTML = msg;
+  }
+  const W = () => +$('#sw-w').value;
+  function sendData(i, isRtx) {
+    const lose = !isRtx && !S.lostDone && i === +$('#sw-loss').value;
+    if (lose) S.lostDone = true;
+    S.pk.push({ k: 'd', i, t0: S.t, lost: lose, rtx: isRtx });
+  }
+  function sendAck() {
+    const wnd = Math.max(0, W() - S.unread);
+    const lose = $('#sw-ackloss').checked && !S.ackLostDone && S.rcvNxt === 6;
+    if (lose) S.ackLostDone = true;
+    S.pk.push({ k: 'a', ack: S.rcvNxt, wnd, t0: S.t, lost: lose });
+    S.lastAdv = wnd;
+  }
+  function tick() {
+    if (S.done) return;
+    S.t++;
+    /* goi toi dich */
+    const arrived = S.pk.filter(p => S.t - p.t0 >= TRAVEL);
+    S.pk = S.pk.filter(p => S.t - p.t0 < TRAVEL);
+    for (const p of arrived) {
+      if (p.lost) continue;
+      if (p.k === 'd') {
+        if (p.i === S.rcvNxt) {
+          S.rcvNxt++; S.unread++;
+          let filled = 0;
+          while (S.ooo.has(S.rcvNxt)) { S.ooo.delete(S.rcvNxt); S.rcvNxt++; S.unread++; filled++; }
+          if (filled) log(`PC nhận #${p.i}${p.rtx ? ' (gửi lại)' : ''}: lấp được lỗ, cộng thêm ${filled} segment đến sớm. ACK tích lũy nhảy tới seq ${seqOf(S.rcvNxt)}.`);
+        } else if (p.i > S.rcvNxt) {
+          S.ooo.add(p.i);
+          log(`PC nhận #${p.i} <b>sai thứ tự</b> (đang chờ #${S.rcvNxt}): cất vào ooseq, gửi lại ACK cũ ${seqOf(S.rcvNxt)} (ACK trùng).`);
+        } else {
+          log(`PC nhận #${p.i} lần nữa (trùng): bỏ, ACK lại ${seqOf(S.rcvNxt)}.`);
+        }
+        sendAck();
+      } else {
+        const ackIdx = p.ack;
+        if (ackIdx > S.lastack) {
+          S.lastack = ackIdx; S.dup = 0; S.rtoStart = S.t; S.adv = p.wnd;
+          if (S.lastack >= N) { S.done = true; log(`<span style="color:var(--green)">Xong: cả ${N} segment (${N * MSS} byte) đã được ACK sau ${S.t} tick, gửi lại ${S.rtx} lần.</span>`); }
+        } else if (ackIdx === S.lastack && S.sndNxt > S.lastack) {
+          S.adv = p.wnd;
+          S.dup++;
+          if (S.dup === 3) {
+            S.rtx++; S.rtoStart = S.t; sendData(S.lastack, true);
+            log(`<b>3 ACK trùng</b> cho seq ${seqOf(S.lastack)} → <b>fast retransmit</b> #${S.lastack} ngay, không chờ RTO.`);
+          }
+        } else {
+          if (p.wnd !== S.adv) log(`Board nhận cập nhật cửa sổ: ${p.wnd} segment (${p.wnd * MSS} byte).`);
+          S.adv = p.wnd;
+        }
+      }
+    }
+    /* ung dung PC doc du lieu */
+    if (!$('#sw-hold').checked && S.unread > 0 && S.t % 2 === 0) {
+      S.unread--; S.consumed++;
+      if (S.lastAdv === 0) { sendAck(); log('Ứng dụng đọc dữ liệu (<code>tcp_recved</code>): cửa sổ mở lại, gửi gói <b>window update</b>.'); }
+    }
+    /* RTO */
+    if (S.sndNxt > S.lastack && S.t - S.rtoStart >= RTO) {
+      S.rtx++; S.rtoStart = S.t; S.dup = 0; sendData(S.lastack, true);
+      log(`<b>Hết RTO</b> cho #${S.lastack}: gửi lại. (lwIP thật: RTO nhân đôi, <code>cwnd</code> về 1 MSS.)`);
+    }
+    /* gui segment moi: moi tick toi da 1 */
+    const limit = S.lastack + Math.min(W(), S.adv);
+    if (S.sndNxt < N && S.sndNxt < limit) {
+      if (S.sndNxt === S.lastack) S.rtoStart = S.t;
+      sendData(S.sndNxt, false); S.sndNxt++;
+    } else if (S.sndNxt < N && S.adv === 0 && S.t % 8 === 0) {
+      log('Cửa sổ = 0: board không được gửi. lwIP thật dùng persist timer gửi gói thăm dò.');
+    }
+  }
+  function render(frac = 0) {
+    /* hang ben gui */
+    const tx = $('#sw-tx');
+    const br = $('#sw-br');
+    tx.querySelectorAll('.seg').forEach(e => e.remove());
+    const limit = S.lastack + Math.min(W(), S.adv);
+    for (let i = 0; i < N; i++) {
+      const d = document.createElement('div');
+      d.className = 'seg ' + (i < S.lastack ? 'acked' : i < S.sndNxt ? 'fly' : i < limit ? 'ok' : 'blk');
+      d.textContent = '#' + i;
+      d.title = 'seq ' + seqOf(i) + '…' + (seqOf(i + 1) - 1);
+      tx.appendChild(d);
+    }
+    const wn = Math.max(0, Math.min(W(), S.adv));
+    const left = Math.min(S.lastack, N) / N * 100;
+    br.style.left = `calc(${left}% - 2px)`;
+    br.style.width = `calc(${Math.min(wn, N - Math.min(S.lastack, N)) / N * 100}% + 1px)`;
+    br.style.display = S.lastack >= N ? 'none' : 'block';
+    br.querySelector('span').textContent = `cửa sổ = ${wn * MSS} B`;
+    /* hang ben nhan */
+    const rx = $('#sw-rx'); rx.innerHTML = '';
+    for (let i = 0; i < N; i++) {
+      const d = document.createElement('div');
+      d.className = 'seg ' + (i < S.consumed ? 'rx-ok' : i < S.rcvNxt ? 'rx-buf' : S.ooo.has(i) ? 'rx-ooo' : 'blk');
+      d.textContent = '#' + i; rx.appendChild(d);
+    }
+    /* day */
+    wire.innerHTML = '';
+    wire.appendChild(svgEl('text', { x: 10, y: 50, fill: '#ffb84d', 'font-size': 12 }, 'Board'));
+    wire.appendChild(svgEl('text', { x: 750, y: 50, fill: '#4fb3ff', 'font-size': 12, 'text-anchor': 'end' }, 'PC'));
+    wire.appendChild(svgEl('line', { x1: 60, y1: 32, x2: 700, y2: 32, stroke: '#2b3750', 'stroke-width': 2 }));
+    wire.appendChild(svgEl('line', { x1: 60, y1: 80, x2: 700, y2: 80, stroke: '#2b3750', 'stroke-width': 2 }));
+    wire.appendChild(svgEl('text', { x: 380, y: 16, fill: '#95a1b8', 'font-size': 10.5, 'text-anchor': 'middle' }, 'dữ liệu →'));
+    wire.appendChild(svgEl('text', { x: 380, y: 104, fill: '#95a1b8', 'font-size': 10.5, 'text-anchor': 'middle' }, '← ACK'));
+    for (const p of S.pk) {
+      const f = Math.min(1, (S.t - p.t0 + frac) / TRAVEL);
+      if (p.lost && f > 0.55) {
+        const x = 60 + 0.5 * 640, y = p.k === 'd' ? 32 : 80;
+        wire.appendChild(svgEl('text', { x, y: y + 5, fill: '#ff6b7a', 'font-size': 18, 'text-anchor': 'middle', 'font-weight': 700 }, '✕'));
+        continue;
+      }
+      if (p.k === 'd') {
+        const x = 60 + f * 640;
+        wire.appendChild(svgEl('rect', { x: x - 20, y: 22, width: 40, height: 20, rx: 4, fill: p.rtx ? '#3d1a20' : '#2a1d10', stroke: p.rtx ? '#ff6b7a' : '#ffb84d' }));
+        wire.appendChild(svgEl('text', { x, y: 36, fill: '#e4e9f3', 'font-size': 10.5, 'text-anchor': 'middle' }, '#' + p.i));
+      } else {
+        const x = 700 - f * 640;
+        wire.appendChild(svgEl('rect', { x: x - 30, y: 70, width: 60, height: 20, rx: 4, fill: '#13283d', stroke: '#4fb3ff' }));
+        wire.appendChild(svgEl('text', { x, y: 84, fill: '#e4e9f3', 'font-size': 9.5, 'text-anchor': 'middle' }, 'A#' + p.ack + ' w' + p.wnd));
+      }
+    }
+    $('#sw-la').textContent = seqOf(Math.min(S.lastack, N));
+    $('#sw-sn').textContent = seqOf(S.sndNxt);
+    $('#sw-fly').textContent = (S.sndNxt - S.lastack) * MSS + ' B';
+    $('#sw-adv').textContent = S.adv * MSS + ' B';
+    $('#sw-adv').style.color = S.adv === 0 ? 'var(--red)' : 'var(--text)';
+    $('#sw-dup').textContent = S.dup;
+    $('#sw-rtx').textContent = S.rtx;
+    $('#sw-t').textContent = S.t;
+  }
+  function loop(ts) {
+    if (!running) return;
+    const tickMs = 700 / +$('#sw-speed').value;
+    if (lastTs) acc += ts - lastTs;
+    lastTs = ts;
+    while (acc >= tickMs) { acc -= tickMs; tick(); }
+    if (S.done) { running = false; S.pk = []; render(); return; }
+    render(Math.min(acc / tickMs, 0.999));
+    raf = requestAnimationFrame(loop);
+  }
+  function start() { if (running) return; if (S.done) reset(); running = true; lastTs = 0; acc = 0; raf = requestAnimationFrame(loop); }
+  function pause() { running = false; cancelAnimationFrame(raf); render(); }
+  $('#sw-run').onclick = start;
+  $('#sw-pause').onclick = pause;
+  $('#sw-step').onclick = () => { pause(); tick(); render(); };
+  $('#sw-reset').onclick = () => { pause(); reset(); };
+  $('#sw-w').oninput = () => { $('#sw-wv').textContent = `${W()} × 536 = ${W() * MSS}`; if (S.t === 0) { S.adv = W(); S.lastAdv = W(); } render(); };
+  $('#sw-loss').onchange = () => { pause(); reset(); };
+  $('#sw-ackloss').onchange = () => { pause(); reset(); };
+  $('#sw-hold').onchange = () => log($('#sw-hold').checked ? 'Ứng dụng PC ngừng đọc: dữ liệu ứ trong buffer, cửa sổ quảng cáo nhỏ dần (giống bỏ <code>tcp_recved</code>).' : 'Ứng dụng đọc lại: cửa sổ sẽ mở ra.');
+  reset();
+})();
+
+/* =========================================================
+   5. May trang thai TCP
+   ========================================================= */
+(() => {
+  const svg = $('#fsm-svg');
+  const BW = 132, BH = 36;
+  const ST = {
+    CLOSED: [380, 34, 0, 'Chưa có kết nối. Trong lwIP, PCB mới từ <code>tcp_new()</code> ở trạng thái này.'],
+    LISTEN: [380, 122, 1, 'Chờ SYN. <code>tcp_listen()</code> tạo một PCB LISTEN nhỏ (<code>struct tcp_pcb_listen</code>). Trên board: PCB cổng 5001.'],
+    SYN_RCVD: [170, 212, 3, 'Đã nhận SYN và gửi SYN+ACK, chờ ACK. lwIP đã tạo PCB mới nhưng chưa gọi accept. Hết 20 s (<code>TCP_SYN_RCVD_TIMEOUT</code>) không có ACK thì hủy.'],
+    SYN_SENT: [590, 212, 2, 'Client đã gửi SYN (<code>tcp_connect()</code>), chờ SYN+ACK. Gửi lại SYN tối đa <code>TCP_SYNMAXRTX = 6</code> lần.'],
+    ESTABLISHED: [380, 302, 4, 'Kết nối mở, truyền dữ liệu hai chiều. <code>tcp_recv</code>, <code>tcp_sent</code> được gọi ở đây.'],
+    FIN_WAIT_1: [140, 400, 5, 'Mình đã gọi <code>tcp_close()</code> và gửi FIN, chờ ACK cho FIN.'],
+    CLOSING: [380, 400, 8, 'Hai bên gửi FIN gần như cùng lúc: mình đã nhận FIN của bên kia nhưng FIN của mình chưa được ACK.'],
+    CLOSE_WAIT: [620, 400, 7, 'Bên kia đã gửi FIN (lwIP gọi <code>recv</code> với <code>p = NULL</code>). Chờ <b>ứng dụng</b> gọi <code>tcp_close()</code>. Quên gọi → kẹt ở đây mãi.'],
+    FIN_WAIT_2: [140, 500, 6, 'FIN của mình đã được ACK, chờ FIN của bên kia. Chiều kia vẫn có thể gửi dữ liệu (half-close). lwIP: nếu đã <code>tcp_close</code> thì chờ tối đa 20 s.'],
+    TIME_WAIT: [380, 500, 10, 'Bên đóng trước chờ 2·MSL (lwIP: 120 s) để xử lý FIN gửi lại và gói lạc. PCB nằm trong danh sách <code>tcp_tw_pcbs</code>.'],
+    LAST_ACK: [620, 500, 9, 'Mình (bên đóng sau) đã gửi FIN, chờ ACK cuối cùng.'],
+    CLOSED2: [380, 600, 0, 'Kết thúc: lwIP giải phóng PCB về pool <code>MEMP_TCP_PCB</code>.'],
+  };
+  const ED = [
+    ['CLOSED', 'LISTEN', 'tcp_listen()', 0, 0],
+    ['CLOSED', 'SYN_SENT', 'tcp_connect() / SYN', 40, -14],
+    ['LISTEN', 'SYN_RCVD', 'nhận SYN / SYN+ACK', -40, -14],
+    ['SYN_RCVD', 'ESTABLISHED', 'nhận ACK / accept()', -46, 6],
+    ['SYN_SENT', 'ESTABLISHED', 'nhận SYN+ACK / ACK', 52, 6],
+    ['ESTABLISHED', 'FIN_WAIT_1', 'tcp_close() / FIN', -50, -6],
+    ['ESTABLISHED', 'CLOSE_WAIT', 'nhận FIN / ACK, recv(NULL)', 62, -6],
+    ['FIN_WAIT_1', 'FIN_WAIT_2', 'nhận ACK', -38, 0],
+    ['FIN_WAIT_1', 'CLOSING', 'nhận FIN / ACK', 0, -10],
+    ['FIN_WAIT_1', 'TIME_WAIT', 'nhận FIN+ACK / ACK', 4, -4],
+    ['FIN_WAIT_2', 'TIME_WAIT', 'nhận FIN / ACK', 0, 14],
+    ['CLOSING', 'TIME_WAIT', 'nhận ACK', 34, 0],
+    ['CLOSE_WAIT', 'LAST_ACK', 'tcp_close() / FIN', 54, 0],
+    ['LAST_ACK', 'CLOSED2', 'nhận ACK', 30, -10],
+    ['TIME_WAIT', 'CLOSED2', 'hết 2·MSL (120 s)', 62, 0],
+  ];
+  const SC = {
+    server: { path: ['CLOSED', 'LISTEN', 'SYN_RCVD', 'ESTABLISHED', 'CLOSE_WAIT', 'LAST_ACK', 'CLOSED2'],
+      cap: ['tcp_new(): CLOSED.', '<code>tcp_listen()</code>: LISTEN trên cổng 5001.', 'PC gửi SYN: lwIP tạo PCB con, trả SYN+ACK.', 'PC ACK: ESTABLISHED, gọi <code>TcpAccept</code>.', 'PC đóng trước: board nhận FIN, gọi <code>TcpRecv(NULL)</code>.', 'Callback gọi <code>tcp_close()</code>: gửi FIN.', 'Nhận ACK cuối: PCB được giải phóng. Board không vào TIME_WAIT.'] },
+    client: { path: ['CLOSED', 'SYN_SENT', 'ESTABLISHED', 'FIN_WAIT_1', 'FIN_WAIT_2', 'TIME_WAIT', 'CLOSED2'],
+      cap: ['tcp_new().', '<code>tcp_connect(pcb, &amp;ip, port, connected_cb)</code>: gửi SYN.', 'Nhận SYN+ACK: gửi ACK, lwIP gọi <code>connected_cb</code>.', 'Board xong việc, gọi <code>tcp_close()</code>.', 'Server ACK FIN của board.', 'Server gửi FIN: board ACK và vào TIME_WAIT.', 'Sau 120 s: giải phóng.'] },
+    active: { path: ['ESTABLISHED', 'FIN_WAIT_1', 'FIN_WAIT_2', 'TIME_WAIT', 'CLOSED2'],
+      cap: ['Đang ESTABLISHED.', '<code>l06_cmd = 1</code> → <code>tcp_close()</code>: gửi FIN.', 'PC ACK FIN.', 'PC gửi FIN: board ACK, vào TIME_WAIT. <code>l06_tcp_n_timewait = 1</code>.', 'Sau 120 s: <code>l06_tcp_n_timewait = 0</code>.'] },
+    simul: { path: ['ESTABLISHED', 'FIN_WAIT_1', 'CLOSING', 'TIME_WAIT', 'CLOSED2'],
+      cap: ['Đang ESTABLISHED.', 'Board gửi FIN.', 'Chưa nhận ACK cho FIN của mình thì đã nhận FIN của bên kia: CLOSING, gửi ACK.', 'FIN của mình được ACK: TIME_WAIT. (Cả hai bên đều vào TIME_WAIT.)', 'Hết 2·MSL.'] },
+    rst: { path: ['ESTABLISHED', 'CLOSED2'], extra: true,
+      cap: ['Đang ESTABLISHED.', 'Nhận segment có cờ RST (ví dụ <code>--rst</code> trong script): lwIP gọi <code>tcp_err(arg, ERR_RST)</code>, giải phóng PCB ngay từ bất kỳ trạng thái nào. Không FIN, không TIME_WAIT. <code>tcp_abort()</code> ở phía mình cũng đi đường này nhưng gửi RST đi.'] },
+    leak: { path: ['LISTEN', 'SYN_RCVD', 'ESTABLISHED', 'CLOSE_WAIT'],
+      cap: ['LISTEN.', 'Nhận SYN.', 'ESTABLISHED.', 'PC đóng, board vào CLOSE_WAIT… và <b>không bao giờ ra</b> vì callback không gọi <code>tcp_close()</code>. Đây là bài tập 6.3: <code>l06_tcp_state = 7</code> mãi mãi, mỗi lần chạy script lại rò thêm một PCB.'] },
+  };
+  const nodes = {}, edges = [];
+  function clip(ax, ay, bx, by) {
+    const dx = bx - ax, dy = by - ay, hw = BW / 2 + 3, hh = BH / 2 + 3;
+    const t = Math.min(dx ? hw / Math.abs(dx) : Infinity, dy ? hh / Math.abs(dy) : Infinity);
+    return [ax + dx * t, ay + dy * t];
+  }
+  function build() {
+    const defs = svgEl('defs');
+    [['fa', '#4a5a78'], ['fa-on', '#ffb84d']].forEach(([id, c]) => {
+      const m = svgEl('marker', { id, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' });
+      m.appendChild(svgEl('path', { d: 'M0,0 L10,5 L0,10 z', fill: c })); defs.appendChild(m);
+    });
+    svg.appendChild(defs);
+    const eLayer = svgEl('g'), nLayer = svgEl('g'), lLayer = svgEl('g');
+    svg.append(eLayer, nLayer, lLayer);
+    ED.forEach(([a, b, label, lx, ly]) => {
+      const [ax, ay] = ST[a], [bx, by] = ST[b];
+      const [x1, y1] = clip(ax, ay, bx, by), [x2, y2] = clip(bx, by, ax, ay);
+      const g = svgEl('g', { class: 'ed' });
+      const ln = svgEl('line', { x1, y1, x2, y2, 'marker-end': 'url(#fa)' });
+      g.appendChild(ln); eLayer.appendChild(g);
+      const mx = (x1 + x2) / 2 + lx, my = (y1 + y2) / 2 + ly;
+      const lg = svgEl('g', { class: 'ed' });
+      const tw = label.length * 5.6 + 8;
+      lg.appendChild(svgEl('rect', { x: mx - tw / 2, y: my - 9, width: tw, height: 14, rx: 3 }));
+      lg.appendChild(svgEl('text', { x: mx, y: my + 2, 'text-anchor': 'middle' }, label));
+      lLayer.appendChild(lg);
+      edges.push({ a, b, g, lg, ln });
+    });
+    Object.entries(ST).forEach(([k, [x, y, num, desc]]) => {
+      const g = svgEl('g', { class: 'st' });
+      g.appendChild(svgEl('rect', { x: x - BW / 2, y: y - BH / 2, width: BW, height: BH, rx: 9 }));
+      g.appendChild(svgEl('text', { x, y: y + 1, 'text-anchor': 'middle' }, k === 'CLOSED2' ? 'CLOSED' : k));
+      g.appendChild(svgEl('text', { x, y: y + 13, 'text-anchor': 'middle', class: 'num' }, '= ' + num));
+      g.onclick = () => { token++; clearHl(); g.classList.add('on'); $('#fsm-cap').innerHTML = `<b>${k === 'CLOSED2' ? 'CLOSED' : k} (${num})</b>: ${desc}`; };
+      nLayer.appendChild(g); nodes[k] = g;
+    });
+    svg.appendChild(svgEl('text', { x: 18, y: 600, fill: '#95a1b8', 'font-size': 11 }, 'RST / tcp_abort(): từ mọi trạng thái → CLOSED'));
+  }
+  function clearHl() {
+    Object.values(nodes).forEach(n => n.classList.remove('on', 'past'));
+    edges.forEach(e => { e.g.classList.remove('on'); e.lg.classList.remove('on'); e.ln.setAttribute('marker-end', 'url(#fa)'); });
+  }
+  let token = 0;
+  async function play(name) {
+    const my = ++token, sc = SC[name];
+    clearHl();
+    for (let i = 0; i < sc.path.length; i++) {
+      if (my !== token) return;
+      const k = sc.path[i];
+      Object.values(nodes).forEach(n => { if (n.classList.contains('on')) { n.classList.remove('on'); n.classList.add('past'); } });
+      edges.forEach(e => { e.g.classList.remove('on'); e.lg.classList.remove('on'); e.ln.setAttribute('marker-end', 'url(#fa)'); });
+      if (i > 0) {
+        const e = edges.find(e => e.a === sc.path[i - 1] && e.b === k);
+        if (e) { e.g.classList.add('on'); e.lg.classList.add('on'); e.ln.setAttribute('marker-end', 'url(#fa-on)'); }
+      }
+      nodes[k].classList.add('on');
+      if (k === 'CLOSED2') nodes.CLOSED.classList.add('on');
+      $('#fsm-cap').innerHTML = `<b>${k === 'CLOSED2' ? 'CLOSED' : k} (${ST[k][2]})</b>: ${sc.cap[i]}`;
+      await sleep(1700);
+    }
+  }
+  build();
+  document.querySelectorAll('[data-fsm]').forEach(b => b.onclick = () => play(b.dataset.fsm));
+})();
+
+/* =========================================================
+   11. Trac nghiem
+   ========================================================= */
+initQuiz('#quiz', [
+  ['Trong callback <code>udp_recv</code>, sau khi gọi <code>udp_sendto(pcb, p, addr, port)</code> thì sao?', ['udp_sendto đã giải phóng p, không cần làm gì thêm', 'Vẫn phải gọi pbuf_free(p) đúng một lần', 'Phải trả về ERR_OK để lwIP free p'], 1,
+    'udp_sendto không giải phóng pbuf. Callback UDP trả về void và luôn sở hữu p.'],
+  ['PC gửi segment seq = 5000, mang 100 byte dữ liệu và cờ FIN. Board trả ack bằng bao nhiêu?', ['5100', '5101', '5001'], 1,
+    '100 byte dữ liệu cộng 1 cho FIN: 5000 + 100 + 1 = 5101.'],
+  ['TcpRecv trả về ERR_MEM mà không free p. lwIP làm gì?', ['Tự free p và hủy kết nối', 'Cất p vào refused_data và gọi lại callback sau', 'Gửi RST cho PC'], 1,
+    'Mọi lỗi khác ERR_OK/ERR_ABRT nghĩa là "chưa nhận". lwIP giữ p, thử lại ở tcp_fasttmr hoặc khi có segment mới.'],
+  ['Board chạy TCP echo nhưng quên gọi tcp_recved(). Sau khoảng 2 KB dữ liệu thì?', ['Board reset vì tràn bộ nhớ', 'Không có gì xảy ra', 'Cửa sổ nhận về 0, PC ngừng gửi; kết nối như bị treo'], 2,
+    'TCP_WND = 2144. Không trả lại cửa sổ thì bên gửi bị chặn bởi điều khiển luồng.'],
+  ['Trong callback tcp_err, có được gọi tcp_close(pcb) không?', ['Có, để dọn dẹp', 'Không: lúc tcp_err được gọi PCB đã bị giải phóng', 'Chỉ khi err == ERR_RST'], 1,
+    'Vì thế tcp_err_fn không có tham số pcb. Chỉ dọn dữ liệu riêng của bạn qua arg.'],
+  ['Board chủ động đóng kết nối bằng tcp_close(). Sau khi mọi thứ xong, PCB của board ở đâu trong 120 s tiếp theo?', ['TIME_WAIT', 'CLOSE_WAIT', 'LISTEN'], 0,
+    'Bên đóng trước vào TIME_WAIT 2·MSL = 120 s trong lwIP.'],
+  ['Vì sao không được gọi tcp_write() từ một hàm ngắt (IRQ) trên board này?', ['Vì tcp_write chậm', 'Vì NO_SYS = 1, lwIP không có khóa; ngắt chen vào lúc lwIP đang sửa PCB/hàng đợi sẽ làm hỏng dữ liệu', 'Vì ngắt không có địa chỉ IP'], 1,
+    'Mọi API raw chỉ được gọi từ cùng ngữ cảnh với MX_LWIP_Process(): vòng lặp chính hoặc các callback lwIP.'],
+]);
+
+/* =========================================================
+   Bai tap code: tu kiem giai header / seq / cua so
+   ========================================================= */
+(() => {
+  const SAMPLES = {
+    udp: { mode: 'udp', hex: 'C3 50 13 88 00 0D AB CD 68 65 6C 6C 6F' },
+    tcp: { mode: 'tcp', hex: 'D4 31 13 89 12 34 56 78 00 00 00 00 80 02 FA F0 12 34 00 00 02 04 05 B4 01 03 03 08 01 01 04 02' },
+    fin: { mode: 'tcp', hex: 'D4 31 13 89 FF FF FF FE 00 00 19 78 50 D1 FA F0 12 34 00 00' }
+  };
+  const inp = $('#cx-in'), mode = $('#cx-mode'), av = $('#cx-avail'), out = $('#cx-out');
+  if (!inp || !out) return;
+
+  const parseHex = t => {
+    const toks = t.trim().split(/[\s,]+/).filter(Boolean);
+    const b = [];
+    for (const k of toks) {
+      const s = k.replace(/^0x/i, '');
+      if (!/^[0-9a-fA-F]{1,2}$/.test(s)) return null;
+      b.push(parseInt(s, 16));
+    }
+    return b;
+  };
+  const u16 = (b, i) => (b[i] << 8) | b[i + 1];
+  const u32 = (b, i) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+  const row = (k, v) => `<tr><td>${k}</td><td class="mono">${v}</td></tr>`;
+
+  function decode() {
+    const b = parseHex(inp.value);
+    if (!b) { out.innerHTML = row('Lỗi', 'có token không phải byte hex'); return; }
+    const avail = av.value === '' ? b.length : Math.max(0, parseInt(av.value, 10) || 0);
+    if (avail > b.length) { out.innerHTML = row('Lỗi', `avail = ${avail} lớn hơn số byte đã dán (${b.length})`); return; }
+    let h = '';
+    if (mode.value === 'udp') {
+      if (avail < 8) { out.innerHTML = row('Giá trị trả về', '-2 (L06_ERR_SHORT)'); return; }
+      const len = u16(b, 4);
+      const ret = (len < 8 || len > avail) ? '-3 (L06_ERR_FORMAT)' : String(len - 8);
+      h += row('Giá trị trả về', ret);
+      h += row('srcPort', u16(b, 0)) + row('dstPort', u16(b, 2)) + row('length', len) + row('checksum', hex(u16(b, 6)));
+    } else {
+      if (avail < 20) { out.innerHTML = row('Giá trị trả về', '-2 (L06_ERR_SHORT)'); return; }
+      const hl = (b[12] >> 4) * 4, fl = b[13] & 0x3F;
+      const ret = (hl < 20 || hl > avail) ? '-3 (L06_ERR_FORMAT)' : String(hl);
+      const names = ['FIN', 'SYN', 'RST', 'PSH', 'ACK', 'URG'].filter((n, i) => fl & (1 << i));
+      h += row('Giá trị trả về', ret);
+      h += row('srcPort / dstPort', `${u16(b, 0)} / ${u16(b, 2)}`);
+      h += row('seq', `${u32(b, 4)} (${hex(u32(b, 4), 8)})`) + row('ack', `${u32(b, 8)} (${hex(u32(b, 8), 8)})`);
+      h += row('hdrLen', hl) + row('flags', `${hex(fl, 2)} = ${names.join(' | ') || '(không cờ nào)'}`);
+      h += row('fin syn rst psh ackf urg', [0, 1, 2, 3, 4, 5].map(i => (fl >> i) & 1).join(' '));
+      h += row('wnd', u16(b, 14));
+      if (b[13] & 0xC0) h += row('Lưu ý', 'byte 13 có CWR/ECE: bị bỏ khỏi flags');
+    }
+    out.innerHTML = h;
+  }
+
+  const num = s => {
+    s = String(s).trim();
+    const v = /^0x/i.test(s) ? parseInt(s, 16) : parseInt(s, 10);
+    return Number.isFinite(v) ? (v >>> 0) : null;
+  };
+  function seq() {
+    const a = num($('#cx-a').value), b = num($('#cx-b').value);
+    $('#cx-seq').textContent = (a === null || b === null) ? 'nhập số hợp lệ' :
+      `Ex_SeqDiff = ${(a - b) | 0} → a ${((a - b) | 0) < 0 ? 'TRƯỚC' : (((a - b) | 0) > 0 ? 'SAU' : 'BẰNG')} b`;
+    const n = num($('#cx-nxt').value), u = num($('#cx-una').value), w = num($('#cx-wnd').value);
+    if (n === null || u === null || w === null) { $('#cx-wout').textContent = 'nhập số hợp lệ'; return; }
+    const inf = (n - u) >>> 0;
+    $('#cx-wout').textContent = `inFlight = ${inf}, usable = ${w > inf ? w - inf : 0}`;
+  }
+
+  document.querySelectorAll('[data-cx]').forEach(bt => bt.addEventListener('click', () => {
+    const s = SAMPLES[bt.dataset.cx];
+    mode.value = s.mode; inp.value = s.hex; av.value = '';
+    decode();
+  }));
+  [inp, mode, av].forEach(e => e.addEventListener('input', decode));
+  mode.addEventListener('change', decode);
+  ['#cx-a', '#cx-b', '#cx-nxt', '#cx-una', '#cx-wnd'].forEach(s => $(s).addEventListener('input', seq));
+  inp.value = SAMPLES.udp.hex;
+  decode(); seq();
+})();
+
+initTocSpy();
+initProgress(6);
+</script>
+</body>
+</html>

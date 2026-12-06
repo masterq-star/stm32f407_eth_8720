@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bài 13 · VLAN 802.1Q và độ ưu tiên</title>
+<link rel="stylesheet" href="assets/style.css?v=3">
+<style>
+  .grid2 > * { min-width: 0; }
+  /* --- Thanh truong cua frame --- */
+  .fbar { display: flex; gap: 2px; min-width: 640px; margin: 6px 0; font-size: 12px; }
+  .fbar span { padding: 6px 4px; border-radius: 5px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border: 1px solid var(--line); }
+  .f-dst { background: #142a40; border-color: #2b5a85 !important; }
+  .f-src { background: #261c3d; border-color: #5a3f8f !important; }
+  .f-tpid { background: #3a2a10; border-color: #a6782a !important; color: #ffd28a; }
+  .f-tci { background: #3a1730; border-color: #a04585 !important; color: #ffc0e4; }
+  .f-stp { background: #3a1f10; border-color: #b0602a !important; color: #ffb88a; }
+  .f-sci { background: #2f1a3a; border-color: #8a4aa0 !important; color: #e8c0ff; }
+  .f-type { background: #13301f; border-color: #2f8a62 !important; color: #a6f0c8; }
+  .f-pl { background: #1d2638; }
+  .f-pad { background: #141a26; color: var(--muted); }
+  .f-fcs { background: #3a1d24; border-color: #8f3a4a !important; color: #ffb3bd; }
+  /* --- Bo dung frame (byte) --- */
+  .bytes { display: grid; grid-template-columns: repeat(16, 38px); gap: 4px; min-width: 670px; margin: 12px 0 6px; }
+  .byte { height: 40px; border-radius: 5px; border: 1px solid var(--line); font-family: var(--mono); font-size: 12.5px; text-align: center; line-height: 1.1; padding-top: 5px; position: relative; will-change: transform; }
+  .byte small { display: block; font-size: 9.5px; color: var(--muted); margin-top: 3px; }
+  .byte.pop { animation: pop .55s ease; }
+  .byte.leave { transition: transform .35s, opacity .35s; transform: scale(.2) translateY(-20px); opacity: 0; }
+  .byte.chg { animation: chg 1s ease; }
+  @keyframes pop { 0% { transform: scale(.2) translateY(-24px); opacity: 0; } 70% { transform: scale(1.12); opacity: 1; } 100% { transform: none; } }
+  @keyframes chg { 0%, 60% { box-shadow: 0 0 0 3px var(--red); } 100% { box-shadow: none; } }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; border: 1px solid var(--line); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; margin-top: 10px; }
+  .stats div { background: var(--panel2); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; color: var(--muted); }
+  .stats b { display: block; color: var(--text); font-family: var(--mono); font-size: 15px; }
+  /* --- TCI --- */
+  .tcibits .bit { cursor: pointer; user-select: none; }
+  .tcibits .bit.g-pcp { border-color: #a04585; } .tcibits .bit.g-dei { border-color: #a6782a; } .tcibits .bit.g-vid { border-color: #2b5a85; }
+  .tcibits .bit.on.g-pcp { background: #3a1730; color: #ffc0e4; } .tcibits .bit.on.g-dei { background: #3a2a10; color: #ffd28a; } .tcibits .bit.on.g-vid { background: #142a40; color: #9fd3ff; }
+  .grp { display: grid; grid-template-columns: 3fr 1fr 12fr; gap: 3px; font-size: 11.5px; text-align: center; color: var(--muted); }
+  .grp span { border-top: 2px solid; padding-top: 2px; }
+  /* --- Switch --- */
+  #sw-svg { width: 100%; min-width: 700px; display: block; }
+  #sw-svg .port rect { transition: fill .3s, stroke .3s; }
+  .cfg td, .cfg th { padding: 5px 8px; font-size: 13px; }
+  .cfg select { padding: 3px 4px; }
+  .cfg label { margin-right: 6px; font-size: 12.5px; white-space: nowrap; }
+  /* --- Hang doi uu tien --- */
+  .lanes { display: grid; gap: 6px; margin: 10px 0; min-width: 640px; }
+  .lane { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 8px; align-items: center; }
+  .lane .lbl { font-size: 12.5px; font-family: var(--mono); color: var(--muted); }
+  .lane .lbl b { color: var(--text); }
+  .lane .q { height: 30px; background: #0f1520; border: 1px solid var(--line); border-radius: 6px; display: flex; gap: 3px; padding: 3px; overflow: hidden; }
+  .chip { height: 22px; border-radius: 4px; flex: none; font-size: 10px; font-family: var(--mono); text-align: center; line-height: 22px; color: #0b101a; overflow: hidden; }
+  .chip.mark { outline: 2px solid #fff; outline-offset: 1px; }
+  .wire { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 8px; align-items: center; margin-top: 8px; min-width: 640px; }
+  .wire .bar { height: 30px; background: #0f1520; border: 1px dashed var(--line); border-radius: 6px; position: relative; overflow: hidden; }
+  .wire .bar div { position: absolute; left: 0; top: 0; bottom: 0; width: 0; opacity: .85; }
+  .wire .bar span { position: absolute; left: 8px; top: 5px; font-size: 12px; font-family: var(--mono); color: #fff; text-shadow: 0 0 3px #000; }
+  .pq-table td, .pq-table th { padding: 5px 8px; font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">Bài 13 · VLAN 802.1Q<small>Ethernet trong AUTOSAR</small></div>
+    <div class="progress"><div id="progress-bar"></div></div>
+    <small id="progress-label" style="color:var(--muted);font-size:12px"></small>
+    <nav>
+      <a href="#muc-tieu">Mục tiêu</a>
+      <a href="#vi-sao">1. Vì sao xe cần VLAN</a>
+      <a href="#tag-8021q">2. Tag 802.1Q</a>
+      <a href="#access-trunk">3. Access, trunk và switch</a>
+      <a href="#uu-tien">4. PCP và hàng đợi ưu tiên</a>
+      <a href="#qinq">5. Q-in-Q</a>
+      <a href="#stm32">6. VLAN trên STM32F407</a>
+      <a href="#ma-nguon">7. Code của bài</a>
+      <a href="#autosar">8. Liên hệ AUTOSAR</a>
+      <a href="#bai-tap">9. Bài tập trên mạch</a>
+      <a href="#trac-nghiem">10. Tự kiểm tra</a>
+    </nav>
+    <a class="back" href="index.html">← Về lộ trình</a>
+  </aside>
+
+<main>
+  <span class="tag">Phần C · Giao thức ô tô</span><span class="tag">~2.5 giờ</span><span class="tag">cần bài 3, 10</span>
+  <h1>Bài 13: VLAN 802.1Q và độ ưu tiên</h1>
+  <p class="lead">Một sợi cáp, nhiều mạng logic. Bài này giải thích 4 byte tag VLAN: chúng nằm ở đâu trong frame, switch dùng chúng ra sao để tách lưu lượng và ưu tiên frame quan trọng. Sau đó ta tự chèn tag bằng phần mềm trên STM32 và cho frame quay vòng về chính board để kiểm tra.</p>
+
+  <section id="muc-tieu" class="card note">
+    <b>Sau bài này bạn sẽ:</b>
+    <ul style="margin:6px 0 0">
+      <li>Viết ra được cấu trúc tag 802.1Q: TPID <code>0x8100</code>, TCI = PCP (3 bit) + DEI (1 bit) + VID (12 bit), và vị trí của nó trong frame.</li>
+      <li>Giải thích được cổng access và cổng trunk, frame tagged và untagged, và switch quyết định chuyển frame tới cổng nào.</li>
+      <li>Hiểu PCP được ánh xạ sang hàng đợi (traffic class) và lập lịch strict priority giúp frame điều khiển vượt frame video.</li>
+      <li>Biết MAC của STM32F407 làm được gì với VLAN (so sánh tag, đánh dấu trong descriptor) và không làm được gì (không tự chèn tag khi gửi).</li>
+      <li>Tự chèn tag bằng phần mềm, gửi qua <code>gnetif.linkoutput</code>, và kiểm tra bằng chế độ loopback của MAC.</li>
+      <li>Nối được khái niệm VLAN với controller ảo của EthIf trong AUTOSAR.</li>
+    </ul>
+  </section>
+
+  <!-- ============ 1. Vi sao ============ -->
+  <h2 id="vi-sao">1. Vì sao xe cần VLAN</h2>
+  <p>Trong mạng Ethernet thường, mọi thiết bị cắm vào cùng một switch nằm trong <b>một broadcast domain</b>: một frame broadcast (ví dụ ARP) tới tất cả mọi người. Trong xe, đó là điều không mong muốn:</p>
+  <table>
+    <tr><th>Vấn đề</th><th>VLAN giúp thế nào</th></tr>
+    <tr><td><b>Cô lập miền chức năng.</b> Head unit chạy Android có kết nối Internet không nên gửi được frame tới ECU phanh.</td><td>Mỗi miền (infotainment, ADAS, thân xe, chẩn đoán) một VLAN. Switch không chuyển frame giữa hai VLAN. Muốn đi qua phải qua gateway/router có tường lửa.</td></tr>
+    <tr><td><b>Broadcast lan tràn.</b> ARP, DHCP, multicast của miền này làm phiền ECU miền khác.</td><td>Broadcast chỉ lan trong VLAN của nó.</td></tr>
+    <tr><td><b>Tiết kiệm dây.</b> Mỗi miền một mạng vật lý riêng thì phải kéo nhiều cáp và thêm switch.</td><td>Một đường trunk mang nhiều VLAN trên cùng một sợi cáp.</td></tr>
+    <tr><td><b>Độ trễ.</b> Video camera lớn và liên tục có thể làm chậm lệnh điều khiển nhỏ.</td><td>Trường <b>PCP</b> trong tag cho switch biết frame nào được gửi trước (mục 4).</td></tr>
+  </table>
+  <div class="card note tight">VLAN là cơ chế ở <b>lớp 2</b>. Nó không thay IP, không mã hóa gì cả. Nó chỉ thêm một con số (VID) vào frame để switch biết frame thuộc mạng logic nào. Bảo mật thật sự vẫn cần cấu hình switch đúng và tường lửa ở gateway.</div>
+
+  <!-- ============ 2. Tag ============ -->
+  <h2 id="tag-8021q">2. Tag 802.1Q: 4 byte chen vào giữa</h2>
+  <p>Chuẩn IEEE 802.1Q chèn <b>4 byte</b> ngay sau địa chỉ MAC nguồn, tức là vào đúng chỗ trước đây là EtherType:</p>
+  <div class="svg-scroll">
+    <div class="fbar"><span class="f-dst" style="flex:6">MAC đích 6</span><span class="f-src" style="flex:6">MAC nguồn 6</span><span class="f-type" style="flex:2">Type 2</span><span class="f-pl" style="flex:14">Dữ liệu 46–1500</span><span class="f-fcs" style="flex:4">FCS 4</span></div>
+    <div class="fbar"><span class="f-dst" style="flex:6">MAC đích 6</span><span class="f-src" style="flex:6">MAC nguồn 6</span><span class="f-tpid" style="flex:2">TPID 0x8100</span><span class="f-tci" style="flex:2">TCI</span><span class="f-type" style="flex:2">Type 2</span><span class="f-pl" style="flex:12">Dữ liệu 42–1500</span><span class="f-fcs" style="flex:4">FCS 4</span></div>
+  </div>
+  <ul>
+    <li><b>TPID</b> (Tag Protocol Identifier) = <code>0x8100</code>. Nó nằm ở byte 12–13, đúng chỗ của EtherType. Máy không hiểu VLAN sẽ đọc thấy "EtherType 0x8100" lạ và bỏ frame. Máy hiểu VLAN biết rằng 2 byte tiếp theo là TCI, còn EtherType thật nằm ở byte 16–17.</li>
+    <li><b>TCI</b> (Tag Control Information), 16 bit: <b>PCP</b> bit 15–13 (độ ưu tiên 0–7), <b>DEI</b> bit 12 (Drop Eligible Indicator, frame có thể bị bỏ trước khi nghẽn; trước đây bit này tên là CFI), <b>VID</b> bit 11–0 (số VLAN, 0–4095).</li>
+    <li><b>FCS phải tính lại</b>, vì nội dung frame đã đổi. Switch chèn hay gỡ tag đều phải tính lại CRC.</li>
+  </ul>
+  <table>
+    <tr><th>Giá trị VID</th><th>Ý nghĩa</th></tr>
+    <tr><td class="mono">0</td><td><b>Priority tag</b>: frame không thuộc VLAN nào, tag chỉ dùng để mang PCP. Switch coi frame thuộc VLAN mặc định của cổng nhận.</td></tr>
+    <tr><td class="mono">1</td><td>Hợp lệ. Nhiều switch dùng VLAN 1 làm VLAN mặc định của mọi cổng khi chưa cấu hình.</td></tr>
+    <tr><td class="mono">2–4094</td><td>Dùng tự do.</td></tr>
+    <tr><td class="mono">4095 (0xFFF)</td><td>Dự trữ, không được dùng.</td></tr>
+  </table>
+  <div class="card warn tight"><b>Kích thước frame.</b> Không tag: tối đa <b>1518 byte</b> (14 header + 1500 dữ liệu + 4 FCS). Có tag: tối đa <b>1522 byte</b>. MTU của IP vẫn là 1500, chỉ có frame dài thêm 4 byte. Thiết bị chỉ chấp nhận 1518 có thể coi frame 1522 là quá dài (giant) và bỏ. Frame nhỏ nhất vẫn là 64 byte; khi gỡ tag khỏi một frame 64 byte, switch phải thêm padding cho đủ.</div>
+
+  <div class="demo">
+    <div class="demo-title">Bộ dựng frame: chèn và gỡ tag, xem các byte dịch chuyển</div>
+    <div class="controls">
+      <button class="primary" id="fb-add">+ Chèn tag 802.1Q</button>
+      <button id="fb-outer">+ Thêm tag ngoài 802.1ad (Q-in-Q)</button>
+      <button id="fb-del">− Gỡ tag ngoài cùng</button>
+    </div>
+    <div class="svg-scroll"><div class="bytes" id="fb-bytes"></div></div>
+    <div class="legend">
+      <span><i class="f-dst"></i>MAC đích</span><span><i class="f-src"></i>MAC nguồn</span>
+      <span><i class="f-stp"></i>S-TPID 0x88A8</span><span><i class="f-sci"></i>S-TCI</span>
+      <span><i class="f-tpid"></i>TPID 0x8100</span><span><i class="f-tci"></i>TCI</span>
+      <span><i class="f-type"></i>EtherType</span><span><i class="f-pl"></i>ARP</span><span><i class="f-pad"></i>padding</span><span><i class="f-fcs"></i>FCS (CRC-32)</span>
+    </div>
+    <div class="stats">
+      <div>Độ dài trên dây (gồm FCS)<b id="fb-len">64 byte</b></div>
+      <div>Byte 12–13 là<b id="fb-b12">0x0806 (ARP)</b></div>
+      <div>EtherType thật ở offset<b id="fb-toff">12</b></div>
+      <div>FCS<b id="fb-fcs">–</b></div>
+    </div>
+    <div class="caption" id="fb-cap">Frame mẫu: board (00:80:E1:00:00:00, 192.168.0.110) gửi ARP hỏi ai là 192.168.0.1. Bấm <b>Chèn tag</b> và xem: 4 byte mới xuất hiện ở offset 12, mọi byte phía sau dịch sang phải 4 ô, và FCS đổi giá trị.</div>
+
+    <h3 style="margin-top:18px">Mã hóa / giải mã TCI</h3>
+    <div class="controls">
+      <label>PCP <select id="tc-pcp"></select></label>
+      <label><input type="checkbox" id="tc-dei"> DEI</label>
+      <label>VID <input class="mono" id="tc-vid" type="number" min="0" max="4095" value="100" style="width:80px"></label>
+      <label>TCI <input class="mono" id="tc-hex" value="0xA064" size="8"></label>
+    </div>
+    <div class="bits tcibits" id="tc-bits"></div>
+    <div class="grp"><span style="border-color:#a04585">PCP</span><span style="border-color:#a6782a">DEI</span><span style="border-color:#2b5a85">VID</span></div>
+    <div class="caption" id="tc-cap"></div>
+    <p style="font-size:13px;color:var(--muted);margin:8px 0 0">Bấm vào từng bit để bật/tắt. Giá trị TCI ở đây được dùng cho tag 802.1Q trong bộ dựng frame phía trên.</p>
+  </div>
+
+  <!-- ============ 3. Access / trunk ============ -->
+  <h2 id="access-trunk">3. Access, trunk và cách switch chuyển frame</h2>
+  <p>Switch có hỗ trợ VLAN (thường gọi là <b>managed switch</b>) gán cho mỗi cổng một vai trò:</p>
+  <div class="grid2">
+    <div class="card tight"><b>Cổng access</b> (untagged). Thuộc đúng <b>một</b> VLAN (gọi là PVID của cổng). Thiết bị cắm vào không cần biết VLAN là gì: nó gửi frame thường, switch tự gán VID của cổng. Khi gửi ra cổng này, switch <b>gỡ tag</b>.</div>
+    <div class="card tight"><b>Cổng trunk</b> (tagged). Mang <b>nhiều</b> VLAN trên một sợi cáp. Frame trên dây <b>có tag</b> để bên kia biết frame thuộc VLAN nào. Dùng giữa hai switch, hoặc giữa switch và một ECU có nhiều VLAN (ví dụ gateway).</div>
+  </div>
+  <p>Quy tắc của switch khi nhận frame broadcast (hoặc frame chưa biết đích) ở VLAN X: chỉ gửi tới các cổng <b>khác</b> có thuộc VLAN X. Cổng access của VLAN X nhận frame không tag; cổng trunk có cho phép VLAN X nhận frame có tag X; mọi cổng khác không thấy gì. Frame có tag đi vào cổng trunk mà VID không nằm trong danh sách cho phép thì bị bỏ ngay tại cổng vào (ingress filtering). Cổng trunk thường còn có một <b>native VLAN</b>: frame không tag đi vào trunk được gán vào VLAN đó. Mô phỏng dưới đây bỏ qua native VLAN cho gọn.</p>
+
+  <div class="demo">
+    <div class="demo-title">Mô phỏng switch trong xe: 6 cổng, 4 VLAN</div>
+    <div class="svg-scroll"><svg id="sw-svg" viewBox="0 0 760 360"></svg></div>
+    <div class="controls">
+      <label>Gửi từ <select id="sw-src"></select></label>
+      <label>VID (chỉ khi gửi từ trunk) <select id="sw-vid"></select></label>
+      <button class="primary" id="sw-send">▶ Gửi broadcast</button>
+      <button id="sw-preset-car">Cấu hình xe mẫu</button>
+      <button id="sw-preset-flat">Switch không quản lý (mọi cổng VLAN 1)</button>
+    </div>
+    <div class="svg-scroll"><table class="cfg" id="sw-cfg" style="min-width:640px"></table></div>
+    <div class="caption" id="sw-cap">Chọn cổng nguồn rồi bấm <b>Gửi broadcast</b>. Thử gửi từ Head unit (VLAN 10): Camera và ECU ADAS không nhận được, cổng trunk tới gateway nhận frame có tag VID 10. Sau đó sửa bảng cấu hình để tự thử.</div>
+  </div>
+  <div class="card warn">
+    <b>Thiết bị ở nhà bạn xử lý tag ra sao?</b> Đây là hành vi <b>điển hình</b>, không đảm bảo cho mọi model:
+    <ul style="margin:6px 0 0">
+      <li><b>Switch không quản lý</b> (loại rẻ không có trang cấu hình) thường không quan tâm tới VLAN và chuyển frame có tag đi nguyên vẹn như frame bình thường. Một số model có thể bỏ frame 1522 byte vì coi là quá dài.</li>
+      <li><b>Card mạng trên Windows</b>: driver thường tự xử lý tag. Tùy driver và tùy tùy chọn "Priority &amp; VLAN" trong Device Manager, tag có thể bị gỡ trước khi tới phần mềm bắt gói, hoặc frame có tag bị bỏ hẳn. Vì vậy Wireshark trên Windows có thể <b>không</b> thấy tag dù tag có trên dây.</li>
+    </ul>
+    Đó là lý do bài tập chính dùng loopback bên trong MAC (mục 6): không phụ thuộc switch hay PC.
+  </div>
+
+  <!-- ============ 4. Uu tien ============ -->
+  <h2 id="uu-tien">4. PCP và hàng đợi ưu tiên</h2>
+  <p>3 bit PCP cho 8 mức ưu tiên (chuẩn hóa ban đầu trong IEEE 802.1p, nay nằm trong 802.1Q). Bảng gợi ý của chuẩn đặt tên các mức như sau. Lưu ý mức 1 (background) <b>thấp hơn</b> mức 0 (best effort):</p>
+  <table>
+    <tr><th>PCP</th><th>Tên viết tắt</th><th>Loại lưu lượng gợi ý</th><th>Ví dụ trong xe (minh họa)</th></tr>
+    <tr><td class="mono">1</td><td>BK</td><td>Background, thấp nhất</td><td>Cập nhật phần mềm, tải log</td></tr>
+    <tr><td class="mono">0</td><td>BE</td><td>Best effort, mặc định</td><td>Infotainment, Internet</td></tr>
+    <tr><td class="mono">2</td><td>EE</td><td>Excellent effort</td><td>Chẩn đoán</td></tr>
+    <tr><td class="mono">3</td><td>CA</td><td>Critical applications</td><td>Dữ liệu cảm biến không gấp</td></tr>
+    <tr><td class="mono">4</td><td>VI</td><td>Video, trễ &lt; 100 ms</td><td>Camera lùi</td></tr>
+    <tr><td class="mono">5</td><td>VO</td><td>Voice, trễ &lt; 10 ms</td><td>Camera ADAS, âm thanh</td></tr>
+    <tr><td class="mono">6</td><td>IC</td><td>Internetwork control</td><td>Lệnh điều khiển, đồng bộ thời gian</td></tr>
+    <tr><td class="mono">7</td><td>NC</td><td>Network control, cao nhất</td><td>Giao thức quản lý mạng</td></tr>
+  </table>
+  <p>Mỗi cổng ra của switch có một số <b>hàng đợi</b> (traffic class). Số hàng đợi tùy phần cứng, thường 2, 4 hoặc 8. PCP được ánh xạ sang hàng đợi theo một bảng (chuẩn có bảng khuyến nghị, switch thật cho phép cấu hình lại). Bộ lập lịch đơn giản nhất là <b>strict priority</b>: mỗi khi dây rảnh, lấy frame đầu của hàng đợi cao nhất đang có frame.</p>
+  <div class="demo">
+    <div class="demo-title">Mô phỏng một cổng ra 100 Mbps: PCP → hàng đợi → strict priority</div>
+    <div class="controls">
+      <label>Số hàng đợi <select id="pq-n"><option value="1">1 (FIFO, không ưu tiên)</option><option value="2">2</option><option value="4" selected>4</option><option value="8">8</option></select></label>
+      <label>Tốc độ <select id="pq-speed"><option value="5">chậm</option><option value="10" selected>vừa</option><option value="25">nhanh</option></select></label>
+      <button class="primary" id="pq-run">▶ Chạy</button>
+      <button id="pq-stop">■ Dừng</button>
+      <button id="pq-reset">↺ Làm lại</button>
+      <button id="pq-burst">Bơm 8 frame video</button>
+      <button id="pq-ctrl">+1 lệnh điều khiển (đánh dấu)</button>
+    </div>
+    <div class="controls" id="pq-flows"></div>
+    <div class="svg-scroll">
+      <div class="lanes" id="pq-lanes"></div>
+      <div class="wire"><div style="font-size:12.5px;font-family:var(--mono);color:var(--muted)">Dây 100 Mbps</div><div class="bar" id="pq-wire"><div></div><span></span></div></div>
+    </div>
+    <div class="svg-scroll"><table class="pq-table" id="pq-stats" style="min-width:600px"></table></div>
+    <p style="font-size:12.5px;color:var(--muted);margin:4px 0 0">Đầu hàng đợi ở bên trái: frame bên trái nhất được gửi trước. Hàng trên cùng là hàng đợi ưu tiên cao nhất.</p>
+    <div class="caption" id="pq-cap">Bấm <b>Chạy</b>, rồi <b>+1 lệnh điều khiển</b>. Với 4 hàng đợi, frame điều khiển (PCP 6) vào hàng đợi cao và được gửi ngay khi dây rảnh, vượt cả hàng video đang chờ. Đổi sang <b>1 hàng đợi</b> và thử lại: nó phải xếp sau mọi frame video.</div>
+  </div>
+  <div class="card note tight"><b>Hai giới hạn cần nhớ.</b> (1) Frame đang gửi <b>không bị ngắt</b>: frame điều khiển tới đúng lúc dây đang gửi một frame 1522 byte vẫn phải chờ tới ~123 µs ở 100 Mbps. (2) Strict priority có thể làm hàng đợi thấp "chết đói" khi hàng cao gửi liên tục; trong mô phỏng, hãy bật cả 4 luồng để thấy video bị bỏ (cột "bỏ"). Các chuẩn TSN như 802.1Qbv (lịch theo thời gian) và 802.1Qbu (ngắt frame đang gửi) sinh ra để xử lý những giới hạn này; chúng nằm ngoài phạm vi bài.</div>
+
+  <!-- ============ 5. Q-in-Q ============ -->
+  <h2 id="qinq">5. Q-in-Q (802.1ad), ngắn gọn</h2>
+  <p>Có thể chồng hai tag: tag <b>ngoài</b> (S-tag, TPID <code>0x88A8</code>) của nhà cung cấp mạng, bọc tag <b>trong</b> (C-tag, TPID <code>0x8100</code>) của khách hàng. Nhờ vậy nhà mạng chở VLAN của nhiều khách hàng mà không đụng nhau. Frame dài thêm 8 byte. Bạn có thể thử bằng nút "Thêm tag ngoài" trong bộ dựng frame. Trong xe, Q-in-Q ít gặp hơn nhiều so với một tag 802.1Q. HAL của dự án cũng dự phòng chỗ cho hai tag: <code>ETH_MAX_PACKET_SIZE</code> = 1528 = 14 + 2×4 + 1500 + 4 (xem <code>stm32f4xx_hal_eth.h</code>).</p>
+
+  <!-- ============ 6. STM32 ============ -->
+  <h2 id="stm32">6. VLAN trên STM32F407: phần cứng làm gì</h2>
+  <h3>Thanh ghi MACVLANTR</h3>
+  <table>
+    <tr><th>Bit</th><th>Tên</th><th>Ý nghĩa (theo RM0090 và <code>stm32f407xx.h</code>)</th></tr>
+    <tr><td class="mono">15:0</td><td>VLANTI</td><td>Tag để so sánh với byte 15–16 của frame nhận (tức TCI: PCP, DEI/CFI, VID). Nếu VLANTI bằng 0 (hoặc 12 bit thấp bằng 0 khi VLANTC = 1), MAC không so sánh mà coi <b>mọi</b> frame có Type 0x8100 là frame VLAN. Giá trị sau reset là 0.</td></tr>
+    <tr><td class="mono">16</td><td>VLANTC</td><td>1 = chỉ so sánh 12 bit VID. 0 = so sánh đủ 16 bit (cả PCP và DEI phải khớp).</td></tr>
+  </table>
+  <p>Kết quả so sánh hiện ở bit <b>VLAN</b> (bit 10) của DESC0 trong descriptor Rx (<code>ETH_DMARXDESC_VLAN</code> trong HAL). Bộ giải mã DESC0 ở bài 3 đã có bit này.</p>
+  <div class="card warn"><b>MACVLANTR trên F4 không phải là bộ lọc VLAN.</b> Thanh ghi lọc <code>MACFFR</code> của STM32F407 không có bit "VLAN tag filter enable" như các khối MAC đời mới hơn (trong <code>stm32f407xx.h</code> không có định nghĩa bit nào như vậy). Vì vậy khả năng cao là frame có VID khác vẫn được nhận, chỉ có bit VLAN trong descriptor bằng 0. Đừng tin vào câu này: bài tập 13.5 cho bạn tự đo.</div>
+  <h3>Gửi: không có chèn tag bằng phần cứng</h3>
+  <p>Descriptor Tx của F4 không có trường chứa tag để MAC tự chèn. HAL dùng chung cấu trúc <code>ETH_TxPacketConfig</code> với các dòng STM32 khác nên có trường <code>VlanTag</code>, <code>VlanCtrl</code>, nhưng mở <code>stm32f4xx_hal_eth.c</code> sẽ thấy cờ <code>ETH_TX_PACKETS_FEATURES_VLANTAG</code> chỉ đặt bit <code>ETH_DMATXDESC_VF</code> (bit 7 của TDES0). Theo RM0090, bit này là bit <b>trạng thái</b> "frame vừa gửi là frame VLAN" do DMA ghi lại, không phải lệnh chèn tag. Kết luận: <b>muốn gửi frame có tag, phần mềm phải tự đặt 4 byte tag vào buffer</b>.</p>
+  <h3>Kích thước và checksum</h3>
+  <ul>
+    <li>Buffer Rx của dự án là 1536 byte (<code>ETH_RX_BUF_SIZE</code>, <code>heth.Init.RxBuffLen</code>), đủ chứa frame 1522 byte. Watchdog nhận của MAC (bit WD của MACCR, đang bật) chỉ cắt frame dài quá 2048 byte.</li>
+    <li>Theo RM0090, MAC coi frame có tag dài tới 1522 byte là bình thường; ngưỡng "giant frame" cho frame không tag là 1518. Bài tập 13.6 kiểm tra điều này bằng loopback.</li>
+    <li>Frame thử của bài dùng EtherType <code>0x88B5</code> (IEEE dành cho thử nghiệm cục bộ), không phải IP, nên bộ chèn checksum phần cứng (bật sẵn trong <code>TxConfig</code> của <code>ethernetif.c</code>) để nguyên dữ liệu.</li>
+  </ul>
+  <h3>Loopback trong MAC (MACCR.LM, bit 12)</h3>
+  <p>Khi đặt LM = 1, MAC nối đường gửi vào đường nhận của chính nó ở giao diện MII bên trong. Frame gửi đi đi qua DMA Tx, FIFO Tx, MAC, rồi quay lại MAC nhận, bộ lọc địa chỉ, FIFO Rx, DMA Rx, và hiện ra trong <code>MX_LWIP_Process()</code> như frame từ dây. Một số điểm cần biết:</p>
+  <ul>
+    <li>RM0090 ghi rằng loopback cần có xung clock nhận. Với RMII, cả hai chiều dùng REF_CLK 50 MHz, nên chỉ cần PHY đang cấp REF_CLK (bình thường là có).</li>
+    <li>Trong lúc LM = 1, board <b>không nhận</b> frame từ dây. RM0090 không nói rõ frame có đồng thời ra PHY hay không, nên đừng dựa vào điều đó. Code chỉ bật LM khoảng vài chục ms rồi trả về bình thường; một gói ping có thể mất trong lúc đó.</li>
+    <li>Bộ lọc địa chỉ vẫn hoạt động, nên frame thử gửi tới địa chỉ broadcast để chắc chắn được nhận.</li>
+    <li>Mọi frame lwIP gửi trong khoảng đó (ARP, DHCP...) cũng quay về chính board. Với khoảng thời gian ngắn, điều này vô hại.</li>
+  </ul>
+  <h3>lwIP và VLAN</h3>
+  <p>lwIP 2.1.2 có hỗ trợ VLAN nhưng đang tắt: <code>ETHARP_SUPPORT_VLAN</code> mặc định là 0 trong <code>opt.h</code>, và <code>lwipopts.h</code> không bật. Khi bật, <code>ethernet_input()</code> bỏ qua tag rồi xử lý EtherType bên trong (lọc VID bằng <code>LWIP_HOOK_VLAN_CHECK</code> hoặc <code>ETHARP_VLAN_CHECK</code>), còn <code>ethernet_output()</code> gọi <code>LWIP_HOOK_VLAN_SET</code> để quyết định có chèn tag (giá trị trả về là PCP+VID) hay không. Khi tắt như hiện nay, frame 0x8100 rơi vào nhánh <code>default</code> của <code>ethernet_input()</code> và bị bỏ (đếm vào <code>etharp.proterr</code>). Bài này <b>không</b> sửa <code>lwipopts.h</code>: ta chặn frame trước lwIP bằng hook <code>gnetif.input</code>.</p>
+
+  <!-- ============ 7. Code ============ -->
+  <h2 id="ma-nguon">7. Code của bài: <code>l13_vlan.c</code></h2>
+  <p>Đường nhận: <code>MX_LWIP_Process()</code> → <code>ethernetif_input()</code> → <code>HAL_ETH_ReadData()</code> lấy pbuf → <code>netif-&gt;input(p, netif)</code>. Ta thay <code>gnetif.input</code> bằng hàm của mình, giữ con trỏ cũ để chuyển tiếp frame không có tag:</p>
+<pre><code>static err_t L13_Input(struct pbuf *p, struct netif *inp)
+{
+  <span style="color:#7f8ea8">/* HAL vua doc xong frame nay: DESC0 cua descriptor cuoi van con trong heth */</span>
+  uint32_t hw = (heth.RxDescList.pRxLastRxDesc &amp; ETH_DMARXDESC_VLAN) ? 1U : 0U;
+  const uint8_t *b = p-&gt;payload;
+  uint16_t tpid = (b[12] &lt;&lt; 8) | b[13];
+  if (tpid == 0x8100 || tpid == 0x88A8) {
+    uint16_t tci = (b[14] &lt;&lt; 8) | b[15];
+    l13_last_vid = tci &amp; 0x0FFF;  l13_last_pcp = (tci &gt;&gt; 13) &amp; 7;  ...
+    pbuf_free(p);                 <span style="color:#7f8ea8">/* lwIP cung se bo, nen tu giai phong */</span>
+    return ERR_OK;                <span style="color:#7f8ea8">/* ethernetif_input chi free khi != ERR_OK */</span>
+  }
+  return s_oldInput(p, inp);      <span style="color:#7f8ea8">/* ethernet_input nhu cu */</span>
+}
+
+void L13_Init(void) { s_oldInput = gnetif.input; gnetif.input = L13_Input; }</code></pre>
+  <p>Đường gửi: dựng frame trong một mảng tĩnh, bọc bằng pbuf kiểu <code>PBUF_REF</code> (không tốn heap lwIP, heap mặc định chỉ 1600 byte) rồi gọi <code>gnetif.linkoutput</code>, tức <code>low_level_output()</code> → <code>HAL_ETH_Transmit()</code>. Vì <code>HAL_ETH_Transmit()</code> là bản polling, khi nó return thì DMA đã gửi xong, mảng dùng lại được ngay.</p>
+<pre><code>dst FF:FF:FF:FF:FF:FF | src 00:80:E1:00:00:00 | 81 00 | TCI | 88 B5 | "L13" + so thu tu + du lieu
+                                               └── 4 byte tag: phan mem tu chen ──┘</code></pre>
+  <p>Loopback (<code>l13_cmd = 2</code>) là một máy trạng thái nhỏ, không block vòng lặp chính: bật LM → chờ 2 ms → gửi <code>l13_tx_count</code> frame → chờ tới khi nhận đủ hoặc hết <code>l13_lb_wait_ms</code> → tắt LM, ghi kết quả vào <code>l13_lb_result</code>.</p>
+
+  <!-- ============ 8. AUTOSAR ============ -->
+  <h2 id="autosar">8. Liên hệ AUTOSAR</h2>
+  <p>Trong AUTOSAR Classic, VLAN thuộc về <b>EthIf</b> (bài 10). Ý tưởng: một controller vật lý (Eth Driver) được chia thành nhiều <b>controller EthIf</b>, mỗi cái gắn với một VLAN. Tầng trên (TcpIp, SoAd...) chỉ thấy các controller riêng biệt, không biết gì về tag.</p>
+  <table>
+    <tr><th>Phần</th><th>Vai trò với VLAN</th></tr>
+    <tr><td>Cấu hình <code>EthIfController</code></td><td>Mỗi controller EthIf tham chiếu tới một controller vật lý và có tham số tùy chọn <code>EthIfVlanId</code>. Không cấu hình VID thì controller đó gửi/nhận frame không tag. Tên container và tham chiếu chính xác thay đổi theo phiên bản AUTOSAR; hãy xem SWS EthIf của phiên bản bạn dùng.</td></tr>
+    <tr><td><code>EthIf_GetVlanId(CtrlIdx, &amp;VlanId)</code></td><td>Trả về VID đã cấu hình cho controller EthIf.</td></tr>
+    <tr><td><code>EthIf_ProvideTxBuffer(CtrlIdx, FrameType, Priority, ...)</code></td><td>Với controller có VLAN, EthIf xin buffer của Eth Driver dài hơn 4 byte, tự ghi TPID 0x8100 và TCI (VID từ cấu hình, PCP lấy từ <code>Priority</code>), rồi trả cho tầng trên con trỏ nằm sau tag. Đây chính là việc <code>BuildFrame()</code> của bài làm bằng tay.</td></tr>
+    <tr><td><code>EthIf_RxIndication(...)</code></td><td>Eth Driver báo frame có FrameType 0x8100: EthIf đọc VID, tìm controller EthIf có VID đó, gỡ tag, rồi chuyển lên tầng trên với EtherType bên trong. VID không có trong cấu hình thì bỏ. Tương ứng với <code>L13_Input()</code>.</td></tr>
+    <tr><td><code>Eth_ProvideTxBuffer(CtrlIdx, Priority, ...)</code></td><td>Tham số <code>Priority</code> cho phép driver chọn hàng đợi gửi nếu phần cứng có nhiều hàng đợi. STM32F407 chỉ có một hàng đợi DMA Tx, nên ở đây PCP chỉ có tác dụng tại switch.</td></tr>
+    <tr><td>TcpIp, SoAd</td><td>Mỗi controller EthIf có thể có địa chỉ IP riêng (TcpIp cấu hình theo controller EthIf). Một ECU trên trunk vì vậy có thể có một IP trong VLAN ADAS và một IP khác trong VLAN chẩn đoán.</td></tr>
+  </table>
+  <div class="card note tight">Nếu ECU chứa luôn switch (thường gặp ở gateway), cấu hình cổng access/trunk và bảng PCP → hàng đợi thuộc module <b>EthSwt</b> (Ethernet Switch Driver), không phải EthIf. Bài này không đi sâu vào EthSwt.</div>
+
+  <!-- ============ 9. Bai tap ============ -->
+  <h2 id="bai-tap">9. Bài tập trên mạch</h2>
+  <p>Đánh dấu các mục khi làm xong. Tiến độ được lưu trong trình duyệt và hiện trên trang lộ trình.</p>
+  <div class="card note tight">Đặt <code>LESSON_ID 13</code> trong <code>App/lesson_select.h</code>. Code nằm ở <code>App/Lessons/L13_Vlan/l13_vlan.c</code>. Thêm vào Live Expressions: <code>l13_rx_total</code>, <code>l13_rx_tagged</code>, <code>l13_rx_hwflag</code>, <code>l13_rx_own</code>, <code>l13_last_tci</code> (Hex), <code>l13_last_vid</code>, <code>l13_last_pcp</code>, <code>l13_last_len</code>, <code>l13_last_hwflag</code>, <code>l13_tx_tci</code> (Hex), <code>l13_lb_result</code>, <code>l13_macvlantr</code> (Hex), <code>l13_cmd</code>. Ra lệnh bằng cách ghi số vào <code>l13_cmd</code>.</div>
+  <table>
+    <tr><th><code>l13_cmd</code></th><th>Việc làm</th></tr>
+    <tr><td class="mono">1</td><td>Gửi <code>l13_tx_count</code> frame có tag (VID <code>l13_tx_vid</code>, PCP <code>l13_tx_pcp</code>, DEI <code>l13_tx_dei</code>) ra cáp</td></tr>
+    <tr><td class="mono">2</td><td>Thử loopback: bật MACCR.LM, gửi frame có tag, đếm frame quay về, tắt LM. Kết quả ở <code>l13_lb_result</code> (1 = đạt, 2 = không đạt)</td></tr>
+    <tr><td class="mono">3</td><td>Ghi <code>MACVLANTR</code> = <code>l13_vlantr_vid</code>, thêm bit VLANTC nếu <code>l13_vlantr_12bit</code> = 1</td></tr>
+    <tr><td class="mono">4</td><td>Xóa mọi bộ đếm</td></tr>
+    <tr><td class="mono">5</td><td>Gửi 1 frame không tag (0x88B5) ra cáp</td></tr>
+  </table>
+
+  <div class="card exercise">
+    <h3 data-num="13.1">Hook đã chạy, mạng nhà không có tag</h3>
+    <p>Nạp code, chờ DHCP xong, chạy <code>ping -n 10 192.168.0.110</code>.</p>
+    <label class="check"><input type="checkbox" id="e131a"><span>Ping vẫn trả lời bình thường (hook chuyển tiếp frame không tag cho lwIP), <code>l13_rx_total</code> tăng</span></label>
+    <label class="check"><input type="checkbox" id="e131b"><span><code>l13_rx_tagged = 0</code> và <code>l13_macvlantr = 0x00000000</code> (giá trị sau reset)</span></label>
+    <details><summary>Câu hỏi: nếu quên gọi <code>s_oldInput()</code> cho frame không tag thì sao?</summary><p>lwIP không bao giờ thấy frame nào: ARP không được trả lời, DHCP không gia hạn, ping thất bại. Đồng thời pbuf không được giải phóng (nếu hàm vẫn trả ERR_OK) nên RX_POOL cạn sau 12 frame, đúng lỗi rò pbuf ở bài 3.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="13.2">Loopback lần đầu (chưa làm TODO)</h3>
+    <p>Ghi <code>l13_cmd = 2</code>. Hàm <code>MakeTci()</code> vẫn đang trả về 0.</p>
+    <label class="check"><input type="checkbox" id="e132a"><span><code>l13_lb_result = 1</code>, <code>l13_rx_own</code> tăng 1, <code>l13_rx_tagged</code> tăng 1</span></label>
+    <label class="check"><input type="checkbox" id="e132b"><span><code>l13_last_tci = 0x0000</code>: frame quay về là loại gì theo bảng VID ở mục 2?</span></label>
+    <details><summary>Đáp án</summary><p>TCI = 0 nghĩa là PCP 0, VID 0: đó là một <b>priority-tagged frame</b>, có tag nhưng không thuộc VLAN nào. Bài tiếp theo sẽ sửa <code>MakeTci()</code> để tag mang đúng VID 100 và PCP 5.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="13.3">Gửi frame có tag ra cáp</h3>
+    <p>Ghi <code>l13_cmd = 1</code> vài lần, rồi <code>l13_cmd = 5</code>. Xem <code>l13_tx_ok</code> và <code>l13_tx_err</code>.</p>
+    <label class="check"><input type="checkbox" id="e133a"><span><code>l13_tx_ok</code> tăng, <code>l13_tx_err = 0</code>: DMA đã gửi frame ra PHY</span></label>
+    <label class="check"><input type="checkbox" id="e133b"><span>Hiểu vì sao <code>l13_rx_own</code> <b>không</b> tăng khi gửi ra cáp (khác với loopback)</span></label>
+    <details><summary>Giải thích và cách xem trên PC (tùy chọn)</summary><p>Switch không bao giờ gửi frame ngược về cổng nó vừa đi vào, nên board không nhận lại frame của mình. Nếu muốn xem trên PC, có thể cài Wireshark (cần Npcap) và lọc <code>eth.type == 0x8100 || eth.type == 0x88b5</code>. Như đã nói ở mục 3, driver card mạng Windows có thể gỡ tag hoặc bỏ frame có tag, nên việc không thấy tag trên PC không có nghĩa là board gửi sai. Một máy Linux (hoặc Raspberry Pi) cắm cùng switch thường cho thấy tag rõ hơn, ví dụ với <code>tcpdump -e -i eth0 vlan</code>.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="13.4">Tự ghép TCI</h3>
+    <p>Viết hàm <code>MakeTci()</code> trong <code>l13_vlan.c</code> (khối <code>TODO</code>). Nạp lại, ghi <code>l13_cmd = 4</code> rồi <code>l13_cmd = 2</code>.</p>
+    <label class="check"><input type="checkbox" id="e134a"><span><code>l13_tx_tci = 0xA064</code> và <code>l13_last_tci = 0xA064</code>, <code>l13_last_vid = 100</code>, <code>l13_last_pcp = 5</code></span></label>
+    <label class="check"><input type="checkbox" id="e134b"><span>Đổi <code>l13_tx_vid = 4095</code>, <code>l13_tx_pcp = 7</code>, <code>l13_tx_dei = 1</code> rồi chạy lại. Tự tính TCI trước (dùng bộ mã hóa ở mục 2 để kiểm tra), và đọc <code>l13_vid_tab[]</code>, <code>l13_pcp_cnt[]</code></span></label>
+    <details><summary>Lời giải (chỉ mở khi đã tự thử)</summary>
+<pre><code>static uint16_t MakeTci(uint32_t pcp, uint32_t dei, uint32_t vid)
+{
+  return (uint16_t)(((pcp &amp; 0x7U) &lt;&lt; 13) |
+                    ((dei &amp; 0x1U) &lt;&lt; 12) |
+                     (vid &amp; 0xFFFU));
+}</code></pre>
+      <p>PCP 7, DEI 1, VID 4095 cho <code>0xFFFF</code>. Phần cứng không cấm, nhưng VID 4095 là giá trị dự trữ: switch thật sẽ bỏ frame này. Mặt nạ quan trọng: nếu ai đó đặt <code>l13_tx_vid = 5000</code> mà không cắt bằng <code>0xFFF</code>, bit thừa sẽ tràn sang DEI và PCP.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="13.5">MACVLANTR và bit VLAN trong descriptor</h3>
+    <p>Sau khi làm xong 13.4. Mỗi bước: ghi <code>l13_cmd = 4</code>, chỉnh biến, rồi <code>l13_cmd = 2</code>, và ghi lại <code>l13_lb_result</code>, <code>l13_last_hwflag</code>.</p>
+    <ol>
+      <li>MACVLANTR = 0 (mặc định), gửi VID 100.</li>
+      <li><code>l13_vlantr_vid = 100</code>, <code>l13_vlantr_12bit = 1</code>, ghi <code>l13_cmd = 3</code>. Gửi VID 100, rồi gửi VID 200.</li>
+      <li><code>l13_vlantr_vid = 0xA064</code>, <code>l13_vlantr_12bit = 0</code> (so sánh 16 bit), <code>l13_cmd = 3</code>. Gửi VID 100 với PCP 5, rồi VID 100 với PCP 3.</li>
+    </ol>
+    <label class="check"><input type="checkbox" id="e135a"><span>Bước 1: <code>l13_last_hwflag = 1</code> (VLANTI = 0 nên mọi frame 0x8100 đều là frame VLAN)</span></label>
+    <label class="check"><input type="checkbox" id="e135b"><span>Bước 2 và 3: ghi lại trường hợp nào có <code>hwflag = 0</code>, và frame đó có còn tới được phần mềm không (<code>l13_lb_result</code>)</span></label>
+    <details><summary>Kết quả dự đoán (đối chiếu với số đo của bạn)</summary><p>Dự đoán: VID 200 ở bước 2 và PCP 3 ở bước 3 cho <code>hwflag = 0</code>, vì tag không khớp VLANTI. Ở bước 3, PCP là một phần của 16 bit được so sánh nên đổi PCP cũng làm mất khớp. Do F4 không có bit bật lọc VLAN trong MACFFR, dự đoán là frame vẫn được nhận (<code>l13_lb_result = 1</code>). Nếu số đo của bạn khác, số đo đúng; hãy ghi lại. Cuối bài, đặt <code>l13_vlantr_vid = 0</code>, <code>l13_cmd = 3</code> để trả về như cũ.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="13.6">Frame 1522 byte</h3>
+    <p>Đặt <code>l13_tx_payload = 1500</code>, chạy loopback. Frame trên dây = 18 + 1500 + 4 FCS = 1522 byte.</p>
+    <label class="check"><input type="checkbox" id="e136a"><span><code>l13_lb_result = 1</code> và <code>l13_last_len = 1518</code>. Dự đoán là 1518 vì HAL bật bit CSTF (bit 25 của MACCR, xem <code>l13_maccr</code>): MAC bỏ 4 byte FCS của frame có Type &gt; 0x0600 trước khi chép vào RAM. Nếu bạn đo được 1522, FCS vẫn còn trong buffer; hãy ghi lại</span></label>
+    <label class="check"><input type="checkbox" id="e136b"><span>Đặt lại <code>l13_tx_payload = 46</code>: <code>l13_last_len</code> bằng bao nhiêu, và vì sao 46 là số nhỏ nhất?</span></label>
+    <details><summary>Đáp án</summary><p><code>l13_last_len = 64</code> (nếu FCS bị bỏ như ở trên). 18 byte header (có tag) + 46 byte = 64 byte trước FCS, tức frame 68 byte trên dây. Không có tag thì cần 14 + 46 = 60 byte (+4 FCS = 64, frame nhỏ nhất). Chuẩn 802.1Q cho phép frame có tag ngắn hơn (42 byte dữ liệu vẫn đủ 64 byte), nhưng code giữ 46 cho đơn giản: gỡ tag ra thì frame vẫn đủ dài mà không cần padding.</p></details>
+  </div>
+
+  <!-- ============ 10. Trac nghiem ============ -->
+  <h2 id="trac-nghiem">10. Tự kiểm tra</h2>
+  <div class="card quiz" id="quiz"></div>
+
+  <footer>Bài trước: <a href="lesson17-ethswt.html">Bài 17 · EthSwt (cuối phần B)</a> · Bài sau: <a href="lesson14-someip.html">Bài 14 · SOME/IP và SOME/IP-SD</a> · <a href="index.html">Về lộ trình</a></footer>
+</main>
+</div>
+
+<script src="assets/common.js?v=3"></script>
+<script>
+const $ = s => document.querySelector(s);
+
+/* Trang thai TCI dung chung giua bo dung frame va bo ma hoa TCI */
+const TCI = { pcp: 5, dei: 0, vid: 100 };
+const tciVal = () => ((TCI.pcp & 7) << 13) | ((TCI.dei & 1) << 12) | (TCI.vid & 0xFFF);
+let onTciChange = () => {};
+
+/* =========================================================
+   1. Bo dung frame
+   ========================================================= */
+(() => {
+  const CRC_T = (() => { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t.push(c >>> 0); } return t; })();
+  const crc32 = arr => { let c = 0xFFFFFFFF; for (const b of arr) c = CRC_T[(c ^ b) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  const DST = [0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF], SRC = [0x00, 0x80, 0xE1, 0x00, 0x00, 0x00];
+  const ARP = [0x00, 0x01, 0x08, 0x00, 0x06, 0x04, 0x00, 0x01, ...SRC, 0xC0, 0xA8, 0x00, 0x6E, 0, 0, 0, 0, 0, 0, 0xC0, 0xA8, 0x00, 0x01];
+  const SVID = 300;
+  let tags = [];          /* tu ngoai vao trong: 'S' (0x88A8) va/hoac 'C' (0x8100) */
+  let lastFcs = null, busy = false;
+
+  function build() {
+    const out = [];   /* {k: key, v: byte, cls} */
+    DST.forEach((v, i) => out.push({ k: 'd' + i, v, cls: 'f-dst' }));
+    SRC.forEach((v, i) => out.push({ k: 's' + i, v, cls: 'f-src' }));
+    for (const t of tags) {
+      if (t === 'S') {
+        const tci = (0 << 13) | SVID;
+        [0x88, 0xA8].forEach((v, i) => out.push({ k: 'S' + i, v, cls: 'f-stp' }));
+        [tci >> 8, tci & 0xFF].forEach((v, i) => out.push({ k: 'S' + (i + 2), v, cls: 'f-sci' }));
+      } else {
+        const tci = tciVal();
+        [0x81, 0x00].forEach((v, i) => out.push({ k: 'C' + i, v, cls: 'f-tpid' }));
+        [tci >> 8, tci & 0xFF].forEach((v, i) => out.push({ k: 'C' + (i + 2), v, cls: 'f-tci' }));
+      }
+    }
+    [0x08, 0x06].forEach((v, i) => out.push({ k: 't' + i, v, cls: 'f-type' }));
+    ARP.forEach((v, i) => out.push({ k: 'a' + i, v, cls: 'f-pl' }));
+    for (let i = 0; i < 18; i++) out.push({ k: 'p' + i, v: 0, cls: 'f-pad' });
+    const fcs = crc32(out.map(o => o.v));
+    [fcs & 0xFF, (fcs >>> 8) & 0xFF, (fcs >>> 16) & 0xFF, fcs >>> 24].forEach((v, i) => out.push({ k: 'f' + i, v, cls: 'f-fcs' }));
+    return { out, fcs };
+  }
+
+  function render(animate) {
+    const box = $('#fb-bytes');
+    const old = {};
+    if (animate) box.querySelectorAll('.byte').forEach(el => { old[el.dataset.k] = el.getBoundingClientRect(); });
+    const { out, fcs } = build();
+    box.innerHTML = out.map((o, i) => `<div class="byte ${o.cls}" data-k="${o.k}">${o.v.toString(16).toUpperCase().padStart(2, '0')}<small>${i}</small></div>`).join('');
+    const fcsChanged = lastFcs !== null && lastFcs !== fcs;
+    lastFcs = fcs;
+    if (animate) {
+      box.querySelectorAll('.byte').forEach(el => {
+        const o = old[el.dataset.k];
+        if (!o) { el.classList.add('pop'); return; }
+        const n = el.getBoundingClientRect();
+        const dx = o.left - n.left, dy = o.top - n.top;
+        if (dx || dy) {
+          el.style.transition = 'none';
+          el.style.transform = `translate(${dx}px, ${dy}px)`;
+          requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = 'transform .7s ease'; el.style.transform = ''; }));
+        }
+      });
+    }
+    if (fcsChanged) box.querySelectorAll('[data-k^="f"]').forEach(el => el.classList.add('chg'));
+    /* thong ke */
+    const len = out.length;
+    $('#fb-len').textContent = `${len} byte` + (len > 64 ? ` (+${len - 64})` : '');
+    const b12 = (out[12].v << 8) | out[13].v;
+    const NAME = { 0x0806: 'ARP', 0x8100: 'tag 802.1Q', 0x88A8: 'tag 802.1ad' };
+    $('#fb-b12').textContent = `${hex(b12)} (${NAME[b12]})`;
+    $('#fb-toff').textContent = String(12 + 4 * tags.length);
+    $('#fb-fcs').textContent = hex(fcs, 8);
+  }
+
+  async function addTag(kind) {
+    if (busy) return;
+    if (kind === 'C' && tags.includes('C')) { $('#fb-cap').innerHTML = 'Frame đã có tag 802.1Q. Thử <b>Thêm tag ngoài</b> để có Q-in-Q, hoặc gỡ tag.'; return; }
+    if (kind === 'S' && tags.includes('S')) { $('#fb-cap').innerHTML = 'Mô phỏng chỉ cho tối đa một tag ngoài.'; return; }
+    if (kind === 'S' && !tags.includes('C')) { $('#fb-cap').innerHTML = 'Thường tag ngoài 802.1ad bọc một tag 802.1Q có sẵn. Hãy chèn tag 802.1Q trước.'; return; }
+    tags = kind === 'S' ? ['S', ...tags] : [...tags, 'C'];
+    render(true);
+    if (kind === 'C') {
+      $('#fb-cap').innerHTML = `Chèn 4 byte <b>81 00 ${hex(tciVal()).slice(2, 4)} ${hex(tciVal()).slice(4)}</b> ở offset 12. Mọi byte từ EtherType trở đi dịch sang phải 4 ô; EtherType thật (08 06) giờ ở offset 16. Frame dài 68 byte. <b>FCS phải tính lại</b> (4 ô đỏ nhấp nháy) vì nội dung đã đổi. Padding giữ nguyên, nên frame 64 → 68.`;
+    } else {
+      $('#fb-cap').innerHTML = `Tag ngoài <b>88 A8</b> + S-TCI (VID ${SVID}) chèn trước tag 802.1Q. Switch của nhà cung cấp chỉ nhìn tag ngoài; tag trong của khách hàng đi nguyên vẹn. Frame dài thêm 8 byte so với ban đầu.`;
+    }
+  }
+  async function delTag() {
+    if (busy || !tags.length) { if (!tags.length) $('#fb-cap').innerHTML = 'Frame không có tag nào để gỡ.'; return; }
+    busy = true;
+    const kind = tags[0];
+    $('#fb-bytes').querySelectorAll(`[data-k^="${kind}"]`).forEach(el => el.classList.add('leave'));
+    await sleep(380);
+    tags = tags.slice(1);
+    render(true);
+    busy = false;
+    $('#fb-cap').innerHTML = kind === 'S'
+      ? 'Gỡ tag ngoài: còn lại frame 802.1Q bình thường, như khi frame ra khỏi mạng nhà cung cấp.'
+      : 'Gỡ tag: các byte phía sau dịch ngược về trái 4 ô, EtherType quay về offset 12, FCS tính lại. Đây là việc switch làm khi gửi frame ra một cổng access.';
+  }
+  $('#fb-add').onclick = () => addTag('C');
+  $('#fb-outer').onclick = () => addTag('S');
+  $('#fb-del').onclick = delTag;
+  onTciChange = () => { if (tags.includes('C')) render(false); };
+  render(false);
+})();
+
+/* =========================================================
+   1b. Ma hoa / giai ma TCI
+   ========================================================= */
+(() => {
+  const PCPN = ['0 · BE best effort', '1 · BK background', '2 · EE', '3 · CA', '4 · VI video', '5 · VO voice', '6 · IC', '7 · NC'];
+  $('#tc-pcp').innerHTML = PCPN.map((n, i) => `<option value="${i}">${n}</option>`).join('');
+  function sync(from) {
+    if (from !== 'hex') $('#tc-hex').value = hex(tciVal());
+    if (from !== 'fields') { $('#tc-pcp').value = TCI.pcp; $('#tc-dei').checked = !!TCI.dei; $('#tc-vid').value = TCI.vid; }
+    const v = tciVal();
+    const bits = $('#tc-bits');
+    bits.style.gridTemplateColumns = 'repeat(16, 1fr)';
+    bits.innerHTML = '';
+    for (let b = 15; b >= 0; b--) {
+      const d = document.createElement('div');
+      const g = b >= 13 ? 'g-pcp' : b === 12 ? 'g-dei' : 'g-vid';
+      d.className = `bit ${g}` + ((v >> b) & 1 ? ' on' : '');
+      d.innerHTML = `${(v >> b) & 1}<small>${b}</small>`;
+      d.onclick = () => { setFromTci(v ^ (1 << b)); sync(); };
+      bits.appendChild(d);
+    }
+    let note = `TCI = ${hex(v)} = ${bin(v >> 13, 3)} ${bin((v >> 12) & 1, 1)} ${bin(v & 0xFFF, 12)} → PCP ${TCI.pcp}, DEI ${TCI.dei}, VID ${TCI.vid}.`;
+    if (TCI.vid === 0) note += ' <b>VID 0: priority tag</b>, frame không thuộc VLAN nào, tag chỉ mang PCP.';
+    else if (TCI.vid === 4095) note += ' <b>VID 4095 là giá trị dự trữ</b>, switch sẽ bỏ frame.';
+    else if (TCI.vid === 1) note += ' VID 1 thường là VLAN mặc định của switch.';
+    if (TCI.dei) note += ' DEI = 1: frame được phép bị bỏ trước khi mạng nghẽn.';
+    $('#tc-cap').innerHTML = note;
+    onTciChange();
+  }
+  function setFromTci(v) { v &= 0xFFFF; TCI.pcp = v >> 13; TCI.dei = (v >> 12) & 1; TCI.vid = v & 0xFFF; }
+  $('#tc-pcp').onchange = () => { TCI.pcp = +$('#tc-pcp').value; sync('fields'); };
+  $('#tc-dei').onchange = () => { TCI.dei = $('#tc-dei').checked ? 1 : 0; sync('fields'); };
+  $('#tc-vid').oninput = () => {
+    let n = parseInt($('#tc-vid').value, 10);
+    if (isNaN(n)) return;
+    n = Math.max(0, Math.min(4095, n));
+    TCI.vid = n; sync('fields');
+  };
+  $('#tc-hex').oninput = () => {
+    const s = $('#tc-hex').value.trim();
+    if (!/^(0x)?[0-9a-f]{1,4}$/i.test(s)) return;
+    setFromTci(parseInt(s, 16)); sync('hex');
+  };
+  sync();
+})();
+
+/* =========================================================
+   2. Mo phong switch
+   ========================================================= */
+(() => {
+  const VLANS = [1, 10, 20, 30, 99];
+  const VNAME = { 1: 'mặc định', 10: 'Infotainment', 20: 'ADAS', 30: 'Thân xe', 99: 'Chẩn đoán' };
+  const VCOL = { 1: '#95a1b8', 10: '#4fb3ff', 20: '#ff6b7a', 30: '#4cd69a', 99: '#ffb84d' };
+  const NAMES = ['Head unit', 'Màn hình sau', 'Camera trước', 'ECU ADAS', 'Cổng chẩn đoán', 'Trunk → gateway'];
+  const POS = [[30, 30], [30, 150], [30, 270], [560, 30], [560, 150], [560, 270]];   /* goc trai tren, rong 170 cao 60 */
+  const PW = 170, PH = 60, SW = { x: 300, y: 100, w: 160, h: 160 };
+  let ports;
+  function presetCar() {
+    ports = [
+      { mode: 'access', pvid: 10, allow: [] }, { mode: 'access', pvid: 10, allow: [] },
+      { mode: 'access', pvid: 20, allow: [] }, { mode: 'access', pvid: 20, allow: [] },
+      { mode: 'access', pvid: 99, allow: [] }, { mode: 'trunk', pvid: 1, allow: [10, 20, 99] },
+    ];
+  }
+  function presetFlat() { ports = NAMES.map(() => ({ mode: 'access', pvid: 1, allow: [] })); }
+  const edge = i => { const [x, y] = POS[i]; return i < 3 ? [x + PW, y + PH / 2] : [x, y + PH / 2]; };
+  const swEdge = i => { const [, y] = edge(i); const yy = Math.max(SW.y + 14, Math.min(SW.y + SW.h - 14, y)); return i < 3 ? [SW.x, yy] : [SW.x + SW.w, yy]; };
+  const portLabel = p => p.mode === 'access' ? `access · VLAN ${p.pvid}` : `trunk · ${p.allow.length ? p.allow.join(', ') : '(trống)'}`;
+  const portColor = p => p.mode === 'access' ? VCOL[p.pvid] : '#b48cff';
+
+  const svg = $('#sw-svg');
+  let pkLayer;
+  function drawSvg() {
+    svg.innerHTML = '';
+    svg.appendChild(svgEl('rect', { x: SW.x, y: SW.y, width: SW.w, height: SW.h, rx: 14, fill: '#1d2638', stroke: '#4fb3ff', 'stroke-width': 2 }));
+    svg.appendChild(svgEl('text', { x: SW.x + SW.w / 2, y: SW.y + SW.h / 2 - 6, 'text-anchor': 'middle', fill: '#e4e9f3', 'font-size': 15, 'font-weight': 700 }, 'Switch'));
+    svg.appendChild(svgEl('text', { x: SW.x + SW.w / 2, y: SW.y + SW.h / 2 + 14, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 11.5 }, 'có hỗ trợ VLAN'));
+    ports.forEach((p, i) => {
+      const [x, y] = POS[i];
+      const [ex, ey] = edge(i), [sx, sy] = swEdge(i);
+      svg.appendChild(svgEl('line', { x1: ex, y1: ey, x2: sx, y2: sy, stroke: '#2b3750', 'stroke-width': 3 }));
+      const g = svgEl('g', { class: 'port', id: 'swp' + i });
+      g.appendChild(svgEl('rect', { x, y, width: PW, height: PH, rx: 9, fill: '#161d2b', stroke: portColor(p), 'stroke-width': 2 }));
+      g.appendChild(svgEl('text', { x: x + 10, y: y + 20, fill: '#e4e9f3', 'font-size': 13, 'font-weight': 600 }, `P${i + 1} · ${NAMES[i]}`));
+      g.appendChild(svgEl('text', { x: x + 10, y: y + 38, fill: portColor(p), 'font-size': 11.5 }, portLabel(p)));
+      g.appendChild(svgEl('text', { x: x + 10, y: y + 53, fill: '#95a1b8', 'font-size': 11, id: 'swr' + i }, ''));
+      svg.appendChild(g);
+    });
+    pkLayer = svgEl('g', {});
+    svg.appendChild(pkLayer);
+  }
+  function drawCfg() {
+    const rows = ports.map((p, i) => `<tr><td>P${i + 1} · ${NAMES[i]}</td>
+      <td><select data-i="${i}" data-f="mode"><option value="access"${p.mode === 'access' ? ' selected' : ''}>access</option><option value="trunk"${p.mode === 'trunk' ? ' selected' : ''}>trunk</option></select></td>
+      <td><select data-i="${i}" data-f="pvid"${p.mode === 'trunk' ? ' disabled' : ''}>${VLANS.map(v => `<option value="${v}"${p.pvid === v ? ' selected' : ''}>${v} · ${VNAME[v]}</option>`).join('')}</select></td>
+      <td>${VLANS.map(v => `<label><input type="checkbox" data-i="${i}" data-v="${v}"${p.allow.includes(v) ? ' checked' : ''}${p.mode === 'access' ? ' disabled' : ''}> ${v}</label>`).join('')}</td></tr>`).join('');
+    $('#sw-cfg').innerHTML = `<tr><th>Cổng</th><th>Chế độ</th><th>VLAN (access)</th><th>VLAN cho phép (trunk)</th></tr>${rows}`;
+    $('#sw-cfg').querySelectorAll('select').forEach(s => s.onchange = () => {
+      const p = ports[+s.dataset.i];
+      if (s.dataset.f === 'mode') { p.mode = s.value; if (p.mode === 'trunk' && !p.allow.length) p.allow = [p.pvid]; }
+      else p.pvid = +s.value;
+      refresh();
+    });
+    $('#sw-cfg').querySelectorAll('input[type=checkbox]').forEach(c => c.onchange = () => {
+      const p = ports[+c.dataset.i], v = +c.dataset.v;
+      p.allow = c.checked ? [...new Set([...p.allow, v])].sort((a, b) => a - b) : p.allow.filter(x => x !== v);
+      refresh();
+    });
+  }
+  function drawSend() {
+    const cur = $('#sw-src').value;
+    $('#sw-src').innerHTML = ports.map((p, i) => `<option value="${i}">P${i + 1} · ${NAMES[i]} (${p.mode})</option>`).join('');
+    if (cur !== '') $('#sw-src').value = cur;
+    const src = ports[+$('#sw-src').value];
+    const curV = $('#sw-vid').value;
+    $('#sw-vid').innerHTML = VLANS.map(v => `<option value="${v}">${v} · ${VNAME[v]}</option>`).join('');
+    if (curV !== '') $('#sw-vid').value = curV;
+    $('#sw-vid').disabled = src.mode !== 'trunk';
+  }
+  function refresh() { drawSvg(); drawCfg(); drawSend(); }
+
+  function tween(g, x1, y1, x2, y2, ms) {
+    return new Promise(res => {
+      const t0 = performance.now();
+      const step = now => {
+        const k = Math.min(1, (now - t0) / ms), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+        g.setAttribute('transform', `translate(${x1 + (x2 - x1) * e}, ${y1 + (y2 - y1) * e})`);
+        k < 1 ? requestAnimationFrame(step) : res();
+      };
+      requestAnimationFrame(step);
+    });
+  }
+  function packet(vid, tagged) {
+    const g = svgEl('g', {});
+    g.appendChild(svgEl('rect', { x: -30, y: -11, width: 60, height: 22, rx: 6, fill: VCOL[vid] || '#95a1b8', stroke: tagged ? '#fff' : 'none', 'stroke-width': tagged ? 2 : 0, 'stroke-dasharray': tagged ? '' : '' }));
+    g.appendChild(svgEl('text', { x: 0, y: 4, 'text-anchor': 'middle', fill: '#0b101a', 'font-size': 11, 'font-weight': 700 }, tagged ? `tag ${vid}` : 'no tag'));
+    pkLayer.appendChild(g);
+    return g;
+  }
+  function setResult(i, text, color) {
+    const t = $('#swr' + i); if (t) { t.textContent = text; t.setAttribute('fill', color); }
+    const r = svg.querySelector(`#swp${i} rect`); if (r && color !== '#95a1b8') r.setAttribute('fill', color === '#4cd69a' ? '#13301f' : '#3a1d24');
+  }
+
+  let busy = false;
+  async function send() {
+    if (busy) return;
+    busy = true;
+    drawSvg();
+    const si = +$('#sw-src').value, sp = ports[si];
+    const tagged = sp.mode === 'trunk';
+    const vid = tagged ? +$('#sw-vid').value : sp.pvid;
+    const [ex, ey] = edge(si), [sx, sy] = swEdge(si);
+    const cx = SW.x + SW.w / 2, cy = SW.y + SW.h / 2;
+    setResult(si, 'nguồn', '#ffb84d');
+    let pk = packet(vid, tagged);
+    await tween(pk, ex, ey, sx, sy, 650);
+    if (tagged && !sp.allow.includes(vid)) {
+      await tween(pk, sx, sy, (sx + cx) / 2, cy, 300);
+      pk.remove();
+      $('#sw-cap').innerHTML = `Frame có tag VID ${vid} vào cổng trunk P${si + 1}, nhưng VLAN ${vid} không nằm trong danh sách cho phép (${sp.allow.join(', ') || 'trống'}). Switch <b>bỏ frame ngay ở cổng vào</b> (ingress filtering).`;
+      busy = false; return;
+    }
+    await tween(pk, sx, sy, cx, cy, 350);
+    pk.remove();
+    const jobs = [], got = [], miss = [];
+    ports.forEach((p, i) => {
+      if (i === si) return;
+      const ok = p.mode === 'access' ? p.pvid === vid : p.allow.includes(vid);
+      if (!ok) { miss.push(i); setResult(i, '✕ không thuộc VLAN ' + vid, '#95a1b8'); return; }
+      const outTag = p.mode === 'trunk';
+      got.push(`P${i + 1} (${outTag ? 'có tag ' + vid : 'không tag'})`);
+      const [ox, oy] = swEdge(i), [px, py] = edge(i);
+      const g = packet(vid, outTag);
+      jobs.push((async () => {
+        await tween(g, cx, cy, ox, oy, 350);
+        await tween(g, ox, oy, px, py, 650);
+        g.remove();
+        setResult(i, outTag ? `✓ nhận, có tag VID ${vid}` : '✓ nhận, đã gỡ tag', '#4cd69a');
+      })());
+    });
+    await Promise.all(jobs);
+    const how = tagged ? `Frame vào từ trunk P${si + 1} với tag VID ${vid}.` : `P${si + 1} là cổng access VLAN ${vid}: thiết bị gửi frame thường, switch gán VID ${vid} bên trong.`;
+    $('#sw-cap').innerHTML = `${how} Switch chỉ chuyển broadcast tới các cổng thuộc VLAN ${vid}: ${got.length ? got.join(', ') : '<b>không cổng nào</b>'}. ` +
+      (miss.length ? `Các cổng ${miss.map(i => 'P' + (i + 1)).join(', ')} không thấy frame này. ` : '') +
+      'Cổng access luôn nhận frame không tag; cổng trunk nhận frame có tag để bên kia biết VLAN.';
+    busy = false;
+  }
+  $('#sw-src').onchange = drawSend;
+  $('#sw-send').onclick = send;
+  $('#sw-preset-car').onclick = () => { if (busy) return; presetCar(); refresh(); $('#sw-cap').innerHTML = 'Cấu hình xe mẫu: infotainment VLAN 10, ADAS VLAN 20, chẩn đoán VLAN 99, cổng P6 là trunk mang 10, 20, 99 tới gateway. VLAN 30 chưa dùng: thử thêm nó cho một cổng.'; };
+  $('#sw-preset-flat').onclick = () => { if (busy) return; presetFlat(); refresh(); $('#sw-cap').innerHTML = 'Mọi cổng access VLAN 1: giống switch không quản lý, mọi broadcast tới tất cả. Head unit và ECU ADAS giờ cùng một mạng.'; };
+  presetCar();
+  refresh();
+})();
+
+/* =========================================================
+   3. Hang doi uu tien
+   ========================================================= */
+(() => {
+  const MAP = { 1: [0, 0, 0, 0, 0, 0, 0, 0], 2: [0, 0, 0, 0, 1, 1, 1, 1], 4: [1, 0, 0, 1, 2, 2, 3, 3], 8: [1, 0, 2, 3, 4, 5, 6, 7] };
+  const FLOWS = [
+    { id: 'vid', name: 'Video giải trí', pcp: 0, size: 1518, iv: 140, col: '#4fb3ff', on: true },
+    { id: 'bg', name: 'Tải cập nhật', pcp: 1, size: 1518, iv: 420, col: '#95a1b8', on: false },
+    { id: 'cam', name: 'Camera ADAS', pcp: 5, size: 1000, iv: 330, col: '#ff8fc8', on: false },
+    { id: 'ctl', name: 'Lệnh điều khiển', pcp: 6, size: 64, iv: 900, col: '#4cd69a', on: true },
+  ];
+  const QCAP = 10;                 /* frame toi da moi hang doi */
+  const txTime = size => (size + 4 + 20) * 8 / 100;   /* us o 100 Mbps: +preamble/SFD 8 + IFG 12 */
+  let S, timer = null;
+  $('#pq-flows').innerHTML = FLOWS.map((f, i) => `<label><input type="checkbox" data-f="${i}"${f.on ? ' checked' : ''}> <span style="color:${f.col}">■</span> ${f.name} · PCP ${f.pcp} · ${f.size} B</label>`).join('');
+  $('#pq-flows').querySelectorAll('input').forEach(c => c.onchange = () => { FLOWS[+c.dataset.f].on = c.checked; });
+
+  function reset() {
+    const n = +$('#pq-n').value;
+    S = { n, t: 0, q: Array.from({ length: n }, () => []), cur: null, seq: 0,
+      next: FLOWS.map(f => f.iv * Math.random()),
+      st: FLOWS.map(() => ({ sent: 0, drop: 0, sum: 0, max: 0 })) };
+    draw();
+  }
+  function enqueue(fi, mark) {
+    const f = FLOWS[fi], tc = MAP[S.n][f.pcp];
+    if (S.q[tc].length >= QCAP) { S.st[fi].drop++; return; }
+    S.q[tc].push({ fi, arr: S.t, id: S.seq++, mark: !!mark });
+    if (mark && S.cur) $('#pq-cap').innerHTML = `Frame điều khiển tới khi dây đang gửi một frame ${FLOWS[S.cur.fi].name.toLowerCase()} (${FLOWS[S.cur.fi].size} B). Frame đang gửi <b>không bị ngắt</b>: nó phải chờ frame đó xong.`;
+  }
+  function schedule() {
+    for (let tc = S.n - 1; tc >= 0; tc--) {
+      if (!S.q[tc].length) continue;
+      const fr = S.q[tc].shift();
+      let over = 0;
+      for (let l = 0; l < tc; l++) over += S.q[l].filter(x => x.id < fr.id).length;
+      const w = S.t - fr.arr, st = S.st[fr.fi];
+      st.sum += w; st.max = Math.max(st.max, w);
+      S.cur = { ...fr, left: txTime(FLOWS[fr.fi].size), total: txTime(FLOWS[fr.fi].size) };
+      if (fr.mark) {
+        $('#pq-cap').innerHTML = over
+          ? `Frame điều khiển đánh dấu chờ <b>${w.toFixed(0)} µs</b> rồi được gửi, <b>vượt ${over} frame</b> đã tới trước nó nhưng nằm ở hàng đợi thấp hơn.`
+          : S.n === 1
+            ? `Chỉ có 1 hàng đợi (FIFO): frame điều khiển phải chờ <b>${w.toFixed(0)} µs</b> sau mọi frame tới trước nó. Với 4 hàng đợi, thời gian này chỉ còn tối đa bằng một frame đang gửi.`
+            : `Frame điều khiển đánh dấu chờ ${w.toFixed(0)} µs (không có frame nào ở hàng thấp hơn để vượt).`;
+      }
+      return;
+    }
+  }
+  function tick() {
+    const dt = +$('#pq-speed').value;   /* us mo phong moi buoc */
+    for (let sub = 0; sub < dt; sub++) {
+      S.t += 1;
+      FLOWS.forEach((f, i) => {
+        if (S.t >= S.next[i]) { if (f.on) enqueue(i, false); S.next[i] = S.t + f.iv * (0.5 + Math.random()); }
+      });
+      if (S.cur) { S.cur.left -= 1; if (S.cur.left <= 0) { S.st[S.cur.fi].sent++; S.cur = null; } }
+      if (!S.cur) schedule();
+    }
+    draw();
+  }
+  function draw() {
+    const rows = [];
+    for (let tc = S.n - 1; tc >= 0; tc--) {
+      const pcps = [0, 1, 2, 3, 4, 5, 6, 7].filter(p => MAP[S.n][p] === tc).join(',');
+      const chips = S.q[tc].map(fr => { const f = FLOWS[fr.fi]; const w = Math.max(14, Math.round(f.size / 1518 * 56)); return `<div class="chip${fr.mark ? ' mark' : ''}" style="width:${w}px;background:${f.col}" title="${f.name}">${f.size > 500 ? f.pcp : ''}</div>`; }).join('');
+      rows.push(`<div class="lane"><div class="lbl"><b>TC${tc}</b> · PCP ${pcps}<br>${S.q[tc].length}/${QCAP}</div><div class="q">${chips}</div></div>`);
+    }
+    $('#pq-lanes').innerHTML = rows.join('');
+    const bar = $('#pq-wire div'), lab = $('#pq-wire span');
+    if (S.cur) {
+      const f = FLOWS[S.cur.fi];
+      bar.style.width = (100 * (1 - S.cur.left / S.cur.total)) + '%';
+      bar.style.background = f.col;
+      lab.textContent = `${f.name} · ${f.size} B · ${S.cur.total.toFixed(1)} µs${S.cur.mark ? ' ★' : ''}`;
+    } else { bar.style.width = '0'; lab.textContent = 'rảnh'; }
+    $('#pq-stats').innerHTML = '<tr><th>Luồng</th><th>PCP → TC</th><th>Đã gửi</th><th>Bỏ</th><th>Chờ TB (µs)</th><th>Chờ max (µs)</th></tr>' +
+      FLOWS.map((f, i) => { const s = S.st[i]; return `<tr><td><span style="color:${f.col}">■</span> ${f.name}</td><td class="mono">${f.pcp} → TC${MAP[S.n][f.pcp]}</td><td class="mono">${s.sent}</td><td class="mono" style="color:${s.drop ? 'var(--red)' : 'inherit'}">${s.drop}</td><td class="mono">${s.sent ? (s.sum / s.sent).toFixed(0) : '–'}</td><td class="mono">${s.max.toFixed(0)}</td></tr>`; }).join('') +
+      `<tr><td colspan="6" style="color:var(--muted);font-size:12px">Thời gian mô phỏng: ${(S.t / 1000).toFixed(2)} ms. Frame 1518 B chiếm dây ${txTime(1518).toFixed(1)} µs, frame 64 B chiếm ${txTime(64).toFixed(1)} µs. Mỗi hàng đợi chứa tối đa ${QCAP} frame, đầy thì frame mới bị bỏ.</td></tr>`;
+  }
+  const start = () => { if (!timer) timer = setInterval(tick, 50); };
+  const stop = () => { clearInterval(timer); timer = null; };
+  $('#pq-run').onclick = start;
+  $('#pq-stop').onclick = stop;
+  $('#pq-reset').onclick = () => { stop(); reset(); $('#pq-cap').innerHTML = 'Đã làm lại. Bấm <b>Chạy</b>.'; };
+  $('#pq-n').onchange = () => { const run = !!timer; stop(); reset(); if (run) start(); $('#pq-cap').innerHTML = `Đã đổi sang ${S.n} hàng đợi. Bảng ánh xạ PCP → TC ở cột trái của mỗi hàng.`; };
+  $('#pq-burst').onclick = () => { for (let k = 0; k < 8; k++) enqueue(0, false); draw(); $('#pq-cap').innerHTML = 'Thêm 8 frame video cùng lúc (một cụm). Giờ bấm <b>+1 lệnh điều khiển</b> để xem nó có phải xếp sau cụm này không.'; };
+  $('#pq-ctrl').onclick = () => { enqueue(3, true); draw(); start(); };
+  reset();
+})();
+
+/* =========================================================
+   10. Trac nghiem
+   ========================================================= */
+initQuiz('#quiz', [
+  ['Tag 802.1Q được chèn vào đâu trong frame Ethernet?', ['Ngay trước FCS', 'Ngay sau MAC nguồn, ở chỗ EtherType cũ (offset 12)', 'Trong header IP'], 1,
+    'TPID 0x8100 nằm ở offset 12–13, EtherType thật bị đẩy xuống offset 16–17.'],
+  ['TCI = 0xA064 nghĩa là gì?', ['PCP 5, DEI 0, VID 100', 'PCP 2, DEI 1, VID 100', 'VID 0xA064'], 0,
+    '0xA064 = 101 0 000001100100: PCP = 5, DEI = 0, VID = 0x064 = 100.'],
+  ['Một frame broadcast VLAN 20 đi vào switch. Cổng nào nhận được?', ['Mọi cổng', 'Cổng access VLAN 20 (không tag) và cổng trunk cho phép VLAN 20 (có tag)', 'Chỉ các cổng trunk'], 1,
+    'Broadcast chỉ lan trong VLAN của nó. Cổng access nhận frame đã gỡ tag.'],
+  ['Với strict priority và 4 hàng đợi, frame điều khiển PCP 6 tới khi dây đang gửi frame video 1518 byte. Điều gì xảy ra?', ['Frame video bị ngắt ngay', 'Frame điều khiển chờ frame video đang gửi xong rồi được gửi trước các frame video còn đang xếp hàng', 'Frame điều khiển phải chờ hết hàng video'], 1,
+    'Strict priority không ngắt frame đang gửi. Ngắt frame cần 802.1Qbu (frame preemption).'],
+  ['Trên STM32F407, làm sao gửi được frame có tag VLAN?', ['Đặt VlanTag trong ETH_TxPacketConfig, MAC tự chèn', 'Phần mềm tự đặt 4 byte tag vào buffer trước khi gửi', 'Ghi VID vào MACVLANTR'], 1,
+    'F4 không chèn tag bằng phần cứng. MACVLANTR chỉ dùng cho chiều nhận; cờ VLANTAG của HAL chỉ đặt một bit trạng thái.'],
+  ['Vì sao bài này dùng loopback MAC (MACCR.LM) để kiểm tra?', ['Vì loopback nhanh hơn', 'Vì không có switch quản lý hay PC hiểu VLAN, và switch không gửi frame về cổng nguồn; loopback cho frame quay lại bộ nhận của chính board', 'Vì PHY không gửi được frame có tag'], 1,
+    'Loopback kiểm tra trọn đường DMA Tx → MAC → DMA Rx → hook mà không cần thiết bị ngoài.'],
+  ['Trong AUTOSAR, ai chèn và gỡ tag VLAN cho TcpIp?', ['Eth Driver', 'EthIf, theo EthIfVlanId của từng controller EthIf', 'SoAd'], 1,
+    'Mỗi controller EthIf có thể gắn một VID; tầng trên chỉ thấy các controller riêng biệt.'],
+]);
+
+initTocSpy();
+initProgress(13);
+</script>
+</body>
+</html>

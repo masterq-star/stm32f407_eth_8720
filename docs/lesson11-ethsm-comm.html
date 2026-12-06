@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bài 11 · EthSM và ComM: ai bật mạng?</title>
+<link rel="stylesheet" href="assets/style.css?v=3">
+<style>
+  .grid2 > * { min-width: 0; }
+  .boards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+  .box { border: 2px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--panel2); font-size: 12.5px; transition: all .3s; min-width: 0; }
+  .box h5 { margin: 0 0 6px; font-size: 13px; }
+  .box .kv { display: flex; justify-content: space-between; gap: 6px; font-family: var(--mono); font-size: 11.5px; overflow-wrap: anywhere; }
+  .box .big { font-family: var(--mono); font-size: 12px; margin: 4px 0; color: var(--text); overflow-wrap: anywhere; }
+  .box.g { border-color: #2f8a62; } .box.r { border-color: #6a2a36; } .box.a { border-color: #6a5326; }
+  .pbar { height: 6px; background: #2b3750; border-radius: 3px; overflow: hidden; margin-top: 5px; }
+  .pbar i { display: block; height: 100%; width: 0; background: var(--amber); transition: width .1s linear; }
+  .log { background: #0a0f18; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-family: var(--mono); font-size: 12px; height: 180px; overflow-y: auto; }
+  .log div { white-space: pre-wrap; } .log .ok { color: var(--green); } .log .bad { color: var(--red); } .log .inf { color: var(--muted); } .log .acc { color: var(--violet); } .log .amb { color: var(--amber); }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; padding: 5px 10px; }
+  .seg button.sel { background: #1f5f94; }
+  /* SVG state machine */
+  #sm-svg .st rect { fill: #1d2638; stroke: #2b3750; stroke-width: 2; transition: all .3s; }
+  #sm-svg .st text { fill: var(--text); font-family: var(--mono); font-size: 13px; }
+  #sm-svg .st.cur rect { stroke: var(--amber); fill: #3a3220; }
+  #sm-svg .st.prev rect { stroke: #2f8a62; }
+  #sm-svg .tr path { stroke: #445271; stroke-width: 1.6; fill: none; transition: all .3s; }
+  #sm-svg .tr text { fill: var(--muted); font-family: var(--mono); font-size: 10.5px; }
+  #sm-svg .tr.hot path { stroke: var(--amber); stroke-width: 3; }
+  #sm-svg .tr.hot text { fill: var(--amber); }
+  .evbtns { display: flex; flex-wrap: wrap; gap: 6px; }
+  .evbtns button { font-family: var(--mono); font-size: 12px; }
+  .evbtns button.can { border-color: var(--green); }
+  /* sequence */
+  #sq-svg text { font-family: var(--mono); }
+  .sqtab td, .sqtab th { font-size: 12.5px; padding: 4px 8px; }
+  @media (max-width: 860px) { .boards { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">Bài 11 · EthSM + ComM<small>Ethernet trong AUTOSAR</small></div>
+    <div class="progress"><div id="progress-bar"></div></div>
+    <small id="progress-label" style="color:var(--muted);font-size:12px"></small>
+    <nav>
+      <a href="#muc-tieu">Mục tiêu</a>
+      <a href="#vai-tro">1. Ai quyết định bật mạng?</a>
+      <a href="#comm">2. ComM: user, kênh, phân xử</a>
+      <a href="#ethsm">3. EthSM: máy trạng thái của mạng</a>
+      <a href="#bang">4. Bảng chuyển trạng thái</a>
+      <a href="#chuoi">5. Cả chồng chạy cùng nhau</a>
+      <a href="#muc">6. Sự kiện theo mức, không theo cạnh</a>
+      <a href="#ma-nguon">7. Mã nguồn và lịch gọi</a>
+      <a href="#autosar">8. Liên hệ AUTOSAR</a>
+      <a href="#bai-tap">9. Bài tập trên mạch</a>
+      <a href="#trac-nghiem">10. Tự kiểm tra</a>
+    </nav>
+    <a class="back" href="index.html">← Về lộ trình</a>
+  </aside>
+
+<main>
+  <span class="tag">Phần B · Kiến trúc AUTOSAR</span><span class="tag">~3 giờ</span><span class="tag">cần bài 10</span>
+  <h1>Bài 11: EthSM và ComM, ai bật mạng?</h1>
+  <p class="lead">Ở bài 10, bài học tự bật controller và tự báo TcpIp khi có link. Trong một ECU thật, việc đó do hai module dịch vụ làm. ComM (Communication Manager) gom yêu cầu "tôi cần mạng" của các phần mềm. EthSM (Ethernet State Manager) biến yêu cầu đó thành các bước cụ thể: bật PHY và MAC, chờ link, cho TcpIp xin IP, rồi báo lại "mạng đã sẵn sàng". Bài này viết cả hai module và cho bạn bật / tắt mạng trên mạch chỉ bằng một biến.</p>
+
+  <section id="muc-tieu" class="card note">
+    <b>Sau bài này bạn sẽ:</b>
+    <ul style="margin:6px 0 0">
+      <li>Phân biệt vai trò của ComM (ai cần mạng), EthSM (làm sao bật mạng Ethernet) và EthIf/TcpIp (người làm thật).</li>
+      <li>Giải thích phân xử của ComM: chỉ cần một user cần FULL là kênh FULL; tắt mạng có thời gian chờ READY_SLEEP.</li>
+      <li>Vẽ lại máy trạng thái EthSM: OFFLINE, WAIT_TRCVLINK, WAIT_ONLINE, ONLINE, ONHOLD, WAIT_OFFLINE.</li>
+      <li>Lần theo chuỗi gọi hàm từ <code>ComM_RequestComMode</code> tới <code>ping</code> có trả lời, và ngược lại khi rút cáp.</li>
+      <li>Hiểu vì sao EthSM dùng sự kiện theo mức (level) thay vì theo cạnh (edge).</li>
+    </ul>
+  </section>
+
+  <!-- ============ 1 ============ -->
+  <h2 id="vai-tro">1. Ai quyết định bật mạng?</h2>
+  <p>Một ECU trên xe không phải lúc nào cũng cần mạng. Khi xe tắt máy, ECU có thể tắt PHY để tiết kiệm điện; khi có yêu cầu chẩn đoán hay ứng dụng cần gửi dữ liệu, mạng mới được bật. AUTOSAR chia việc này thành ba tầng:</p>
+  <table>
+    <tr><th>Module</th><th>Câu hỏi nó trả lời</th><th>Trong dự án</th></tr>
+    <tr><td><b>ComM</b></td><td>"Có ai đang cần kênh này không?" Gom yêu cầu của các <b>user</b> (Dcm, ứng dụng...) cho từng <b>kênh</b> (channel).</td><td><code>Bsw/Services/ComM/</code>: 1 kênh Ethernet, 2 user: Diag (0) và App (1)</td></tr>
+    <tr><td><b>EthSM</b></td><td>"Bật mạng Ethernet gồm những bước nào, đang ở bước nào?" Máy trạng thái cho một <b>network</b> (một controller EthIf).</td><td><code>Bsw/Services/EthSM/</code>: 1 network ↔ EthIfCtrl 0</td></tr>
+    <tr><td><b>EthIf, TcpIp</b></td><td>Làm thật: bật PHY/MAC, báo link, xin IP.</td><td>Như bài 10</td></tr>
+    <tr><td><b>BswM</b> (không có)</td><td>Quy tắc chế độ toàn ECU, ví dụ "khi khóa điện tắt thì yêu cầu NO_COM". Trong dự án, bài học đóng vai này bằng <code>l11_cmd</code>.</td><td>—</td></tr>
+  </table>
+  <p>Mỗi tầng chỉ nói chuyện với tầng kề nó. Ứng dụng không gọi <code>EthIf_SetControllerMode</code>; nó chỉ nói với ComM "tôi cần FULL_COMMUNICATION". ComM không biết Ethernet có PHY hay DHCP; nó chỉ nói với EthSM "kênh này cần FULL". Nhờ vậy cùng một ComM dùng được cho CAN, LIN, FlexRay: mỗi loại bus có một "Bus State Manager" riêng (CanSM, LinSM, FrSM, EthSM).</p>
+  <div class="card warn tight">Khác bài 10: bài 11 <b>không</b> tự bật controller. Sau khi nạp, mạng ở OFFLINE, đèn link tắt và ping không trả lời. Đó là đúng: chưa user nào cần mạng.</div>
+
+  <!-- ============ 2 ============ -->
+  <h2 id="comm">2. ComM: user, kênh, phân xử</h2>
+  <p>Một user gọi <code>ComM_RequestComMode(User, COMM_FULL_COMMUNICATION)</code> khi cần mạng và <code>COMM_NO_COMMUNICATION</code> khi xong. ComM không làm ngay; mỗi lần <code>ComM_MainFunction_0</code> chạy (10 ms), nó <b>phân xử</b>: kênh cần FULL nếu <b>ít nhất một</b> user của kênh cần FULL. Kênh có bốn trạng thái con trong dự án:</p>
+  <table>
+    <tr><th>#</th><th>Trạng thái kênh</th><th>Ý nghĩa</th><th>Rời đi khi</th></tr>
+    <tr><td>0</td><td><code>NO_COM_NO_PENDING_REQUEST</code></td><td>Không ai cần, mạng tắt</td><td>Có user FULL → gọi <code>EthSM_RequestComMode(FULL)</code></td></tr>
+    <tr><td>1</td><td><code>NO_COM_REQUEST_PENDING</code></td><td>Đã xin EthSM, đang chờ mạng lên</td><td>EthSM báo FULL (→ 2), hoặc hết user cần (→ 0, xin NO)</td></tr>
+    <tr><td>2</td><td><code>FULL_COM_NETWORK_REQUESTED</code></td><td>Mạng chạy, có user cần</td><td>Hết user cần (→ 3), hoặc EthSM báo NO vì mất mạng (→ 1)</td></tr>
+    <tr><td>3</td><td><code>FULL_COM_READY_SLEEP</code></td><td>Mạng còn chạy, không ai cần, đang đếm ngược 3000 ms</td><td>Có user cần lại (→ 2), hoặc hết giờ (→ 0, xin NO)</td></tr>
+  </table>
+  <p>Vì sao có READY_SLEEP? Nếu một user vừa thả mạng và một giây sau lại cần, tắt rồi bật lại PHY tốn vài giây (auto-negotiation, DHCP). Chờ thêm một lúc giúp tránh "nhấp nháy". Trong AUTOSAR, khoảng chờ này thường do Nm (Network Management) quyết định; dự án không có Nm nên dùng một hằng số giống chế độ "NM light" (<code>COMM_NM_LIGHT_TIMEOUT_MS</code>).</p>
+
+  <div class="demo">
+    <div class="demo-title">Mô phỏng: ComM phân xử hai user, EthSM bật mạng (bước 10 ms)</div>
+    <div class="controls">
+      <span>User Diag</span><span class="seg" id="c-diag"><button data-v="0" class="sel">NO</button><button data-v="2">FULL</button></span>
+      <span>User App</span><span class="seg" id="c-app"><button data-v="0" class="sel">NO</button><button data-v="2">FULL</button></span>
+      <label><input type="checkbox" id="c-cable" checked> Cáp cắm</label>
+      <label>Tốc độ <select id="c-speed"><option value="1">x1 (thời gian thật)</option><option value="3" selected>x3</option><option value="10">x10</option></select></label>
+      <button id="c-pause">⏸ Dừng</button>
+      <button id="c-reset">↺ Làm lại</button>
+    </div>
+    <div class="boards">
+      <div class="box" id="cb-comm"><h5>ComM kênh 0</h5><div class="big" id="cv-comm"></div><div class="kv"><span>phân xử</span><b id="cv-req"></b></div><div class="kv"><span>EthSM báo</span><b id="cv-bus"></b></div><div class="kv"><span>READY_SLEEP</span><b id="cv-rs"></b></div><div class="pbar"><i id="cv-rsbar"></i></div></div>
+      <div class="box" id="cb-ethsm"><h5>EthSM network 0</h5><div class="big" id="cv-ethsm"></div><div class="kv"><span>được yêu cầu</span><b id="cv-sreq"></b></div><div class="kv"><span>link biết</span><b id="cv-slink"></b></div><div class="kv"><span>TcpIp biết</span><b id="cv-stcp"></b></div></div>
+      <div class="box" id="cb-if"><h5>EthIf ctrl 0</h5><div class="kv"><span>mode</span><b id="cv-mode"></b></div><div class="kv"><span>link (100 ms)</span><b id="cv-iflink"></b></div></div>
+      <div class="box" id="cb-phy"><h5>PHY LAN8720A</h5><div class="kv"><span>nguồn</span><b id="cv-pwr"></b></div><div class="kv"><span>link</span><b id="cv-plink"></b></div><div class="kv"><span>AN</span><b id="cv-an"></b></div><div class="pbar"><i id="cv-anbar"></i></div></div>
+      <div class="box" id="cb-tcp"><h5>TcpIp / lwIP</h5><div class="big" id="cv-tcp"></div><div class="kv"><span>IP</span><b id="cv-ip"></b></div><div class="kv"><span>DHCP</span><b id="cv-dhcp"></b></div><div class="pbar"><i id="cv-dhbar"></i></div></div>
+    </div>
+    <div class="log" id="c-log"></div>
+    <div class="caption" id="c-cap">Bấm FULL cho một user. Thời gian AN (~2 s) và DHCP (~1,5 s lần đầu, ~0,3 s khi xin lại IP cũ) là giả định; trên mạch có thể khác.</div>
+  </div>
+  <p>Thử các tình huống: (a) Diag FULL, đợi ONLINE, rồi Diag NO: mạng còn chạy 3 s rồi mới tắt. (b) Diag FULL, App FULL, thả Diag: không có gì xảy ra vì App vẫn cần. (c) Đang ONLINE thì bỏ dấu "Cáp cắm": ComM về <code>NO_COM_REQUEST_PENDING</code> nhưng <b>vẫn giữ</b> yêu cầu FULL với EthSM, nên khi cắm lại mạng tự lên.</p>
+
+  <!-- ============ 3 ============ -->
+  <h2 id="ethsm">3. EthSM: máy trạng thái của mạng</h2>
+  <p>EthSM nhận một yêu cầu (FULL hoặc NO) từ ComM và hai loại tin từ dưới lên: link từ EthIf (<code>EthSM_TrcvLinkStateChg</code>) và trạng thái IP từ TcpIp (<code>EthSM_TcpIpModeIndication</code>). Nó có sáu trạng thái:</p>
+  <table>
+    <tr><th>#</th><th>Trạng thái</th><th>Đang chờ gì</th><th>Báo ComM</th></tr>
+    <tr><td>0</td><td><code>OFFLINE</code></td><td>ComM xin FULL. Controller DOWN, PHY tắt</td><td>NO</td></tr>
+    <tr><td>1</td><td><code>WAIT_TRCVLINK</code></td><td>Controller đã ACTIVE, chờ link (auto-negotiation)</td><td>NO</td></tr>
+    <tr><td>2</td><td><code>WAIT_ONLINE</code></td><td>Có link, đã bảo TcpIp ONLINE, chờ có IP</td><td>NO</td></tr>
+    <tr><td>3</td><td><code>ONLINE</code></td><td>Mạng dùng được. Theo dõi mất link, mất IP, yêu cầu NO</td><td><b>FULL</b></td></tr>
+    <tr><td>4</td><td><code>ONHOLD</code></td><td>Mất link khi đang ONLINE. TcpIp ONHOLD (giữ IP, giữ socket), chờ link về</td><td>NO</td></tr>
+    <tr><td>5</td><td><code>WAIT_OFFLINE</code></td><td>Đã bảo TcpIp OFFLINE (trả IP), chờ TcpIp xác nhận rồi mới tắt controller</td><td>NO</td></tr>
+  </table>
+
+  <div class="demo">
+    <div class="demo-title">Tương tác: bấm sự kiện, xem EthSM chuyển trạng thái và làm gì</div>
+    <div class="svg-scroll"><svg id="sm-svg" viewBox="0 0 860 380" width="100%" style="min-width:680px"></svg></div>
+    <div class="evbtns" id="sm-ev"></div>
+    <div class="controls"><button id="sm-reset">↺ Về OFFLINE</button><label><input type="checkbox" id="sm-only"> Chỉ bật nút có tác dụng</label></div>
+    <div class="caption" id="sm-cap">Đang ở <b>OFFLINE</b>. Nút viền xanh là sự kiện làm EthSM đổi trạng thái; các sự kiện khác bị bỏ qua ở trạng thái này.</div>
+  </div>
+
+  <!-- ============ 4 ============ -->
+  <h2 id="bang">4. Bảng chuyển trạng thái</h2>
+  <p>Toàn bộ logic của EthSM nằm trong một bảng: (trạng thái, sự kiện) → trạng thái mới, kèm hành động. Trong mã, bảng là hàm thuần <code>EthSM_Lsn_NextState()</code>; hành động nằm ở <code>EthSM_DoTransition()</code>. Ô trống nghĩa là sự kiện không đổi trạng thái.</p>
+  <div class="svg-scroll">
+  <table>
+    <tr><th>Từ \ Sự kiện</th><th>REQ_FULL</th><th>REQ_NO</th><th>LINK_UP</th><th>LINK_DOWN</th><th>TCPIP_ONLINE</th><th>TCPIP_OFFLINE / OTHER</th></tr>
+    <tr><td>OFFLINE</td><td>WAIT_TRCVLINK</td><td></td><td></td><td></td><td></td><td></td></tr>
+    <tr><td>WAIT_TRCVLINK</td><td></td><td>OFFLINE</td><td>WAIT_ONLINE</td><td></td><td></td><td></td></tr>
+    <tr><td>WAIT_ONLINE</td><td></td><td>WAIT_OFFLINE</td><td></td><td>WAIT_TRCVLINK</td><td>ONLINE</td><td></td></tr>
+    <tr><td>ONLINE</td><td></td><td><i>bài 11.4</i></td><td></td><td><i>bài 11.4</i></td><td></td><td><i>bài 11.4</i></td></tr>
+    <tr><td>ONHOLD</td><td></td><td>WAIT_OFFLINE</td><td>WAIT_ONLINE</td><td></td><td></td><td></td></tr>
+    <tr><td>WAIT_OFFLINE</td><td></td><td></td><td></td><td></td><td></td><td>OFFLINE (chỉ OFFLINE)</td></tr>
+  </table>
+  </div>
+  <p>Hành động khi <b>vào</b> mỗi trạng thái (một số phụ thuộc trạng thái cũ):</p>
+  <table>
+    <tr><th>Vào</th><th>Hành động</th></tr>
+    <tr><td>WAIT_TRCVLINK</td><td>Từ OFFLINE: <code>EthIf_SetControllerMode(0, ETH_MODE_ACTIVE)</code>. Từ WAIT_ONLINE (mất link): <code>TcpIp_RequestComMode(0, ONHOLD)</code></td></tr>
+    <tr><td>WAIT_ONLINE</td><td>Từ WAIT_TRCVLINK hoặc ONHOLD: <code>TcpIp_RequestComMode(0, ONLINE)</code>. Từ ONLINE (mất IP): báo ComM NO</td></tr>
+    <tr><td>ONLINE</td><td><code>ComM_BusSM_ModeIndication(0, FULL)</code></td></tr>
+    <tr><td>ONHOLD</td><td><code>TcpIp_RequestComMode(0, ONHOLD)</code>, báo ComM NO, tăng bộ đếm mất link</td></tr>
+    <tr><td>WAIT_OFFLINE</td><td><code>TcpIp_RequestComMode(0, OFFLINE)</code> (trả IP)</td></tr>
+    <tr><td>OFFLINE</td><td><code>EthIf_SetControllerMode(0, ETH_MODE_DOWN)</code>, báo ComM NO. Nếu đi từ WAIT_TRCVLINK thì cũng bảo TcpIp OFFLINE, vì TcpIp có thể đang ONHOLD</td></tr>
+  </table>
+  <div class="card note tight">Vì sao tắt mạng phải qua WAIT_OFFLINE mà không tắt controller ngay? TcpIp cần gửi gói DHCPRELEASE và đóng kết nối TCP. Nếu tắt MAC trước, các gói đó không bao giờ ra khỏi board.</div>
+
+  <!-- ============ 5 ============ -->
+  <h2 id="chuoi">5. Cả chồng chạy cùng nhau</h2>
+  <p>Sơ đồ tuần tự dưới đây cho thấy ai gọi ai. Mũi tên liền là lời gọi hàm; mũi tên quay về chính nó là việc module tự làm trong main function của nó. Chú ý các lời gọi "đi lên" (link, TcpIp, ComM) đều là callback: tầng dưới không biết tên trạng thái của tầng trên.</p>
+  <div class="demo">
+    <div class="demo-title">Sơ đồ tuần tự: ComM → EthSM → EthIf → Eth/EthTrcv → TcpIp</div>
+    <div class="controls">
+      <label>Tình huống <select id="sq-scn">
+        <option value="up">Bật mạng (l11_cmd = 1)</option>
+        <option value="cable">Rút cáp rồi cắm lại</option>
+        <option value="down">Tắt mạng (l11_cmd = 2)</option>
+      </select></label>
+      <button id="sq-next">Bước tiếp ›</button>
+      <button class="primary" id="sq-play">▶ Chạy hết</button>
+      <button id="sq-reset">↺ Làm lại</button>
+    </div>
+    <div class="svg-scroll"><svg id="sq-svg" viewBox="0 0 900 200" width="100%" style="min-width:720px"></svg></div>
+    <div class="caption" id="sq-cap">Bấm "Bước tiếp" để xem từng lời gọi.</div>
+  </div>
+
+  <!-- ============ 6 ============ -->
+  <h2 id="muc">6. Sự kiện theo mức, không theo cạnh</h2>
+  <p>Có hai cách để EthSM biết "link vừa lên":</p>
+  <ul>
+    <li><b>Theo cạnh (edge):</b> EthSM chỉ phản ứng ngay lúc callback <code>EthSM_TrcvLinkStateChg(ACTIVE)</code> tới. Nếu callback tới lúc EthSM chưa ở WAIT_TRCVLINK (ví dụ link lên trước khi ComM xin FULL), sự kiện bị mất và EthSM chờ mãi.</li>
+    <li><b>Theo mức (level):</b> callback chỉ <b>ghi nhớ</b> trạng thái mới nhất (<code>link = ACTIVE</code>). Mỗi lần <code>EthSM_MainFunction</code> chạy, EthSM nhìn vào các giá trị đã nhớ và chọn sự kiện phù hợp với trạng thái hiện tại (<code>EthSM_PickEvent</code>). Không có gì bị mất.</li>
+  </ul>
+<pre><code><span style="color:#7f8ea8">/* EthSM.c (rút gọn): uu tien yeu cau ComM &gt; link &gt; TcpIp */</span>
+case ETHSM_STATE_ONLINE:
+  if (!wantFull) return ETHSM_EV_REQ_NO;
+  if (!linkUp)   return ETHSM_EV_LINK_DOWN;
+  if (n-&gt;tcpip == TCPIP_STATE_OFFLINE) return ETHSM_EV_TCPIP_OFFLINE;
+  if (n-&gt;tcpip != TCPIP_STATE_ONLINE &amp;&amp; n-&gt;tcpip != ETHSM_TCPIP_PENDING) return ETHSM_EV_TCPIP_OTHER;
+  return ETHSM_EV_NONE;</code></pre>
+  <p>Mỗi lần gọi, EthSM làm tối đa 3 phép chuyển, đủ để đi qua một chuỗi như ONHOLD → WAIT_ONLINE → ONLINE nếu mọi điều kiện đã sẵn. Khi EthSM vừa gửi yêu cầu cho TcpIp, nó đặt <code>tcpip</code> về một giá trị "đang chờ" để không dùng nhầm trạng thái cũ của TcpIp.</p>
+  <p>Cách làm này giống phần lớn BSW AUTOSAR: callback thì ngắn, chỉ ghi cờ; việc nặng làm trong main function. Lợi ích phụ: callback có thể tới từ ngữ cảnh khác (ngắt, task khác) mà máy trạng thái vẫn chỉ chạy ở một chỗ.</p>
+
+  <!-- ============ 7 ============ -->
+  <h2 id="ma-nguon">7. Mã nguồn và lịch gọi</h2>
+  <table>
+    <tr><th>File</th><th>Nội dung</th></tr>
+    <tr><td><code>Bsw/Services/ComM/ComM.h, ComM.c</code></td><td><code>ComM_Init</code>, <code>ComM_RequestComMode</code>, <code>ComM_GetRequestedComMode</code>, <code>ComM_GetCurrentComMode</code>, <code>ComM_MainFunction_0</code>, <code>ComM_Lsn_GetDiag</code></td></tr>
+    <tr><td><code>Bsw/Services/ComM/ComM_BusSm.h</code></td><td>Callback từ Bus SM: <code>ComM_BusSM_ModeIndication(Channel, ComM_ModeType *ComMode)</code></td></tr>
+    <tr><td><code>Bsw/Services/EthSM/EthSM.h, EthSM.c</code></td><td><code>EthSM_Init</code>, <code>EthSM_RequestComMode</code>, <code>EthSM_GetCurrentComMode</code>, <code>EthSM_GetCurrentInternalMode</code>, <code>EthSM_MainFunction</code>, <code>EthSM_Lsn_NextState</code>, <code>EthSM_Lsn_GetDiag</code></td></tr>
+    <tr><td><code>Bsw/Services/EthSM/EthSM_Cbk.h</code></td><td><code>EthSM_TrcvLinkStateChg</code> (EthIf gọi), <code>EthSM_TcpIpModeIndication</code> (TcpIp gọi)</td></tr>
+    <tr><td><code>Bsw/General/BswStack.c</code></td><td><code>BswStack_Init(BSWSTACK_LEVEL_ETHSM)</code> khởi tạo Eth, EthTrcv, EthIf, TcpIp, EthSM, ComM theo đúng thứ tự</td></tr>
+  </table>
+  <p>Lịch gọi trong <code>BswStack_MainFunction()</code> (bài học gọi nó mỗi vòng lặp):</p>
+<pre><code>moi vong      : EthIf_MainFunctionRx, EthIf_MainFunctionTx
+moi 10 ms     : TcpIp_MainFunction, EthSM_MainFunction, ComM_MainFunction_0, (SoAd), Eth_MainFunction
+moi 100 ms    : EthIf_MainFunctionState (hoi link), EthTrcv_MainFunction</code></pre>
+  <p>Như vậy từ lúc rút cáp tới lúc EthSM biết có thể mất tới ~100 ms (chu kỳ hỏi link) cộng 10 ms (chu kỳ EthSM). Với ECU thật, các chu kỳ này là tham số cấu hình.</p>
+
+  <!-- ============ 8 ============ -->
+  <h2 id="autosar">8. Liên hệ AUTOSAR</h2>
+  <ul>
+    <li>Phiên bản: bám ý tưởng của <b>AUTOSAR R4.x</b> SWS Ethernet State Manager và SWS Communication Manager, rút gọn nhiều. Tên trạng thái EthSM (<code>ETHSM_STATE_OFFLINE</code>, <code>WAIT_TRCVLINK</code>, <code>WAIT_ONLINE</code>, <code>ONLINE</code>, <code>ONHOLD</code>, <code>WAIT_OFFLINE</code>) giống tên trong SWS; các bản SWS có thể có thêm trạng thái con hoặc tên hơi khác.</li>
+    <li>Tham số đầu của <code>EthSM_TrcvLinkStateChg</code> trong dự án là chỉ số controller EthIf. Ở một số bản SWS, tham số này là <code>NetworkHandleType</code> (kênh ComM). Kiểm tra SWS bạn dùng.</li>
+    <li><code>ComM_BusSM_ModeIndication</code> dùng con trỏ <code>ComM_ModeType *</code> như các bản R4.x; bản mới có thể truyền giá trị.</li>
+    <li>Tên <code>ComM_MainFunction_0</code> theo quy ước "một main function cho mỗi kênh" (<code>ComM_MainFunction_&lt;Channel&gt;</code>). Tên chính xác do công cụ cấu hình sinh ra.</li>
+    <li>ComM thật còn có: chế độ SILENT_COMMUNICATION, hạn chế giao tiếp (inhibition, "limit to NO_COM"), Nm (network management) quyết định khi nào ngủ, đánh thức (EcuM/BswM), PNC (partial network cluster), báo chế độ cho RTE. Dự án chỉ giữ phần phân xử user và READY_SLEEP.</li>
+    <li>EthSM thật còn có: báo DEM khi có lỗi, xử lý EthSwt (switch), chế độ chỉ bật controller không bật TcpIp tùy cấu hình, và báo BswM. Một số bản SWS để EthSM tự gọi <code>EthIf_SetTransceiverMode</code> riêng; dự án gộp vào <code>EthIf_SetControllerMode</code> như đã nói ở bài 10.</li>
+    <li>Trong SWS, EthIf báo kết quả đổi chế độ controller bất đồng bộ (<code>EthSM_CtrlModeIndication</code>). Driver của dự án đổi chế độ xong ngay, nên EthSM coi lời gọi thành công là đã xong.</li>
+    <li>TcpIp ở đây vẫn là lớp bọc lwIP để học (bài 10). Ý nghĩa ONLINE / ONHOLD / OFFLINE khớp với <code>TcpIp_StateType</code> của SWS TcpIp.</li>
+  </ul>
+
+  <!-- ============ 9 ============ -->
+  <h2 id="bai-tap">9. Bài tập trên mạch</h2>
+  <p>Đánh dấu các mục khi làm xong. Tiến độ được lưu trong trình duyệt và hiện trên trang lộ trình.</p>
+  <div class="card note tight">Đặt <code>LESSON_ID 11</code>. Code ở <code>App/Lessons/L11_EthSmComM/l11_ethsmcomm.c</code>, lệnh bằng <code>l11_cmd</code>: 1/2 = Diag FULL/NO, 3/4 = App FULL/NO, 5 = tự kiểm tra bảng, 6 = khởi động lại auto-negotiation, 9 = xóa bộ đếm. Trạng thái: <code>l11_ethsm_state</code> (0..5 như bảng mục 3), <code>l11_comm_state</code> (0..3 như bảng mục 2).</div>
+
+  <div class="card exercise">
+    <h3 data-num="11.1">Mạng chỉ bật khi có người cần</h3>
+    <p>Nạp chương trình, cắm cáp. Thêm <code>l11_ethsm_state</code>, <code>l11_comm_state</code>, <code>l11_ctrl_mode</code>, <code>l11_link</code>, <code>l11_tcpip_state</code>, <code>l11_ip</code>, <code>l11_t_online_ms</code> vào Live Expressions. Trên PC chạy <code>ping -t 192.168.0.110</code>.</p>
+    <label class="check"><input type="checkbox" id="e111a"><span>Lúc đầu: <code>l11_ethsm_state = 0</code>, <code>l11_ctrl_mode = 0</code>, đèn link tắt, ping timeout</span></label>
+    <label class="check"><input type="checkbox" id="e111b"><span>Ghi <code>l11_cmd = 1</code>: <code>l11_ethsm_state</code> đi 1 → 2 → 3, <code>l11_comm_state</code> 1 → 2, ping trả lời. Ghi lại <code>l11_t_online_ms</code> (thường vài giây)</span></label>
+    <label class="check"><input type="checkbox" id="e111c"><span>Giải thích <code>l11_t_online_ms</code> gồm những khoảng thời gian nào (gợi ý: mục 5)</span></label>
+    <details><summary>Gợi ý</summary><p>Khoảng thời gian gồm: PHY auto-negotiation (~2 s), độ trễ hỏi link (≤ 100 ms), DHCP DISCOVER/OFFER/REQUEST/ACK (vài trăm ms tới vài giây, tùy router), cộng vài chu kỳ 10 ms của TcpIp/EthSM/ComM. Phần lớn nằm ở AN và DHCP.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="11.2">Hai user và READY_SLEEP</h3>
+    <p>Thêm <code>l11_req_diag</code>, <code>l11_req_app</code>, <code>l11_ready_sleep_ms</code>.</p>
+    <label class="check"><input type="checkbox" id="e112a"><span>Diag FULL (lệnh 1), App FULL (lệnh 3), rồi Diag NO (lệnh 2): mạng vẫn ONLINE, <code>l11_comm_state = 2</code></span></label>
+    <label class="check"><input type="checkbox" id="e112b"><span>App NO (lệnh 4): <code>l11_comm_state = 3</code>, <code>l11_ready_sleep_ms</code> đếm từ 3000 về 0, ping còn trả lời trong lúc đó, rồi mạng tắt (<code>l11_ethsm_state</code> 5 → 0)</span></label>
+    <label class="check"><input type="checkbox" id="e112c"><span>Lặp lại, nhưng ghi lệnh 3 trong lúc đang READY_SLEEP: mạng không tắt, <code>l11_comm_state</code> về 2 ngay, ping không mất gói nào</span></label>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="11.3">Rút cáp: ONHOLD</h3>
+    <p>Mạng ONLINE (lệnh 1), <code>ping -t</code> đang chạy. Thêm <code>l11_link_lost</code>, <code>l11_last_from</code>, <code>l11_last_to</code>, <code>l11_last_event</code>.</p>
+    <label class="check"><input type="checkbox" id="e113a"><span>Rút cáp: <code>l11_ethsm_state = 4</code> (ONHOLD), <code>l11_tcpip_state = 1</code>, <code>l11_comm_state = 1</code>, <code>l11_link_lost</code> tăng 1, <code>l11_ip</code> vẫn giữ 192.168.0.110</span></label>
+    <label class="check"><input type="checkbox" id="e113b"><span>Cắm lại: 4 → 2 → 3, ping trả lời lại, thường nhanh hơn 11.1 vì lwIP xin lại IP cũ (<code>l11_t_online_ms</code> chỉ đo khi user xin FULL, không đo lúc cắm lại)</span></label>
+    <label class="check"><input type="checkbox" id="e113c"><span>Không rút cáp, ghi <code>l11_cmd = 6</code> ("rút cáp mềm" bằng auto-negotiation lại): thấy cùng chuỗi trạng thái</span></label>
+    <details><summary>Vì sao rút cáp thì ComM về 1 mà không về 0?</summary><p>Vì user Diag vẫn cần mạng. ComM chuyển về <code>NO_COM_REQUEST_PENDING</code>: "đã xin, đang chờ". Nó không xin EthSM NO, nên EthSM vẫn giữ controller ACTIVE và chờ link. Khi link về, mạng tự lên mà không ai phải làm gì.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="11.4">Viết case ONLINE của bảng chuyển trạng thái</h3>
+    <p>Trong <code>l11_ethsmcomm.c</code>, hàm <code>L11_NextState()</code> là bản sao bảng của EthSM, thiếu <code>case ETHSM_STATE_ONLINE</code>. Mỗi phép chuyển thật của EthSM được so với hàm của bạn (<code>l11_model_ok/bad</code>). Lệnh 5 so toàn bộ 6 × 7 ô (<code>l11_table_ok/bad</code>).</p>
+    <label class="check"><input type="checkbox" id="e114a"><span>Trước khi sửa: lệnh 5 cho <code>l11_table_bad = 4</code> (ô REQ_NO, LINK_DOWN, TCPIP_OFFLINE, TCPIP_OTHER); rút cáp khi ONLINE làm <code>l11_model_bad</code> tăng</span></label>
+    <label class="check"><input type="checkbox" id="e114b"><span>Sau khi sửa: <code>l11_table_ok = 42</code>, <code>l11_table_bad = 0</code>; rút/cắm cáp và tắt mạng chỉ làm <code>l11_model_ok</code> tăng</span></label>
+    <details><summary>Lời giải (chỉ mở khi đã tự thử)</summary>
+<pre><code>case ETHSM_STATE_ONLINE:
+  if (ev == ETHSM_EV_REQ_NO) return ETHSM_STATE_WAIT_OFFLINE;    /* tra IP truoc, roi moi tat MAC */
+  if (ev == ETHSM_EV_LINK_DOWN) return ETHSM_STATE_ONHOLD;       /* giu IP, cho link ve */
+  if (ev == ETHSM_EV_TCPIP_OTHER || ev == ETHSM_EV_TCPIP_OFFLINE)
+    return ETHSM_STATE_WAIT_ONLINE;                              /* van co link, cho co IP lai */
+  break;</code></pre>
+    <p>Ba ô thiếu chính là ba ô "bài 11.4" trong bảng mục 4. Lưu ý <code>REQ_NO</code> không về thẳng OFFLINE.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="11.5">Tắt hẳn mạng và DHCP</h3>
+    <p>Mạng ONLINE chỉ với Diag. Mở <code>ipconfig</code>/trang quản trị router để xem danh sách DHCP nếu được.</p>
+    <label class="check"><input type="checkbox" id="e115a"><span>Lệnh 2: sau ~3 s, <code>l11_ethsm_state</code> qua 5 rồi 0, <code>l11_ip</code> = 0.0.0.0, <code>l11_ctrl_mode = 0</code>, đèn link tắt</span></label>
+    <label class="check"><input type="checkbox" id="e115b"><span>Lệnh 1 lần nữa: mạng lên lại; ghi IP mới (thường vẫn là 192.168.0.110, nhưng router có quyền cấp IP khác) và <code>l11_t_online_ms</code> (lâu hơn bài 11.3 vì DHCP làm lại từ DISCOVER)</span></label>
+    <div class="card warn tight">Khi controller DOWN, EthTrcv đặt LAN8720A vào power-down. Tùy cách nối mạch, chip có thể ngừng cấp xung REF_CLK 50 MHz cho MAC; khi đó việc dừng/flush DMA có thể chờ hết timeout. Nếu thấy bật lại không lên, xem bài 9 và kiểm tra giá trị trả về của <code>EthIf_SetControllerMode</code>. Điều này chưa được thử kỹ trên mọi mạch.</div>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="11.6">Câu hỏi suy nghĩ</h3>
+    <label class="check"><input type="checkbox" id="e116a"><span>Nếu bỏ READY_SLEEP (timeout = 0), user App bật/tắt mạng mỗi 2 s sẽ gây ra chuyện gì cho PHY, DHCP và các ECU khác?</span></label>
+    <label class="check"><input type="checkbox" id="e116b"><span>Vì sao ComM không gọi thẳng <code>EthIf_SetControllerMode</code>? (gợi ý: cùng ComM điều khiển CAN, LIN, FlexRay)</span></label>
+    <details><summary>Gợi ý trả lời</summary><p>(1) Mỗi lần bật là một lần auto-negotiation (~2 s) và một lần DHCP; mạng hầu như không bao giờ dùng được, router đầy log, đối tác TCP liên tục mất kết nối. (2) ComM làm việc với "kênh" trừu tượng; chi tiết bật một kênh Ethernet (PHY, link, IP) khác hẳn kênh CAN (bus-off, transceiver CAN). Mỗi loại bus có Bus SM riêng; ComM chỉ cần một API chung là <code>&lt;Bus&gt;SM_RequestComMode</code>.</p></details>
+  </div>
+
+  <!-- ============ 10 ============ -->
+  <h2 id="trac-nghiem">10. Tự kiểm tra</h2>
+  <div class="card quiz" id="quiz"></div>
+
+  <footer>Bài trước: <a href="lesson10-ethif.html">Bài 10 · EthIf</a> · Bài sau: <a href="lesson12-soad-pdur.html">Bài 12 · SoAd và PduR</a> · <a href="index.html">Về lộ trình</a></footer>
+</main>
+</div>
+
+<script src="assets/common.js?v=3"></script>
+<script>
+const $ = s => document.querySelector(s);
+const logTo = (el, cls, txt) => { const d = document.createElement('div'); d.className = cls; d.textContent = txt; el.appendChild(d); while (el.children.length > 120) el.removeChild(el.firstChild); el.scrollTop = el.scrollHeight; };
+
+/* ===== Bang EthSM dung chung (giong EthSM_Lsn_NextState) ===== */
+const SN = ['OFFLINE', 'WAIT_TRCVLINK', 'WAIT_ONLINE', 'ONLINE', 'ONHOLD', 'WAIT_OFFLINE'];
+const EV = { REQ_FULL: 1, REQ_NO: 2, LINK_UP: 3, LINK_DOWN: 4, TCPIP_ONLINE: 5, TCPIP_OFFLINE: 6, TCPIP_OTHER: 7 };
+const EVN = ['NONE', 'REQ_FULL', 'REQ_NO', 'LINK_UP', 'LINK_DOWN', 'TCPIP_ONLINE', 'TCPIP_OFFLINE', 'TCPIP_OTHER'];
+function nextState(st, ev) {
+  switch (st) {
+    case 0: if (ev === 1) return 1; break;
+    case 1: if (ev === 2) return 0; if (ev === 3) return 2; break;
+    case 2: if (ev === 2) return 5; if (ev === 4) return 1; if (ev === 5) return 3; break;
+    case 3: if (ev === 2) return 5; if (ev === 4) return 4; if (ev === 6 || ev === 7) return 2; break;
+    case 4: if (ev === 2) return 5; if (ev === 3) return 2; break;
+    case 5: if (ev === 6) return 0; break;
+  }
+  return st;
+}
+function actionText(from, to) {
+  switch (to) {
+    case 1: return from === 0 ? 'EthIf_SetControllerMode(0, ACTIVE)' : 'TcpIp_RequestComMode(0, ONHOLD)';
+    case 2: return (from === 1 || from === 4) ? 'TcpIp_RequestComMode(0, ONLINE)' : 'ComM_BusSM_ModeIndication(0, NO)';
+    case 3: return 'ComM_BusSM_ModeIndication(0, FULL)';
+    case 4: return 'TcpIp_RequestComMode(0, ONHOLD); ComM_BusSM_ModeIndication(0, NO)';
+    case 5: return 'TcpIp_RequestComMode(0, OFFLINE)';
+    case 0: return (from === 1 ? 'TcpIp_RequestComMode(0, OFFLINE); ' : '') + 'EthIf_SetControllerMode(0, DOWN); ComM_BusSM_ModeIndication(0, NO)';
+  }
+  return '';
+}
+
+/* =========================================================
+   2. ComM + EthSM + EthIf + PHY + TcpIp, buoc 10 ms
+   ========================================================= */
+(() => {
+  const CN = ['NO_COM_NO_PENDING_REQUEST', 'NO_COM_REQUEST_PENDING', 'FULL_COM_NETWORK_REQUESTED', 'FULL_COM_READY_SLEEP'];
+  const TN = { 0: 'ONLINE', 1: 'ONHOLD', 2: 'OFFLINE', 3: 'STARTUP', 9: '(đang chờ)' };
+  const MODE = m => (m === 2 ? 'FULL' : 'NO');
+  const AN_MS = 2000, DHCP_NEW = 1500, DHCP_REB = 300, RS_MS = 3000;
+  let S, timer = null, paused = false;
+  const log = $('#c-log');
+  const L = (cls, txt) => logTo(log, cls, `${(S.t / 1000).toFixed(2).padStart(6)}s ${txt}`);
+
+  function reset() {
+    S = {
+      t: 0, user: [0, 0], cable: $('#c-cable').checked,
+      comm: { st: 0, req: 0, bus: 0, rs: 0 },
+      sm: { st: 0, req: 0, link: 0, tcp: 2, ind: 0 },
+      ctrl: 0, phyLink: 0, an: -1, ifLink: 0, poll: 0,
+      tcp: { st: 2, ip: false, dhcpLeft: -1, dhcpTot: 0, everIp: false, ind: false },
+    };
+    document.querySelectorAll('#c-diag button, #c-app button').forEach(b => b.classList.toggle('sel', b.dataset.v === '0'));
+    log.innerHTML = '';
+    L('inf', 'Khởi động: chưa user nào cần mạng → EthSM OFFLINE, PHY tắt');
+    render();
+  }
+
+  /* ---- cac module, goi theo dung lich cua BswStack ---- */
+  function ethsmSetLink(v) { S.sm.link = v; }
+  function tcpipRequest(st) {
+    const T = S.tcp;
+    if (st === 0) {
+      if (T.st !== 0 && T.st !== 3) {
+        T.st = 3;
+        T.dhcpTot = T.everIp && T.keepIp ? DHCP_REB : DHCP_NEW;
+        T.dhcpLeft = T.dhcpTot;
+        L('inf', `  TcpIp: netif_set_link_up, ${T.keepIp ? 'DHCP REBOOT (xin lại IP cũ)' : 'DHCP DISCOVER'} → STARTUP`);
+      }
+    } else if (st === 1) {
+      T.st = 1; T.dhcpLeft = -1; L('inf', '  TcpIp: netif_set_link_down, giữ IP và socket → ONHOLD');
+    } else if (st === 2) {
+      if (T.st !== 2) { if (T.ip) L('inf', '  TcpIp: DHCPRELEASE, xóa IP, đóng socket → OFFLINE'); }
+      T.st = 2; T.ip = false; T.keepIp = false; T.dhcpLeft = -1;
+    }
+    T.ind = true;
+    S.sm.tcp = 9;                       /* ETHSM_TCPIP_PENDING */
+  }
+  function comBusInd(mode) { S.comm.bus = mode; L('acc', `  ComM_BusSM_ModeIndication(0, ${MODE(mode)})`); }
+  function ethsmIndicate(mode) { if (S.sm.ind !== mode) { S.sm.ind = mode; comBusInd(mode); } }
+  function ifSetMode(m) {
+    if (m === 1) { S.ctrl = 1; S.an = AN_MS; L('inf', '  EthIf: EthTrcv ACTIVE (PHY bật, bắt đầu AN), Eth ACTIVE'); }
+    else { S.ctrl = 0; S.an = -1; S.phyLink = 0; S.ifLink = 0; L('inf', '  EthIf: Eth DOWN, EthTrcv DOWN (PHY power-down)'); }
+  }
+  function ethsmPick() {
+    const n = S.sm, want = n.req === 2, up = n.link === 1;
+    switch (n.st) {
+      case 0: return want ? 1 : 0;
+      case 1: if (!want) return 2; return up ? 3 : 0;
+      case 2: if (!want) return 2; if (!up) return 4; return n.tcp === 0 ? 5 : 0;
+      case 3: if (!want) return 2; if (!up) return 4; if (n.tcp === 2) return 6; if (n.tcp !== 0 && n.tcp !== 9) return 7; return 0;
+      case 4: if (!want) return 2; return up ? 3 : 0;
+      case 5: return n.tcp === 2 ? 6 : 0;
+    }
+    return 0;
+  }
+  function ethsmDo(from, to) {
+    switch (to) {
+      case 1: if (from === 0) ifSetMode(1); else tcpipRequest(1); break;
+      case 2: if (from === 1 || from === 4) tcpipRequest(0); else ethsmIndicate(0); break;
+      case 3: ethsmIndicate(2); break;
+      case 4: tcpipRequest(1); ethsmIndicate(0); break;
+      case 5: tcpipRequest(2); break;
+      case 0: if (from === 1) tcpipRequest(2); ifSetMode(0); ethsmIndicate(0); break;
+    }
+  }
+  function ethsmMain() {
+    for (let i = 0; i < 3; i++) {
+      const ev = ethsmPick(); if (!ev) break;
+      const to = nextState(S.sm.st, ev); if (to === S.sm.st) break;
+      const from = S.sm.st;
+      L(to === 3 ? 'ok' : (to === 4 ? 'bad' : 'amb'), `EthSM ${SN[from]} --${EVN[ev]}--> ${SN[to]}`);
+      S.sm.st = to; ethsmDo(from, to);
+    }
+  }
+  function commMain() {
+    const c = S.comm;
+    c.req = (S.user[0] === 2 || S.user[1] === 2) ? 2 : 0;
+    const go = (st, why) => { L('acc', `ComM ${CN[c.st]} → ${CN[st]}${why ? ' (' + why + ')' : ''}`); c.st = st; };
+    const busReq = m => { S.sm.req = m; L('acc', `  EthSM_RequestComMode(0, ${MODE(m)})`); };
+    switch (c.st) {
+      case 0: if (c.req === 2) { busReq(2); go(1, 'có user cần FULL'); } break;
+      case 1: if (c.req === 0) { busReq(0); go(0, 'hết user cần'); } else if (c.bus === 2) go(2, 'EthSM báo FULL'); break;
+      case 2: if (c.bus !== 2) go(1, 'mất mạng, vẫn giữ yêu cầu FULL'); else if (c.req === 0) { c.rs = RS_MS; go(3, 'không ai cần, đếm 3000 ms'); } break;
+      case 3:
+        if (c.req === 2) go(c.bus === 2 ? 2 : 1, 'có user cần lại');
+        else if (c.bus !== 2 || c.rs <= 10) { c.rs = 0; busReq(0); go(0, 'hết READY_SLEEP'); }
+        else c.rs -= 10;
+        break;
+    }
+  }
+  function tcpipMain() {
+    const T = S.tcp;
+    if (T.st === 3 && T.dhcpLeft >= 0) {
+      if (S.ifLink) T.dhcpLeft -= 10;
+      if (T.dhcpLeft <= 0) { T.dhcpLeft = -1; T.ip = true; T.everIp = true; T.keepIp = true; T.st = 0; T.ind = true; L('ok', '  TcpIp: có IP 192.168.0.110 → ONLINE'); }
+    }
+    if (T.ind) { T.ind = false; S.sm.tcp = T.st; }   /* EthSM_TcpIpModeIndication */
+  }
+  function phyStep() {
+    if (S.ctrl !== 1) return;
+    if (!S.cable) { if (S.phyLink) { S.phyLink = 0; } S.an = AN_MS; return; }
+    if (S.an > 0) { S.an -= 10; if (S.an <= 0) { S.an = 0; S.phyLink = 1; } }
+  }
+  function ifState() {
+    if (S.ctrl !== 1) return;
+    if (S.ifLink !== S.phyLink) {
+      S.ifLink = S.phyLink;
+      L(S.ifLink ? 'ok' : 'bad', `EthIf_MainFunctionState: link ${S.ifLink ? 'ACTIVE' : 'DOWN'} → EthSM_TrcvLinkStateChg(0, ${S.ifLink ? 'ACTIVE' : 'DOWN'})`);
+      ethsmSetLink(S.ifLink);
+    }
+  }
+  function tick() {
+    S.t += 10;
+    phyStep();
+    tcpipMain(); ethsmMain(); commMain();     /* thu tu nhu BswStack */
+    S.poll += 10; if (S.poll >= 100) { S.poll = 0; ifState(); }
+  }
+
+  function set(id, txt) { $(id).textContent = txt; }
+  function cls(id, c) { const e = $(id); e.classList.remove('g', 'r', 'a'); if (c) e.classList.add(c); }
+  function render() {
+    const c = S.comm, n = S.sm, T = S.tcp;
+    set('#cv-comm', CN[c.st]); set('#cv-req', MODE(c.req)); set('#cv-bus', MODE(c.bus));
+    set('#cv-rs', c.st === 3 ? c.rs + ' ms' : '—'); $('#cv-rsbar').style.width = (c.st === 3 ? c.rs * 100 / RS_MS : 0) + '%';
+    cls('#cb-comm', c.st === 2 ? 'g' : (c.st === 0 ? '' : 'a'));
+    set('#cv-ethsm', SN[n.st]); set('#cv-sreq', MODE(n.req)); set('#cv-slink', n.link ? 'ACTIVE' : 'DOWN'); set('#cv-stcp', TN[n.tcp]);
+    cls('#cb-ethsm', n.st === 3 ? 'g' : (n.st === 4 ? 'r' : (n.st === 0 ? '' : 'a')));
+    set('#cv-mode', S.ctrl ? 'ACTIVE' : 'DOWN'); set('#cv-iflink', S.ifLink ? 'ACTIVE' : 'DOWN');
+    cls('#cb-if', S.ctrl ? (S.ifLink ? 'g' : 'a') : '');
+    set('#cv-pwr', S.ctrl ? 'bật' : 'power-down'); set('#cv-plink', S.phyLink ? 'UP' : 'DOWN');
+    set('#cv-an', S.ctrl && S.an > 0 && S.cable ? 'đang chạy' : (S.phyLink ? 'xong' : '—'));
+    $('#cv-anbar').style.width = (S.ctrl && S.an > 0 && S.cable ? (AN_MS - S.an) * 100 / AN_MS : (S.phyLink ? 100 : 0)) + '%';
+    cls('#cb-phy', S.ctrl ? (S.phyLink ? 'g' : (S.cable ? 'a' : 'r')) : '');
+    set('#cv-tcp', TN[T.st]); set('#cv-ip', T.ip ? '192.168.0.110' : (T.keepIp ? '192.168.0.110 (giữ)' : '0.0.0.0'));
+    set('#cv-dhcp', T.dhcpLeft >= 0 ? (S.ifLink ? 'đang xin' : 'chờ link') : (T.ip ? 'BOUND' : '—'));
+    $('#cv-dhbar').style.width = (T.dhcpLeft >= 0 ? (T.dhcpTot - T.dhcpLeft) * 100 / T.dhcpTot : (T.ip ? 100 : 0)) + '%';
+    cls('#cb-tcp', T.st === 0 ? 'g' : (T.st === 2 ? '' : 'a'));
+    const cap = n.st === 3 ? `Mạng <b>ONLINE</b>: ping trả lời được. ComM ở ${CN[c.st]}.` :
+      n.st === 4 ? 'Mất link khi đang ONLINE: EthSM ở <b>ONHOLD</b>, TcpIp giữ IP. Cắm lại cáp để thấy mạng tự lên.' :
+      c.st === 3 ? `Không ai cần mạng nhưng ComM chờ thêm <b>${c.rs} ms</b> (READY_SLEEP) trước khi xin EthSM tắt.` :
+      n.st === 0 ? 'Mạng tắt. Bấm FULL cho một user.' : `EthSM đang ở <b>${SN[n.st]}</b>.`;
+    $('#c-cap').innerHTML = cap + ' Thời gian AN/DHCP là giả định.';
+  }
+
+  function loop() {
+    if (!paused) { const k = +$('#c-speed').value; for (let i = 0; i < k; i++) tick(); render(); }
+  }
+  ['#c-diag', '#c-app'].forEach((id, u) => {
+    $(id).querySelectorAll('button').forEach(b => b.onclick = () => {
+      $(id).querySelectorAll('button').forEach(x => x.classList.toggle('sel', x === b));
+      const v = +b.dataset.v;
+      if (S.user[u] !== v) { S.user[u] = v; L('', `ComM_RequestComMode(${u === 0 ? 'Diag' : 'App'}, ${MODE(v)}_COMMUNICATION)`); }
+    });
+  });
+  $('#c-cable').onchange = () => { S.cable = $('#c-cable').checked; L(S.cable ? 'ok' : 'bad', S.cable ? 'Cắm cáp' : 'Rút cáp'); };
+  $('#c-pause').onclick = () => { paused = !paused; $('#c-pause').textContent = paused ? '▶ Chạy tiếp' : '⏸ Dừng'; };
+  $('#c-reset').onclick = () => { reset(); };
+  reset();
+  timer = setInterval(loop, 10);
+})();
+
+/* =========================================================
+   3. May trang thai EthSM, bam su kien
+   ========================================================= */
+(() => {
+  const svg = $('#sm-svg');
+  const P = { 0: [80, 60], 1: [330, 60], 2: [600, 60], 3: [600, 300], 4: [330, 300], 5: [80, 300] };
+  const W = 170, H = 46;
+  /* [from, to, label, path-hint] */
+  const T = [
+    [0, 1, 'REQ_FULL', 'M165,52 L245,52'],
+    [1, 0, 'REQ_NO', 'M245,72 L165,72'],
+    [1, 2, 'LINK_UP', 'M415,52 L515,52'],
+    [2, 1, 'LINK_DOWN', 'M515,72 L415,72'],
+    [2, 3, 'TCPIP_ONLINE', 'M590,83 L590,277'],
+    [3, 2, 'TCPIP_OTHER/OFFLINE', 'M620,277 L620,83'],
+    [3, 4, 'LINK_DOWN', 'M515,292 L415,292'],
+    [4, 2, 'LINK_UP', 'M400,277 L540,83'],
+    [2, 5, 'REQ_NO', 'M530,83 L150,277'],
+    [3, 5, 'REQ_NO', 'M600,323 C600,372 80,372 80,323'],
+    [4, 5, 'REQ_NO', 'M245,300 L165,300'],
+    [5, 0, 'TCPIP_OFFLINE', 'M60,277 L60,83'],
+  ];
+  const LBL = { 'M165,52 L245,52': [205, 44], 'M245,72 L165,72': [205, 88], 'M415,52 L515,52': [465, 44], 'M515,72 L415,72': [465, 88],
+    'M590,83 L590,277': [540, 180], 'M620,277 L620,83': [700, 180], 'M515,292 L415,292': [465, 284], 'M400,277 L540,83': [420, 200],
+    'M530,83 L150,277': [300, 160], 'M600,323 C600,372 80,372 80,323': [340, 366], 'M245,300 L165,300': [205, 292], 'M60,277 L60,83': [12, 180] };
+  const defs = svgEl('defs');
+  const mk = (id, col) => { const m = svgEl('marker', { id, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' }); m.appendChild(svgEl('path', { d: 'M0,0 L10,5 L0,10 z', fill: col })); defs.appendChild(m); };
+  mk('ar', '#445271'); mk('arh', '#ffb84d'); svg.appendChild(defs);
+  const trEls = T.map(([f, t, lab, d]) => {
+    const g = svgEl('g', { class: 'tr' });
+    g.appendChild(svgEl('path', { d, 'marker-end': 'url(#ar)' }));
+    const [lx, ly] = LBL[d];
+    g.appendChild(svgEl('text', { x: lx, y: ly, 'text-anchor': (d === 'M60,277 L60,83') ? 'start' : 'middle' }, lab));
+    svg.appendChild(g); return g;
+  });
+  const stEls = SN.map((name, i) => {
+    const [cx, cy] = P[i];
+    const g = svgEl('g', { class: 'st' });
+    g.appendChild(svgEl('rect', { x: cx - W / 2, y: cy - H / 2, width: W, height: H, rx: 10 }));
+    g.appendChild(svgEl('text', { x: cx, y: cy + 5, 'text-anchor': 'middle' }, `${i} ${name}`));
+    svg.appendChild(g); return g;
+  });
+  let cur = 0, prev = -1;
+  const evb = $('#sm-ev');
+  const btns = EVN.slice(1).map((name, i) => {
+    const b = document.createElement('button'); b.textContent = name; b.dataset.ev = i + 1; evb.appendChild(b);
+    b.onclick = () => fire(i + 1); return b;
+  });
+  function paint(hotIdx) {
+    stEls.forEach((g, i) => { g.classList.toggle('cur', i === cur); g.classList.toggle('prev', i === prev); });
+    trEls.forEach((g, i) => { const hot = i === hotIdx; g.classList.toggle('hot', hot); g.querySelector('path').setAttribute('marker-end', hot ? 'url(#arh)' : 'url(#ar)'); });
+    const only = $('#sm-only').checked;
+    btns.forEach(b => { const can = nextState(cur, +b.dataset.ev) !== cur; b.classList.toggle('can', can); b.disabled = only && !can; });
+  }
+  function fire(ev) {
+    const to = nextState(cur, ev);
+    if (to === cur) {
+      $('#sm-cap').innerHTML = `Ở <b>${SN[cur]}</b>, sự kiện <code>${EVN[ev]}</code> không làm gì (ô trống trong bảng mục 4).` +
+        (cur === 5 && ev === 1 ? ' EthSM vẫn phải chờ TcpIp OFFLINE xong; yêu cầu FULL mới sẽ được xử lý sau khi về OFFLINE (theo mức).' : '');
+      paint(-1); return;
+    }
+    const idx = T.findIndex(([f, t]) => f === cur && t === to);
+    const act = actionText(cur, to);
+    $('#sm-cap').innerHTML = `<b>${SN[cur]}</b> --${EVN[ev]}--&gt; <b>${SN[to]}</b>. Hành động: <code>${act}</code>.`;
+    prev = cur; cur = to; paint(idx);
+  }
+  $('#sm-reset').onclick = () => { cur = 0; prev = -1; paint(-1); $('#sm-cap').innerHTML = 'Đang ở <b>OFFLINE</b>. Nút viền xanh là sự kiện làm EthSM đổi trạng thái.'; };
+  $('#sm-only').onchange = () => paint(-1);
+  paint(-1);
+})();
+
+/* =========================================================
+   5. So do tuan tu
+   ========================================================= */
+(() => {
+  const svg = $('#sq-svg');
+  const LN = ['Bài học (user)', 'ComM', 'EthSM', 'EthIf', 'Eth / EthTrcv', 'TcpIp / lwIP'];
+  const X = LN.map((_, i) => 75 + i * 150);
+  const COL = ['#95a1b8', '#b48cff', '#ffb84d', '#4fb3ff', '#4cd69a', '#ff8fc8'];
+  /* [from, to, nhan, giai thich, trang thai EthSM moi (tuy chon)] */
+  const SC = {
+    up: [
+      [0, 1, 'ComM_RequestComMode(Diag, FULL)', 'l11_cmd = 1. ComM chỉ ghi nhớ yêu cầu của user.'],
+      [1, 1, 'MainFunction: phân xử → FULL', 'Có ít nhất một user FULL. Kênh → NO_COM_REQUEST_PENDING.'],
+      [1, 2, 'EthSM_RequestComMode(0, FULL)', 'ComM xin Bus SM của kênh. EthSM cũng chỉ ghi nhớ.'],
+      [2, 3, 'EthIf_SetControllerMode(0, ACTIVE)', 'EthSM: OFFLINE → WAIT_TRCVLINK.', 1],
+      [3, 4, 'EthTrcv_SetTransceiverMode(ACTIVE); Eth_SetControllerMode(ACTIVE)', 'Bật PHY trước, MAC sau (bài 10).'],
+      [4, 4, 'auto-negotiation ~2 s', 'PHY và switch thỏa thuận tốc độ. Không ai phải chờ: mọi main function vẫn chạy.'],
+      [3, 4, 'GetLinkState = ACTIVE; GetBaudRate, GetDuplexMode', 'EthIf_MainFunctionState hỏi mỗi 100 ms, chỉnh MAC cho khớp PHY.'],
+      [3, 2, 'EthSM_TrcvLinkStateChg(0, ACTIVE)', 'Callback đi lên. EthSM ghi link = ACTIVE.'],
+      [2, 5, 'TcpIp_RequestComMode(0, ONLINE)', 'EthSM: WAIT_TRCVLINK → WAIT_ONLINE.', 2],
+      [5, 5, 'netif_set_link_up; DHCP → có IP', 'TcpIp ở STARTUP tới khi lwIP có địa chỉ.'],
+      [5, 2, 'EthSM_TcpIpModeIndication(0, ONLINE)', 'Gọi từ TcpIp_MainFunction.'],
+      [2, 1, 'ComM_BusSM_ModeIndication(0, FULL)', 'EthSM: WAIT_ONLINE → ONLINE.', 3],
+      [1, 0, 'ComM_GetCurrentComMode = FULL', 'Kênh → FULL_COM_NETWORK_REQUESTED. Ping trả lời.'],
+    ],
+    cable: [
+      [4, 4, 'cáp rút: PHY mất link', 'Không có ngắt; phải chờ lần hỏi kế tiếp.'],
+      [3, 4, 'GetLinkState = DOWN', 'EthIf_MainFunctionState (≤ 100 ms sau).'],
+      [3, 2, 'EthSM_TrcvLinkStateChg(0, DOWN)', 'EthSM ghi link = DOWN.'],
+      [2, 5, 'TcpIp_RequestComMode(0, ONHOLD)', 'EthSM: ONLINE → ONHOLD.', 4],
+      [5, 5, 'netif_set_link_down; giữ IP, socket', 'Kết nối TCP chưa bị hủy; nếu link về nhanh, chúng chạy tiếp.'],
+      [2, 1, 'ComM_BusSM_ModeIndication(0, NO)', 'Kênh → NO_COM_REQUEST_PENDING; yêu cầu FULL vẫn giữ.'],
+      [4, 4, 'cáp cắm lại: AN ~2 s', 'Controller vẫn ACTIVE suốt thời gian rút cáp.'],
+      [3, 2, 'EthSM_TrcvLinkStateChg(0, ACTIVE)', 'Sau GetLinkState/GetBaudRate như lúc bật.'],
+      [2, 5, 'TcpIp_RequestComMode(0, ONLINE)', 'EthSM: ONHOLD → WAIT_ONLINE.', 2],
+      [5, 5, 'DHCP REBOOT (IP cũ)', 'Nhanh hơn DISCOVER.'],
+      [5, 2, 'EthSM_TcpIpModeIndication(0, ONLINE)', ''],
+      [2, 1, 'ComM_BusSM_ModeIndication(0, FULL)', 'EthSM: WAIT_ONLINE → ONLINE. ComM → FULL_COM_NETWORK_REQUESTED.', 3],
+    ],
+    down: [
+      [0, 1, 'ComM_RequestComMode(Diag, NO)', 'l11_cmd = 2.'],
+      [1, 1, 'phân xử → NO; READY_SLEEP 3000 ms', 'Mạng vẫn chạy trong lúc đếm.'],
+      [1, 2, 'EthSM_RequestComMode(0, NO)', 'Hết READY_SLEEP. Kênh → NO_COM_NO_PENDING_REQUEST.'],
+      [2, 5, 'TcpIp_RequestComMode(0, OFFLINE)', 'EthSM: ONLINE → WAIT_OFFLINE. Controller vẫn ACTIVE để các gói cuối ra được.', 5],
+      [5, 5, 'DHCPRELEASE; xóa IP; báo SoAd đóng socket', 'lwIP hủy kết nối TCP khi mất IP.'],
+      [5, 2, 'EthSM_TcpIpModeIndication(0, OFFLINE)', ''],
+      [2, 3, 'EthIf_SetControllerMode(0, DOWN)', 'EthSM: WAIT_OFFLINE → OFFLINE.', 0],
+      [3, 4, 'Eth_SetControllerMode(DOWN); EthTrcv_SetTransceiverMode(DOWN)', 'Ngược thứ tự lúc bật: MAC trước, PHY sau. PHY vào power-down.'],
+      [2, 1, 'ComM_BusSM_ModeIndication(0, NO)', 'Mạng tắt hẳn. Ping timeout.'],
+    ],
+  };
+  const ROW = 34, TOP = 56;
+  let scn = 'up', k = 0, playing = false;
+  function base() {
+    svg.innerHTML = '';
+    const n = SC[scn].length, h = TOP + n * ROW + 20;
+    svg.setAttribute('viewBox', `0 0 900 ${h}`);
+    const defs = svgEl('defs');
+    COL.forEach((c, i) => { const m = svgEl('marker', { id: 'sqa' + i, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto' }); m.appendChild(svgEl('path', { d: 'M0,0 L10,5 L0,10 z', fill: c })); defs.appendChild(m); });
+    svg.appendChild(defs);
+    LN.forEach((name, i) => {
+      svg.appendChild(svgEl('rect', { x: X[i] - 68, y: 8, width: 136, height: 28, rx: 7, fill: '#1d2638', stroke: COL[i] }));
+      svg.appendChild(svgEl('text', { x: X[i], y: 27, 'text-anchor': 'middle', fill: '#e4e9f3', 'font-size': 12 }, name));
+      svg.appendChild(svgEl('line', { x1: X[i], y1: 36, x2: X[i], y2: h - 6, stroke: '#2b3750', 'stroke-dasharray': '4 4' }));
+    });
+    svg.appendChild(svgEl('text', { id: 'sq-st', x: 892, y: h - 8, 'text-anchor': 'end', fill: '#ffb84d', 'font-size': 12 }, ''));
+    k = 0;
+    $('#sq-cap').textContent = 'Bấm "Bước tiếp" để xem từng lời gọi.';
+  }
+  function step() {
+    const L = SC[scn]; if (k >= L.length) return false;
+    const [f, t, lab, why, st] = L[k];
+    const y = TOP + k * ROW + 10;
+    const c = COL[f];
+    svg.querySelectorAll('.cur').forEach(e => { e.classList.remove('cur'); e.setAttribute('opacity', '0.75'); });
+    const g = svgEl('g', { class: 'cur' });
+    if (f === t) {
+      g.appendChild(svgEl('path', { d: `M${X[f]},${y - 6} h26 v14 h-24`, stroke: c, 'stroke-width': 2, fill: 'none', 'marker-end': `url(#sqa${f})` }));
+      g.appendChild(svgEl('text', { x: X[f] + 32, y: y + 4, fill: c, 'font-size': 11 }, lab));
+    } else {
+      const dir = t > f ? 1 : -1;
+      g.appendChild(svgEl('line', { x1: X[f], y1: y, x2: X[t] - dir * 3, y2: y, stroke: c, 'stroke-width': 2, 'marker-end': `url(#sqa${f})` }));
+      const mx = (X[f] + X[t]) / 2;
+      const span = Math.abs(X[t] - X[f]);
+      const fs = lab.length * 6.6 > span ? Math.max(8.5, span / lab.length * 1.5) : 11;
+      g.appendChild(svgEl('text', { x: mx, y: y - 5, 'text-anchor': 'middle', fill: c, 'font-size': fs }, lab));
+    }
+    svg.appendChild(g);
+    if (st !== undefined) svg.querySelector('#sq-st').textContent = 'EthSM: ' + SN[st];
+    $('#sq-cap').innerHTML = `<b>${k + 1}/${L.length}</b> ${lab}${why ? ' — ' + why : ''}`;
+    k++; return true;
+  }
+  $('#sq-scn').onchange = () => { scn = $('#sq-scn').value; playing = false; base(); };
+  $('#sq-next').onclick = () => step();
+  $('#sq-reset').onclick = () => { playing = false; base(); };
+  $('#sq-play').onclick = async () => {
+    if (playing) return; playing = true;
+    if (k >= SC[scn].length) base();
+    while (playing && step()) await sleep(900);
+    playing = false;
+  };
+  base();
+})();
+
+initQuiz('#quiz', [
+  ['User Diag yêu cầu NO, user App yêu cầu FULL trên cùng kênh. ComM làm gì?', ['Tắt kênh vì có user yêu cầu NO', 'Giữ kênh FULL vì có ít nhất một user cần FULL', 'Chuyển kênh sang SILENT'], 1,
+    'Phân xử của ComM: kênh FULL nếu bất kỳ user nào của kênh cần FULL.'],
+  ['Vì sao ComM ở FULL_COM_READY_SLEEP một lúc trước khi xin EthSM NO?', ['Để chờ PHY nguội', 'Để tránh bật/tắt mạng liên tục khi user thả rồi cần lại ngay; trong AUTOSAR, Nm thường quyết định lúc ngủ', 'Vì EthSM cần 3 s để xử lý'], 1,
+    'Bật lại mạng tốn vài giây (AN, DHCP). Dự án dùng hằng số 3000 ms thay cho Nm.'],
+  ['Đang ONLINE thì rút cáp. EthSM chuyển sang đâu?', ['OFFLINE', 'WAIT_TRCVLINK', 'ONHOLD'], 2,
+    'ONHOLD: TcpIp giữ IP và socket, controller vẫn ACTIVE, chờ link về.'],
+  ['ComM yêu cầu NO khi EthSM đang ONLINE. Vì sao EthSM không tắt controller ngay?', ['Vì SWS cấm tắt controller', 'Vì TcpIp cần gửi DHCPRELEASE và đóng kết nối trước; EthSM qua WAIT_OFFLINE chờ TcpIp báo OFFLINE', 'Vì EthIf chưa sẵn sàng'], 1,
+    'Tắt MAC trước thì các gói cuối không ra được.'],
+  ['Hàm nào báo cho EthSM rằng link đã lên?', ['EthSM_TrcvLinkStateChg, do EthIf gọi', 'ComM_BusSM_ModeIndication, do ComM gọi', 'TcpIp_RequestComMode'], 0,
+    'EthIf_MainFunctionState hỏi EthTrcv, chỉnh MAC rồi gọi callback này.'],
+  ['"Sự kiện theo mức" trong EthSM nghĩa là gì?', ['Callback chỉ ghi nhớ trạng thái mới nhất; main function so trạng thái nhớ với trạng thái máy để chọn sự kiện', 'Mỗi callback chuyển trạng thái ngay lập tức', 'Sự kiện có mức ưu tiên ngắt'], 0,
+    'Không mất sự kiện khi callback tới "sai lúc", ví dụ link lên trước khi có yêu cầu FULL.'],
+  ['Ai trong dự án đóng vai BswM / ứng dụng quyết định khi nào cần mạng?', ['EthIf', 'Bài học, qua l11_cmd → ComM_RequestComMode', 'lwIP'], 1,
+    'Trong ECU thật, quy tắc chế độ (khóa điện, chẩn đoán...) nằm ở BswM và các SW-C.'],
+]);
+
+initTocSpy();
+initProgress(11);
+</script>
+</body>
+</html>

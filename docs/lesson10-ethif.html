@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bài 10 · EthIf: Ethernet Interface</title>
+<link rel="stylesheet" href="assets/style.css?v=3">
+<style>
+  .grid2 > * { min-width: 0; }
+  .layers { display: grid; gap: 6px; }
+  .layers .L { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 10px; align-items: center; border: 1px solid var(--line); border-radius: 9px; padding: 7px 12px; background: var(--panel2); font-size: 13px; transition: all .3s; }
+  .layers .L b { font-family: var(--mono); font-size: 12.5px; }
+  .layers .L .d { color: var(--muted); font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+  .layers .L.on { border-color: var(--amber); box-shadow: 0 0 0 3px rgba(255, 184, 77, .2); }
+  .layers .L.on .d { color: #ffe2b0; }
+  .layers .L.ok { border-color: var(--green); }
+  .layers .L.ok .d { color: var(--green); }
+  .layers .L.bad { border-color: var(--red); }
+  .layers .L.bad .d { color: var(--red); }
+  .otab td, .otab th { font-size: 12.5px; padding: 4px 8px; }
+  .otab tr.hit td { background: #3a3220; }
+  .otab tr.dyn td { color: var(--violet); }
+  .cnt { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; margin-top: 10px; }
+  .cnt div { background: var(--panel2); border-radius: 8px; padding: 5px 9px; font-size: 12px; color: var(--muted); }
+  .cnt b { display: block; color: var(--text); font-family: var(--mono); font-size: 15px; }
+  /* Tx buffer */
+  .bar { display: flex; height: 38px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin: 8px 0; font-family: var(--mono); font-size: 11px; }
+  .bar > div { display: flex; align-items: center; justify-content: center; border-right: 1px solid var(--line); white-space: nowrap; overflow: hidden; transition: background .3s; min-width: 0; }
+  .seg-h { background: #2a2140; } .seg-h.fill { background: #5a3f8a; }
+  .seg-t { background: #1f3340; } .seg-t.fill { background: #2f6f8a; }
+  .seg-p { background: #1d2638; } .seg-p.fill { background: #2f6a4e; }
+  .seg-f { background: #121822; color: var(--muted); }
+  .chain { display: flex; gap: 10px; flex-wrap: wrap; align-items: stretch; margin: 6px 0; }
+  .pb { border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; background: var(--panel2); font-family: var(--mono); font-size: 11.5px; min-width: 120px; transition: all .3s; }
+  .pb.on { border-color: var(--amber); box-shadow: 0 0 0 3px rgba(255, 184, 77, .2); }
+  .pb small { display: block; color: var(--muted); }
+  .arrow { align-self: center; color: var(--muted); }
+  /* Link timeline */
+  .boards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
+  .box { border: 2px solid var(--line); border-radius: 10px; padding: 8px 10px; background: var(--panel2); font-size: 12.5px; transition: all .3s; min-width: 0; }
+  .box h5 { margin: 0 0 6px; font-size: 13px; }
+  .box .kv { display: flex; justify-content: space-between; gap: 6px; font-family: var(--mono); font-size: 12px; }
+  .box.g { border-color: #2f8a62; } .box.r { border-color: #6a2a36; } .box.a { border-color: #6a5326; }
+  .pbar { height: 6px; background: #2b3750; border-radius: 3px; overflow: hidden; margin-top: 5px; }
+  .pbar i { display: block; height: 100%; width: 0; background: var(--amber); transition: width .1s linear; }
+  .log { background: #0a0f18; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-family: var(--mono); font-size: 12px; height: 170px; overflow-y: auto; }
+  .log div { white-space: pre-wrap; } .log .ok { color: var(--green); } .log .bad { color: var(--red); } .log .inf { color: var(--muted); } .log .acc { color: var(--violet); }
+  .stack { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .stack .col { border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: var(--panel2); min-width: 0; }
+  .stack .col h5 { margin: 0 0 6px; }
+  .stack .blk { border: 1px solid var(--line); border-radius: 7px; padding: 5px 8px; margin: 4px 0; font-family: var(--mono); font-size: 12px; background: #141b28; }
+  .stack .blk.new { border-color: var(--green); }
+  .stack .blk.off { opacity: .45; text-decoration: line-through; }
+  @media (max-width: 760px) { .boards { grid-template-columns: 1fr 1fr; } .layers .L { grid-template-columns: 1fr; } .stack { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">Bài 10 · EthIf<small>Ethernet trong AUTOSAR</small></div>
+    <div class="progress"><div id="progress-bar"></div></div>
+    <small id="progress-label" style="color:var(--muted);font-size:12px"></small>
+    <nav>
+      <a href="#muc-tieu">Mục tiêu</a>
+      <a href="#vai-tro">1. EthIf đứng ở đâu</a>
+      <a href="#controller">2. Controller EthIf và VLAN</a>
+      <a href="#nhan">3. Đường nhận: phân phối theo EtherType</a>
+      <a href="#gui">4. Đường gửi và TxConfirmation</a>
+      <a href="#link">5. Theo dõi link</a>
+      <a href="#tcpip">6. lwIP chạy trên EthIf</a>
+      <a href="#cau-hinh">7. Cấu hình EthIf</a>
+      <a href="#autosar">8. Liên hệ AUTOSAR</a>
+      <a href="#bai-tap">9. Bài tập trên mạch</a>
+      <a href="#trac-nghiem">10. Tự kiểm tra</a>
+    </nav>
+    <a class="back" href="index.html">← Về lộ trình</a>
+  </aside>
+
+<main>
+  <span class="tag">Phần B · Kiến trúc AUTOSAR</span><span class="tag">~3 giờ</span><span class="tag">cần bài 5, 8, 9</span>
+  <h1>Bài 10: EthIf, lớp giao tiếp Ethernet</h1>
+  <p class="lead">Bài 8 có Eth Driver, bài 9 có EthTrcv. Nhưng chưa có ai nối chúng với phần mềm phía trên. Bài này viết EthIf đầy đủ: nó nhận frame từ Eth và chia cho đúng module theo EtherType, ghi nhớ ai gửi buffer nào, và theo dõi link. Cuối bài, lwIP chạy lại trên mạch, nhưng lần này mọi frame đi qua Eth → EthIf → TcpIp. Lệnh <code>ping 192.168.0.110</code> có trả lời là dấu hiệu cả chuỗi đã chạy đúng.</p>
+
+  <section id="muc-tieu" class="card note">
+    <b>Sau bài này bạn sẽ:</b>
+    <ul style="margin:6px 0 0">
+      <li>Giải thích được ba việc của EthIf: trừu tượng hóa controller, phân phối frame theo EtherType, theo dõi link.</li>
+      <li>Hiểu "controller EthIf" khác controller Eth thế nào, và vì sao VLAN nằm ở EthIf (nối sang bài 13).</li>
+      <li>Lần theo một frame ARP/ICMP từ descriptor DMA lên lwIP và một frame trả lời đi ngược xuống.</li>
+      <li>Biết vì sao EthIf chỉ báo "link lên" sau khi đã chỉnh tốc độ MAC.</li>
+      <li>Chạy lwIP trên chồng Bsw tự viết, không còn <code>HAL_ETH_*</code> và <code>ethernetif.c</code> trên đường dữ liệu.</li>
+    </ul>
+  </section>
+
+  <!-- ============ 1 ============ -->
+  <h2 id="vai-tro">1. EthIf đứng ở đâu</h2>
+  <p>Trong AUTOSAR, EthIf (Ethernet Interface) nằm ở tầng <b>ECU Abstraction</b>, cùng tầng với EthTrcv. Bên dưới nó là các driver: Eth (MAC trong vi điều khiển), EthTrcv (PHY), và EthSwt nếu ECU có switch. Bên trên là các module dùng Ethernet: TcpIp, EthSM, và các module chạy thẳng trên Ethernet như EthTSyn (bài 16). Các module trên chỉ gọi EthIf; chúng không biết có bao nhiêu MAC, PHY nào, VLAN nào.</p>
+  <table>
+    <tr><th>Việc</th><th>EthIf tối giản (bài 8–9)</th><th>EthIf đầy đủ (bài 10, <code>Bsw/Ecual/EthIf/</code>)</th></tr>
+    <tr><td>Khởi tạo</td><td>Không có</td><td><code>EthIf_Init(&amp;EthIf_Config)</code></td></tr>
+    <tr><td>Bật / tắt</td><td>Bài học tự gọi Eth và EthTrcv</td><td><code>EthIf_SetControllerMode</code>: EthTrcv rồi Eth (lên), Eth rồi EthTrcv (xuống)</td></tr>
+    <tr><td>Nhận</td><td>Chuyển mọi frame cho một hook</td><td>Tìm controller EthIf (VLAN), tìm owner theo EtherType, gọi <code>&lt;Owner&gt;_RxIndication</code></td></tr>
+    <tr><td>Gửi</td><td>Bài học gọi thẳng <code>Eth_ProvideTxBuffer</code></td><td><code>EthIf_ProvideTxBuffer</code> / <code>EthIf_Transmit</code>, nhớ owner của từng buffer</td></tr>
+    <tr><td>Link</td><td>Bài 9 tự hỏi EthTrcv</td><td><code>EthIf_MainFunctionState</code>: hỏi link, chỉnh tốc độ MAC, báo EthSM</td></tr>
+  </table>
+  <p>Hook <code>EthIf_SetTestHooks</code> của bài 8–9 vẫn được giữ, nên hai bài đó vẫn chạy như cũ. Hook được gọi trước khi EthIf phân phối frame.</p>
+
+  <!-- ============ 2 ============ -->
+  <h2 id="controller">2. Controller EthIf và VLAN</h2>
+  <p>Tầng trên nói chuyện với EthIf bằng <b>chỉ số controller EthIf</b> (<code>CtrlIdx</code>), không phải chỉ số MAC. Mỗi controller EthIf được cấu hình (<code>EthIfController</code>) gồm: một Eth controller, một EthTrcv, và tùy chọn một <b>VLAN ID</b>. Trên mạch này có một MAC, một PHY, không VLAN, nên chỉ có một controller EthIf số 0:</p>
+<pre><code><span style="color:#7f8ea8">/* EthIf_Cfg.c */</span>
+static const EthIf_CtrlConfigType EthIf_CtrlConfig[ETHIF_MAX_CTRLS] =
+{
+  { .EthCtrlIdx = 0, .EthTrcvIdx = 0, .VlanId = ETHIF_VLAN_NONE, .Mtu = 1500 },
+};</code></pre>
+  <p>Ý nghĩa của lớp trung gian này hiện rõ khi có VLAN. Thêm một dòng <code>{ .EthCtrlIdx = 0, .EthTrcvIdx = 0, .VlanId = 10 }</code> là có thêm controller EthIf số 1, chạy trên cùng MAC nhưng chỉ gửi/nhận frame có tag VLAN 10. TcpIp có thể gán cho nó một địa chỉ IP riêng. Với TcpIp, đó là hai "card mạng" khác nhau. EthIf lo chèn tag khi gửi và gỡ tag khi nhận. Code EthIf của dự án đã có sẵn phần này (xem <code>EthIf_ProvideTxBuffer</code> và bước 1 của <code>EthIf_RxIndication</code>), nhưng cấu hình mặc định không bật. Bài 13 làm VLAN bằng tay để thấy từng byte.</p>
+  <div class="card note tight">Khi nhiều controller EthIf dùng chung một MAC, <code>EthIf_SetControllerMode(DOWN)</code> của một controller không được tắt MAC nếu controller kia còn chạy. EthIf của dự án đếm số controller EthIf đang ACTIVE trên mỗi MAC, và chỉ tắt MAC/PHY khi số đó về 0.</div>
+
+  <!-- ============ 3 ============ -->
+  <h2 id="nhan">3. Đường nhận: phân phối theo EtherType</h2>
+  <p>Eth Driver chỉ biết lấy frame ra khỏi descriptor và gọi <code>EthIf_RxIndication(CtrlIdx, FrameType, IsBroadcast, PhysAddrPtr, DataPtr, LenByte)</code>. <code>FrameType</code> là EtherType đọc ở byte 12–13, <code>PhysAddrPtr</code> là MAC nguồn, <code>DataPtr</code> trỏ vào payload. EthIf làm tiếp ba bước:</p>
+  <ol>
+    <li>Nếu <code>FrameType = 0x8100</code>: đọc VID trong tag, lấy EtherType bên trong, bỏ 4 byte tag.</li>
+    <li>Tìm controller EthIf cùng MAC và cùng VLAN (hoặc cùng "không VLAN"). Không có, hoặc controller đó đang DOWN: bỏ frame.</li>
+    <li>Tìm <b>owner</b> của EtherType trong bảng <code>EthIfFrameOwnerConfig</code>, rồi gọi hàm RxIndication của owner đó (<code>EthIfRxIndicationConfig</code>). Không có owner: bỏ frame.</li>
+  </ol>
+  <p>Trên mạch, TcpIp là owner của 0x0800 (IPv4) và 0x0806 (ARP). Frame IPv6 (0x86DD) mà Windows gửi multicast thường xuyên sẽ bị bỏ, vì dự án không có ai nhận IPv6. Bài tập 10.2 cho bạn đăng ký một owner tạm cho EtherType đó.</p>
+  <div class="demo">
+    <div class="demo-title">Mô phỏng: một frame đi qua EthIf_RxIndication</div>
+    <div class="controls">
+      <label>Frame <select id="d-frame">
+        <option value="arp">ARP request từ PC (0x0806, broadcast)</option>
+        <option value="icmp">ICMP echo (ping) tới 192.168.0.110 (0x0800)</option>
+        <option value="ipv6">IPv6 multicast của Windows (0x86DD)</option>
+        <option value="test">Frame thử nghiệm 0x88B5</option>
+        <option value="vlan10">IPv4 có tag VLAN 10 (0x8100)</option>
+        <option value="vlan20">IPv4 có tag VLAN 20 (0x8100)</option>
+      </select></label>
+      <label><input type="checkbox" id="d-reg"> Đăng ký owner 0x86DD (lệnh 3)</label>
+      <label><input type="checkbox" id="d-vlan"> Thêm EthIfCtrl 1 = VLAN 10</label>
+      <label><input type="checkbox" id="d-active" checked> EthIfCtrl đang ACTIVE</label>
+    </div>
+    <div class="controls">
+      <button class="primary" id="d-go">▶ Gửi frame</button>
+      <button id="d-next">Bước tiếp ›</button>
+      <button id="d-reset">↺ Xóa bộ đếm</button>
+    </div>
+    <div class="grid2">
+      <div class="layers" id="d-layers">
+        <div class="L"><b>Eth_Receive</b><span class="d">–</span></div>
+        <div class="L"><b>EthIf_RxIndication</b><span class="d">–</span></div>
+        <div class="L"><b>1. VLAN?</b><span class="d">–</span></div>
+        <div class="L"><b>2. Controller EthIf</b><span class="d">–</span></div>
+        <div class="L"><b>3. Owner</b><span class="d">–</span></div>
+        <div class="L"><b>Tầng trên</b><span class="d">–</span></div>
+      </div>
+      <div>
+        <table class="otab">
+          <tr><th>EthIfFrameOwnerConfig</th><th>Owner</th><th>RxIndication</th></tr>
+          <tr data-t="0800"><td>0x0800 IPv4</td><td>0</td><td>TcpIp_RxIndication</td></tr>
+          <tr data-t="0806"><td>0x0806 ARP</td><td>0</td><td>TcpIp_RxIndication</td></tr>
+          <tr data-t="86DD" class="dyn" id="d-dynrow" style="display:none"><td>0x86DD IPv6 (lệnh 3)</td><td>1</td><td>L10_UserRx</td></tr>
+        </table>
+        <table class="otab" style="margin-top:8px">
+          <tr><th>EthIfCtrl</th><th>Eth</th><th>VLAN</th></tr>
+          <tr data-c="0"><td>0</td><td>0</td><td>không</td></tr>
+          <tr data-c="1" id="d-ctrl1" style="display:none"><td>1</td><td>0</td><td>10</td></tr>
+        </table>
+      </div>
+    </div>
+    <div class="cnt" id="d-cnt"></div>
+    <div class="caption" id="d-cap">Chọn frame rồi bấm <b>Gửi frame</b> (hoặc <b>Bước tiếp</b> để đi từng bước). Bộ đếm bên dưới có tên giống các biến <code>l10_*</code>.</div>
+  </div>
+  <div class="card warn tight"><b>Con trỏ chỉ sống trong callback.</b> <code>DataPtr</code> trỏ thẳng vào buffer DMA. Khi <code>EthIf_RxIndication</code> trả về, Eth trả descriptor cho DMA và buffer có thể bị ghi đè. Vì vậy owner nào cần giữ dữ liệu phải chép ngay: TcpIp chép vào một pbuf, <code>L10_UserRx</code> chép vào buffer gửi khi echo.</div>
+
+  <!-- ============ 4 ============ -->
+  <h2 id="gui">4. Đường gửi và TxConfirmation</h2>
+  <p>Gửi là hai bước, giống Eth Driver nhưng thêm <code>FrameType</code> ngay từ lúc xin buffer:</p>
+  <ol>
+    <li><code>EthIf_ProvideTxBuffer(CtrlIdx, FrameType, Priority, &amp;BufIdx, &amp;BufPtr, &amp;LenByte)</code>: EthIf xin buffer của Eth. Nếu controller có VLAN, nó xin thêm 4 byte, ghi tag (VID từ cấu hình, PCP từ <code>Priority</code>), rồi trả con trỏ nằm sau tag. EthIf cũng ghi nhớ: buffer số <code>BufIdx</code> thuộc owner của <code>FrameType</code>.</li>
+    <li><code>EthIf_Transmit(CtrlIdx, BufIdx, FrameType, TxConfirmation, LenByte, PhysAddrPtr)</code>: gọi <code>Eth_Transmit</code>. Eth điền MAC đích, MAC nguồn, EtherType vào 14 byte đầu buffer rồi giao cho DMA.</li>
+  </ol>
+  <p>Nếu <code>TxConfirmation = TRUE</code>, khi DMA gửi xong, chuỗi gọi là <code>EthIf_MainFunctionTx → Eth_TxConfirmation → EthIf_TxConfirmation → &lt;Owner&gt;_TxConfirmation</code>. Nhờ bảng ghi nhớ ở bước 1, EthIf biết phải báo cho ai, và báo bằng chỉ số controller EthIf chứ không phải chỉ số MAC.</p>
+  <p>TcpIp của dự án gửi bằng cách này. lwIP đưa xuống một <b>chuỗi pbuf</b> đã có sẵn header Ethernet 14 byte. <code>TcpIp_LinkOutput</code> đọc MAC đích và EtherType từ header, xin buffer cho phần còn lại, chép phần payload từ chuỗi pbuf vào buffer, rồi gọi <code>EthIf_Transmit</code>. Header do Eth tự viết lại, nên không cần chép.</p>
+  <div class="demo">
+    <div class="demo-title">Từng bước: chuỗi pbuf của lwIP → buffer của Eth</div>
+    <div class="controls">
+      <label>Frame lwIP (gồm header 14 B) <input type="range" id="t-len" min="60" max="1514" value="1514"> <b id="t-lenv" class="mono">1514</b> B</label>
+      <label>pbuf dài tối đa <select id="t-pb"><option value="592">592 B (PBUF_POOL)</option><option value="4000">1 pbuf liền</option><option value="200">200 B</option></select></label>
+      <label><input type="checkbox" id="t-vlan"> Controller có VLAN 10</label>
+    </div>
+    <div class="controls">
+      <button id="t-next">Bước tiếp ›</button>
+      <button class="primary" id="t-play">▶ Chạy hết</button>
+      <button id="t-reset">↺ Làm lại</button>
+    </div>
+    <div class="chain" id="t-chain"></div>
+    <div style="font-size:12.5px;color:var(--muted)">Buffer Tx của Eth (1536 B, <code>s_txBuf[BufIdx]</code>):</div>
+    <div class="bar" id="t-bar"></div>
+    <div class="caption" id="t-cap">Bấm <b>Bước tiếp</b>.</div>
+  </div>
+
+  <!-- ============ 5 ============ -->
+  <h2 id="link">5. Theo dõi link</h2>
+  <p>Như bài 9 đã nói, EthTrcv không tự báo khi link đổi. EthIf của dự án hỏi trong <code>EthIf_MainFunctionState</code> (BswStack gọi mỗi 100 ms):</p>
+<pre><code>EthTrcv_GetLinkState(trcv, &amp;ls);
+if (ls == ACTIVE &amp;&amp; daBao == DOWN) {
+  if (EthTrcv_GetBaudRate(...) == E_OK &amp;&amp; EthTrcv_GetDuplexMode(...) == E_OK) {
+    Eth_Stm32_SetSpeedDuplex(ethCtrl, baud, duplex);   <span style="color:#7f8ea8">/* MAC cung nhip voi PHY */</span>
+    EthSM_TrcvLinkStateChg(ctrl, ACTIVE);              <span style="color:#7f8ea8">/* + user cau hinh + hook bai hoc */</span>
+  }                                                    <span style="color:#7f8ea8">/* AN chua xong: lan sau hoi lai */</span>
+} else if (ls == DOWN &amp;&amp; daBao == ACTIVE) {
+  EthSM_TrcvLinkStateChg(ctrl, DOWN);
+}</code></pre>
+  <p>Điểm cần để ý: EthIf <b>chỉ báo "link lên" sau khi đã chỉnh tốc độ MAC</b>. Nếu báo sớm, EthSM sẽ cho TcpIp ONLINE và lwIP gửi DHCP/ARP trong lúc MAC còn chạy sai tốc độ (bài 9.3 đã cho thấy hậu quả). Ở bài 10 chưa có EthSM, nên <code>L10_LinkHook</code> làm thay việc đơn giản nhất: link lên thì <code>TcpIp_RequestComMode(ONLINE)</code>, link xuống thì <code>ONHOLD</code>.</p>
+  <div class="demo">
+    <div class="demo-title">Mô phỏng: EthIf_MainFunctionState mỗi 100 ms</div>
+    <div class="boards">
+      <div class="box" id="k-phy"><h5>PHY (EthTrcv)</h5>
+        <div class="kv"><span>cáp</span><span id="k-cab">cắm</span></div>
+        <div class="kv"><span>BSR.link</span><span id="k-bsr">1</span></div>
+        <div class="kv"><span>AN</span><span id="k-an">xong · 100M FD</span></div>
+        <div class="pbar"><i id="k-anbar"></i></div>
+      </div>
+      <div class="box" id="k-if"><h5>EthIf</h5>
+        <div class="kv"><span>đã báo</span><span id="k-rep">ACTIVE</span></div>
+        <div class="kv"><span>speedSync</span><span id="k-sync">1</span></div>
+      </div>
+      <div class="box" id="k-mac"><h5>MAC (MACCR)</h5>
+        <div class="kv"><span>FES / DM</span><span id="k-fes">100M / FD</span></div>
+        <div class="kv"><span>khớp PHY</span><span id="k-match">có</span></div>
+      </div>
+      <div class="box" id="k-up"><h5>Tầng trên</h5>
+        <div class="kv"><span>TcpIp</span><span id="k-tcp">ONLINE</span></div>
+        <div class="kv"><span>frame lỗi</span><span id="k-err">0</span></div>
+      </div>
+    </div>
+    <div class="controls">
+      <button id="k-unplug">Rút cáp</button>
+      <button id="k-plug100">Cắm cáp (switch 100M)</button>
+      <button id="k-plug10">Cắm cáp (switch chỉ 10M)</button>
+      <label><input type="checkbox" id="k-early"> Báo link ngay khi BSR.link = 1 (cách làm sai)</label>
+      <button id="k-pause">⏸ Tạm dừng</button>
+    </div>
+    <div class="log" id="k-log"></div>
+    <div class="caption" id="k-cap">Mỗi dòng log là một lần gọi <code>EthIf_MainFunctionState</code>. Thử rút cáp, rồi cắm vào switch 10M với và không có ô "cách làm sai". Mô phỏng cố ý kéo dài khoảng "BSR đã báo link nhưng AN chưa chốt tốc độ" để dễ thấy; trên mạch khoảng này thường rất ngắn, nhưng code phải đúng cả khi nó xảy ra.</div>
+  </div>
+
+  <!-- ============ 6 ============ -->
+  <h2 id="tcpip">6. lwIP chạy trên EthIf</h2>
+  <p>Dự án chưa có TcpIp AUTOSAR. Nhưng đã có lwIP chạy tốt từ bài 5–7. <code>Bsw/Services/TcpIp/</code> là một <b>lớp bọc</b> để lwIP đóng vai TcpIp: phía dưới nó nói chuyện với EthIf như một owner, phía trên (bài 11, 12) nó có API theo kiểu SWS TcpIp. Nó không phải TcpIp AUTOSAR thật: IP, ARP, ICMP, DHCP, TCP vẫn do lwIP làm.</p>
+  <div class="stack">
+    <div class="col"><h5>Trước (bài 5–7, CubeMX)</h5>
+      <div class="blk">lwIP (gnetif)</div>
+      <div class="blk">ethernetif.c: low_level_output / ethernetif_input</div>
+      <div class="blk">HAL_ETH_Transmit / HAL_ETH_ReadData</div>
+      <div class="blk">MX_LWIP_Process: input + sys_check_timeouts + ethernet_link_check_state (lan8742)</div>
+    </div>
+    <div class="col"><h5>Bài 10 (Bsw)</h5>
+      <div class="blk">lwIP (gnetif, giữ nguyên)</div>
+      <div class="blk new">TcpIp: TcpIp_LinkOutput / TcpIp_RxIndication</div>
+      <div class="blk new">EthIf: ProvideTxBuffer / Transmit / RxIndication</div>
+      <div class="blk new">Eth + EthTrcv (bài 8, 9)</div>
+      <div class="blk new">BswStack_MainFunction: EthIf Rx/Tx/State + TcpIp_MainFunction (sys_check_timeouts)</div>
+    </div>
+  </div>
+  <ul>
+    <li><b>Gửi:</b> <code>TcpIp_Init</code> đổi con trỏ <code>gnetif.linkoutput</code> sang <code>TcpIp_LinkOutput</code> (mục 4). <code>etharp_output</code> của lwIP vẫn chạy bình thường, chỉ có bước cuối đi đường khác.</li>
+    <li><b>Nhận:</b> <code>TcpIp_RxIndication</code> xin một pbuf <code>PBUF_POOL</code> (<code>pbuf_alloc(PBUF_RAW, 14 + LenByte, PBUF_POOL)</code>), dựng lại header 14 byte, chép payload, rồi gọi <code>gnetif.input</code> (tức <code>ethernet_input</code>). EthIf không đưa lên MAC đích, nên TcpIp đặt FF:FF:FF:FF:FF:FF nếu <code>IsBroadcast</code>, còn lại là MAC của board. Frame multicast vì thế mất cờ "multicast" trong lwIP; với IPv4 không sao vì lwIP lọc theo địa chỉ IP.</li>
+    <li><b>Thời gian:</b> sau <code>App_SetNetworkStackRunning(false)</code>, <code>MX_LWIP_Process</code> không chạy nữa. Nếu không ai gọi <code>sys_check_timeouts()</code> thì ARP, DHCP, TCP retransmit đều đứng. <code>TcpIp_MainFunction</code> gọi nó.</li>
+    <li><b>Link:</b> <code>ethernet_link_check_state</code> (lan8742 + <code>HAL_ETH_Start</code>) cũng không chạy nữa. <code>TcpIp_RequestComMode</code> gọi <code>netif_set_link_up/down</code>. Khi link lên lại, lwIP tự xin lại IP bằng DHCP (REBOOT, thường giữ được 192.168.0.110).</li>
+    <li><b>Checksum:</b> lwIP có <code>CHECKSUM_GEN_* = 0</code>: Eth luôn bật chèn checksum phần cứng (CIC = 11). Chiều nhận, lwIP có <code>CHECKSUM_CHECK_* = 0</code> và Eth mặc định không kiểm (<code>ETH_RX_CHECKSUM_OFFLOAD = STD_OFF</code>), nên frame hỏng checksum IP/TCP sẽ không bị phát hiện. CRC Ethernet vẫn được MAC kiểm. Muốn chặt hơn, bật <code>ETH_RX_CHECKSUM_OFFLOAD</code> trong <code>Eth_Cfg.h</code>.</li>
+  </ul>
+
+  <!-- ============ 7 ============ -->
+  <h2 id="cau-hinh">7. Cấu hình EthIf</h2>
+  <p>Giống Eth và EthTrcv, cấu hình nằm trong <code>EthIf_Cfg.h</code>/<code>EthIf_Cfg.c</code> thay cho file sinh từ công cụ. Phần chính là hai bảng: EtherType → owner, và owner → hàm callback.</p>
+<pre><code>static const EthIf_FrameOwnerConfigType EthIf_FrameOwnerConfig[] =
+{
+  { .FrameType = 0x0800, .Owner = ETHIF_OWNER_TCPIP },   <span style="color:#7f8ea8">/* EthIfFrameOwnerConfig */</span>
+  { .FrameType = 0x0806, .Owner = ETHIF_OWNER_TCPIP },
+};
+static const EthIf_UlRxIndicationType EthIf_RxIndicationConfig[] = { TcpIp_RxIndication };
+static const EthIf_UlTxConfirmationType EthIf_TxConfirmationConfig[] = { NULL_PTR };</code></pre>
+  <p>Trong AUTOSAR, các bảng này cố định lúc build. <code>EthIf_Lsn_RegisterFrameOwner</code> (dùng ở bài tập 10.2) là hàm riêng của bài học, để thử mà không phải biên dịch lại. Tiền tố <code>EthIf_Lsn_</code> đánh dấu các hàm không có trong SWS.</p>
+
+  <!-- ============ 8 ============ -->
+  <h2 id="autosar">8. Liên hệ AUTOSAR</h2>
+  <ul>
+    <li>Phiên bản: bám <b>AUTOSAR R4.4</b> SWS Ethernet Interface, rút gọn, chỉ polling.</li>
+    <li>API chuẩn có trong dự án: <code>EthIf_Init</code>, <code>EthIf_SetControllerMode</code>, <code>EthIf_GetControllerMode</code>, <code>EthIf_GetPhysAddr</code>, <code>EthIf_GetVlanId</code>, <code>EthIf_ProvideTxBuffer</code>, <code>EthIf_Transmit</code>, <code>EthIf_RxIndication</code>, <code>EthIf_TxConfirmation</code>, <code>EthIf_MainFunctionRx</code>, <code>EthIf_MainFunctionTx</code>, <code>EthIf_ReadMii</code>/<code>WriteMii</code>.</li>
+    <li><code>EthIf_MainFunctionState</code>: tên này có ở các bản SWS gần đây. Ở các bản R4.x cũ hơn, việc hỏi link nằm trong một main function khác với chu kỳ cấu hình. Ý tưởng giống nhau; kiểm tra SWS bạn dùng.</li>
+    <li>Lệch SWS có chủ ý: <code>EthIf_SetControllerMode</code> chạy đồng bộ và lo cả EthTrcv. SWS có cơ chế báo kết quả bất đồng bộ (<code>EthIf_CtrlModeIndication</code>, rồi EthSM); một số bản R4.x còn để EthSM gọi riêng <code>EthIf_SetTransceiverMode</code>. Driver của dự án đổi chế độ xong ngay nên gộp lại cho gọn.</li>
+    <li>Chữ ký <code>EthIf_ReadMii</code>/<code>WriteMii</code> giữ giống <code>Eth_ReadMii</code> (có chỉ số MAC và địa chỉ MII), như bài 9. SWS bản mới có thể khác.</li>
+    <li>Tên container cấu hình (<code>EthIfController</code>, <code>EthIfFrameOwnerConfig</code>, <code>EthIfRxIndicationConfig</code>, <code>EthIfTxConfirmationConfig</code>, <code>EthIfTrcvLinkStateChgConfig</code>, <code>EthIfVlanId</code>) dùng để đối chiếu; tên chính xác và cách tham chiếu có thể khác giữa các bản.</li>
+    <li>Lớp TcpIp là <b>lớp bọc lwIP để học</b>, không phải TcpIp AUTOSAR. Bài 11 dùng phần chế độ của nó (<code>TcpIp_RequestComMode</code>), bài 12 dùng phần socket.</li>
+  </ul>
+
+  <!-- ============ 9 ============ -->
+  <h2 id="bai-tap">9. Bài tập trên mạch</h2>
+  <p>Đánh dấu các mục khi làm xong. Tiến độ được lưu trong trình duyệt và hiện trên trang lộ trình.</p>
+  <div class="card note tight">Đặt <code>LESSON_ID 10</code>. Code ở <code>App/Lessons/L10_EthIf/l10_ethif.c</code>, lệnh bằng <code>l10_cmd</code>. Module Bsw ở <code>Bsw/Ecual/EthIf/</code>, <code>Bsw/Services/TcpIp/</code>, <code>Bsw/General/BswStack.c</code>.</div>
+
+  <div class="card exercise">
+    <h3 data-num="10.1">Ping qua chồng Bsw</h3>
+    <p>Nạp chương trình, cắm cáp. Thêm <code>l10_init_ok</code>, <code>l10_link</code>, <code>l10_tcpip_state</code>, <code>l10_ip</code>, <code>l10_rx_tcpip</code>, <code>l10_tx_tcpip</code>, <code>l10_rx_arp</code> vào Live Expressions. Trên PC chạy <code>ping -t 192.168.0.110</code>.</p>
+    <label class="check"><input type="checkbox" id="e101a"><span><code>l10_init_ok = 1</code>, <code>l10_link = 1</code>, <code>l10_tcpip_state = 0</code> (ONLINE), <code>l10_ip</code> = 192.168.0.110</span></label>
+    <label class="check"><input type="checkbox" id="e101b"><span>Ping có trả lời; <code>l10_rx_tcpip</code> và <code>l10_tx_tcpip</code> tăng khoảng 1 mỗi giây (mỗi ping: 1 request vào, 1 reply ra)</span></label>
+    <label class="check"><input type="checkbox" id="e101c"><span>Chạy <code>arp -d *</code> (PowerShell quyền admin) rồi ping lại: <code>l10_rx_arp</code> tăng, <code>arp -a</code> vẫn thấy <code>00-80-e1-00-00-00</code></span></label>
+    <details><summary>Không có trả lời?</summary><p>Xem theo thứ tự từ dưới lên: <code>l10_link</code> = 0 thì là chuyện PHY/cáp (bài 9). <code>l10_tcpip_state</code> = 1 (ONHOLD) nghĩa là link hook chưa được gọi với ACTIVE. <code>l10_ip</code> = 0.0.0.0 nghĩa là DHCP chưa xong; chờ vài giây. <code>l10_rx_tcpip</code> tăng mà <code>l10_tx_tcpip</code> không tăng: xem <code>l10_tx_busy</code> và <code>l10_tcpip_drop</code>.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="10.2">Ai nhận frame này?</h3>
+    <p>Thêm <code>l10_rx_ipv6</code>, <code>l10_rx_other</code>, <code>l10_rx_no_owner</code>, <code>l10_last_no_owner</code> (Hex), <code>l10_user_rx</code>, <code>l10_user_registered</code>. Chờ một phút.</p>
+    <label class="check"><input type="checkbox" id="e102a"><span><code>l10_rx_no_owner</code> tăng dần; <code>l10_last_no_owner</code> cho biết EtherType bị bỏ (thường là <code>0x86DD</code> nếu PC bật IPv6)</span></label>
+    <label class="check"><input type="checkbox" id="e102b"><span>Ghi <code>l10_cmd = 3</code> (đăng ký owner cho <code>l10_user_type</code> = 0x86DD): <code>l10_user_registered = 1</code>, <code>l10_user_rx</code> bắt đầu tăng, IPv6 không còn làm tăng <code>l10_rx_no_owner</code></span></label>
+    <label class="check"><input type="checkbox" id="e102c"><span>Ghi <code>l10_cmd = 4</code> để gỡ. Nếu <code>l10_last_no_owner</code> là EtherType khác (ví dụ 0x88CC LLDP từ switch có quản lý), đặt <code>l10_user_type</code> bằng giá trị đó rồi đăng ký lại</span></label>
+    <details><summary>Nếu PC tắt IPv6 và không thấy frame lạ nào?</summary><p>Mạng nhỏ chỉ có PC và switch thường rất "yên lặng". Khi đó bài này vẫn kiểm được bằng lệnh 6 ở bài 10.6 (board tự gửi). Nếu có máy Linux, có thể gửi frame 0x88B5 bằng thư viện scapy, không bắt buộc.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="10.3">Link và controller</h3>
+    <p>Để <code>ping -t</code> chạy. Thêm <code>l10_link_up</code>, <code>l10_link_down</code>, <code>l10_speed_sync</code>, <code>l10_ctrl_mode</code>.</p>
+    <label class="check"><input type="checkbox" id="e103a"><span>Rút cáp: <code>l10_link = 0</code>, <code>l10_tcpip_state = 1</code> (ONHOLD), ping báo timeout. Cắm lại: <code>l10_speed_sync</code> tăng, ping trả lời lại sau vài giây</span></label>
+    <label class="check"><input type="checkbox" id="e103b"><span>Ghi <code>l10_cmd = 1</code>: <code>l10_ctrl_mode = 0</code>, đèn link tắt (PHY power down). Ghi <code>l10_cmd = 2</code>: link lên lại sau khoảng 2–3 s</span></label>
+    <details><summary>Vì sao ping mất vài giây mới trả lời lại?</summary><p>Ba việc nối tiếp nhau: PHY auto-negotiation (thường 1,5–3 s), EthIf hỏi link 100 ms một lần, rồi lwIP xin lại IP bằng DHCP REBOOT. Trong lúc REBOOT lwIP vẫn giữ địa chỉ cũ, nên thường chỉ chậm thêm chút ít. Có thể PC cũng cần gửi lại ARP.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="10.4">Tự tra owner</h3>
+    <p>Viết <code>L10_LookupOwner()</code> trong <code>l10_ethif.c</code>: tra bảng <code>L10_OWNERS</code>, rồi owner động (<code>s_regType</code> → <code>L10_DYN_OWNER</code>). Với mỗi frame nhận, bài học so kết quả của bạn với <code>EthIf_Lsn_FindOwner</code>.</p>
+    <label class="check"><input type="checkbox" id="e104a"><span>Trước khi sửa: <code>l10_own_bad</code> tăng theo mỗi frame IPv4/ARP</span></label>
+    <label class="check"><input type="checkbox" id="e104b"><span>Sau khi sửa: chỉ <code>l10_own_ok</code> tăng, kể cả sau khi đăng ký owner 0x86DD bằng lệnh 3</span></label>
+    <details><summary>Lời giải (chỉ mở khi đã tự thử)</summary>
+<pre><code>static uint8_t L10_LookupOwner(uint16_t frameType)
+{
+  uint32_t i;
+  for (i = 0; i &lt; L10_NUM_OWNERS; i++)
+  {
+    if (L10_OWNERS[i].frameType == frameType) return L10_OWNERS[i].owner;
+  }
+  if (s_regType != 0U &amp;&amp; s_regType == frameType) return L10_DYN_OWNER;
+  return ETHIF_OWNER_NONE;
+}</code></pre>
+      <p>EthIf thật làm y như vậy (<code>EthIf_Lsn_FindOwner</code>). Với vài EtherType thì tìm tuyến tính là đủ nhanh. Cấu hình lớn hơn có thể sắp xếp sẵn bảng lúc build để tìm nhị phân.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="10.5">Chép chuỗi pbuf</h3>
+    <p>Viết <code>L10_CopyFromPbuf(p, offset, dst, len)</code>: bỏ qua <code>offset</code> byte đầu của cả chuỗi, chép tối đa <code>len</code> byte vào <code>dst</code>, trả về số byte đã chép. Đây là việc <code>TcpIp_LinkOutput</code> làm bằng <code>pbuf_copy_partial(p, buf, payLen, 14)</code>. Ghi <code>l10_cmd = 5</code>: bài học tạo một chuỗi pbuf 1200 byte và thử 6 cặp (offset, len), có cặp vượt quá cuối chuỗi.</p>
+    <label class="check"><input type="checkbox" id="e105a"><span>Trước khi sửa: <code>l10_copy_bad</code> tăng 6</span></label>
+    <label class="check"><input type="checkbox" id="e105b"><span>Sau khi sửa: <code>l10_copy_ok</code> tăng 6, <code>l10_copy_bad</code> không đổi</span></label>
+    <details><summary>Lời giải (chỉ mở khi đã tự thử)</summary>
+<pre><code>static uint16_t L10_CopyFromPbuf(const struct pbuf *p, uint16_t offset, uint8_t *dst, uint16_t len)
+{
+  uint16_t done = 0U;
+  for (; p != NULL &amp;&amp; done &lt; len; p = p-&gt;next)
+  {
+    uint16_t n;
+    if (offset &gt;= p-&gt;len) { offset = (uint16_t)(offset - p-&gt;len); continue; }  <span style="color:#7f8ea8">/* bo qua ca pbuf */</span>
+    n = (uint16_t)(p-&gt;len - offset);
+    if (n &gt; (uint16_t)(len - done)) n = (uint16_t)(len - done);
+    memcpy(&amp;dst[done], (const uint8_t *)p-&gt;payload + offset, n);
+    done = (uint16_t)(done + n);
+    offset = 0U;                                       <span style="color:#7f8ea8">/* tu pbuf thu hai: chep tu dau */</span>
+  }
+  return done;
+}</code></pre>
+      <p>Lỗi hay gặp: dùng <code>p-&gt;tot_len</code> thay cho <code>p-&gt;len</code> (<code>tot_len</code> là độ dài từ pbuf này tới hết chuỗi), quên đặt <code>offset = 0</code> sau pbuf đầu tiên, hoặc chép quá <code>len</code>. Bài kiểm tra so cả vùng byte không được ghi (0xAA) để bắt lỗi chép thừa.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="10.6">TxConfirmation về đúng owner</h3>
+    <p>Gỡ owner cũ nếu có (<code>l10_cmd = 4</code>). Đặt <code>l10_user_type = 0x88B5</code>, ghi <code>l10_cmd = 3</code>, rồi ghi <code>l10_cmd = 6</code> vài lần. Lệnh 6 gửi một frame broadcast 0x88B5 với <code>TxConfirmation = TRUE</code>.</p>
+    <label class="check"><input type="checkbox" id="e106a"><span>Mỗi lần lệnh 6: <code>l10_user_tx</code> tăng 1, và ngay sau đó <code>l10_user_txconf</code> tăng 1</span></label>
+    <label class="check"><input type="checkbox" id="e106b"><span>Gỡ owner (lệnh 4) rồi gửi lại: <code>l10_user_tx</code> vẫn tăng nhưng <code>l10_user_txconf</code> đứng yên. Giải thích vì sao.</span></label>
+    <details><summary>Giải thích</summary><p>Lúc <code>EthIf_ProvideTxBuffer</code>, EthIf tra owner của 0x88B5 và ghi vào bảng của buffer đó. Khi DMA gửi xong, <code>EthIf_TxConfirmation</code> gọi hàm TxConfirmation của owner đã ghi. Khi không có owner, EthIf vẫn gửi frame (gửi không cần owner) nhưng không biết báo cho ai. Có máy Linux? Owner 0x88B5 của bài học còn echo lại mọi frame 0x88B5 nhận được, bạn có thể thử bằng scapy.</p></details>
+  </div>
+
+  <!-- ============ 10 ============ -->
+  <h2 id="trac-nghiem">10. Tự kiểm tra</h2>
+  <div class="card quiz" id="quiz"></div>
+
+  <footer>Bài trước: <a href="lesson09-ethtrcv.html">Bài 9 · EthTrcv cho LAN8720A</a> · Bài sau: <a href="lesson11-ethsm-comm.html">Bài 11 · EthSM và ComM</a> · <a href="index.html">Về lộ trình</a></footer>
+</main>
+</div>
+
+<script src="assets/common.js?v=3"></script>
+<script>
+const $ = s => document.querySelector(s);
+const logTo = (el, cls, txt) => { const d = document.createElement('div'); d.className = cls; d.textContent = txt; el.appendChild(d); while (el.children.length > 80) el.removeChild(el.firstChild); el.scrollTop = el.scrollHeight; };
+
+/* =========================================================
+   3. Phan phoi theo EtherType
+   ========================================================= */
+(() => {
+  const FR = {
+    arp:    { type: 0x0806, bc: true,  len: 46, src: 'PC', desc: 'ARP request: ai là 192.168.0.110?' },
+    icmp:   { type: 0x0800, bc: false, len: 60, src: 'PC', desc: 'IPv4, proto 1 (ICMP), type 8' },
+    ipv6:   { type: 0x86DD, bc: false, len: 90, src: 'PC', desc: 'IPv6 multicast (ví dụ MLD/mDNS)' },
+    test:   { type: 0x88B5, bc: true,  len: 46, src: 'máy khác', desc: 'Local Experimental EtherType 1' },
+    vlan10: { type: 0x8100, vid: 10, inner: 0x0800, bc: false, len: 64, src: 'switch trunk', desc: 'tag VID 10, bên trong IPv4' },
+    vlan20: { type: 0x8100, vid: 20, inner: 0x0800, bc: false, len: 64, src: 'switch trunk', desc: 'tag VID 20, bên trong IPv4' },
+  };
+  const C = { rx_ipv4: 0, rx_arp: 0, rx_ipv6: 0, rx_vlan: 0, rx_other: 0, rx_ctrl_down: 0, rx_no_owner: 0, rx_tcpip: 0, user_rx: 0, rx_vlan_ctrl1: 0 };
+  let steps = [], cur = -1, timer = null;
+  const rows = () => [...document.querySelectorAll('#d-layers .L')];
+  function drawCnt() {
+    $('#d-cnt').innerHTML = Object.entries(C).map(([k, v]) => `<div>l10_${k}<b>${v}</b></div>`).join('');
+  }
+  function syncCfg() {
+    $('#d-dynrow').style.display = $('#d-reg').checked ? '' : 'none';
+    $('#d-ctrl1').style.display = $('#d-vlan').checked ? '' : 'none';
+  }
+  function build() {
+    const f = FR[$('#d-frame').value];
+    const reg = $('#d-reg').checked, vl = $('#d-vlan').checked, act = $('#d-active').checked;
+    const S = [];
+    S.push({ L: 0, d: `descriptor OWN=0 · EtherType ${hex(f.type)} · ${f.len} B`, cap: `DMA đã ghi frame từ ${f.src} vào buffer. <code>Eth_Receive</code> đọc byte 12–13 = <b>${hex(f.type)}</b> (${f.desc}) và gọi <code>EthIf_RxIndication(0, ${hex(f.type)}, ${f.bc ? 'TRUE' : 'FALSE'}, src, data, ${f.len})</code>.` });
+    const typeName = { 0x0800: 'rx_ipv4', 0x0806: 'rx_arp', 0x86DD: 'rx_ipv6', 0x8100: 'rx_vlan' }[f.type] || 'rx_other';
+    S.push({ L: 1, d: `L10_RxHook thấy frame · đếm l10_${typeName}`, cnt: typeName, cap: `Hook của bài học được gọi trước (bài 10.4 so owner ở đây). Rồi EthIf đếm theo EtherType gốc: <code>l10_${typeName}</code>.` });
+    let ft = f.type, ctrl = 0;
+    if (f.type === 0x8100) {
+      S.push({ L: 2, d: `TCI → VID ${f.vid}; EtherType trong = ${hex(f.inner)}; bỏ 4 B`, cap: `Frame có tag 802.1Q. EthIf đọc 12 bit thấp của TCI: VID = <b>${f.vid}</b>, EtherType bên trong = ${hex(f.inner)}, rồi dịch <code>DataPtr</code> thêm 4 byte.` });
+      ft = f.inner;
+      if (!(vl && f.vid === 10)) {
+        S.push({ L: 3, bad: true, d: `không có EthIfCtrl nào VLAN ${f.vid} → bỏ`, cnt: 'rx_ctrl_down', hl: [], cap: `Không có controller EthIf nào cấu hình VLAN ${f.vid}. EthIf bỏ frame (<code>l10_rx_ctrl_down</code>). Đây là cách một ECU chỉ "thấy" các VLAN nó được cấu hình.` });
+        return S;
+      }
+      ctrl = 1;
+    } else {
+      S.push({ L: 2, d: 'không có tag', cap: 'EtherType không phải 0x8100: không có VLAN, bỏ qua bước 1.' });
+    }
+    if (!act) {
+      S.push({ L: 3, bad: true, d: `EthIfCtrl ${ctrl} đang DOWN → bỏ`, cnt: 'rx_ctrl_down', cap: `Tìm được controller EthIf ${ctrl} nhưng nó đang DOWN. EthIf không giao frame cho tầng trên khi controller chưa ACTIVE.` });
+      return S;
+    }
+    S.push({ L: 3, d: `EthIfCtrl ${ctrl} (Eth 0, ${ctrl ? 'VLAN 10' : 'không VLAN'}) · ACTIVE`, ctrl, cap: `Controller EthIf ${ctrl}: cùng Eth controller 0 và ${ctrl ? 'VLAN 10' : 'cùng "không VLAN"'}. Tầng trên sẽ nhận <code>CtrlIdx = ${ctrl}</code>, không phải chỉ số MAC.` });
+    const key = ft.toString(16).toUpperCase().padStart(4, '0');
+    let owner = null;
+    if (ft === 0x0800 || ft === 0x0806) owner = 'TcpIp_RxIndication';
+    else if (ft === 0x86DD && reg) owner = 'L10_UserRx';
+    if (!owner) {
+      S.push({ L: 4, bad: true, d: `${hex(ft)} không có trong bảng → bỏ`, cnt: 'rx_no_owner', hl: key, cap: `Tra <code>EthIfFrameOwnerConfig</code>: không có dòng nào cho ${hex(ft)}. EthIf bỏ frame, tăng <code>l10_rx_no_owner</code> và ghi <code>l10_last_no_owner = ${hex(ft)}</code>.` });
+      return S;
+    }
+    S.push({ L: 4, d: `${hex(ft)} → owner ${owner === 'TcpIp_RxIndication' ? 0 : 1} → ${owner}`, hl: key, cap: `Tìm thấy ${hex(ft)} trong bảng owner. EthIf gọi <code>${owner}(${ctrl}, ${hex(ft)}, ...)</code>.` });
+    if (owner === 'TcpIp_RxIndication') {
+      S.push({ L: 5, ok: true, d: ctrl ? 'TcpIp (netif của VLAN 10) → lwIP' : 'pbuf_alloc(PBUF_RAW, 14+len) → dựng header → gnetif.input', cnt: ctrl ? 'rx_vlan_ctrl1' : 'rx_tcpip', cap: ctrl ? 'Với VLAN, TcpIp sẽ đưa frame vào giao diện IP của controller 1 (dự án không cấu hình; đây là ý tưởng).' : 'TcpIp chép frame vào pbuf (vì DataPtr sắp hết hạn), dựng lại 14 byte header và gọi <code>ethernet_input</code>. lwIP xử lý ARP/ICMP và có thể gửi trả lời ngay trong lúc này.' });
+    } else {
+      S.push({ L: 5, ok: true, d: 'L10_UserRx: đếm, ghi MAC nguồn (không echo IPv6)', cnt: 'user_rx', cap: 'Owner tự đăng ký đếm frame vào <code>l10_user_rx</code>. Nó không echo IPv6, vì phát lại gói Neighbor Solicitation có thể làm PC tưởng địa chỉ IPv6 của mình bị trùng.' });
+    }
+    return S;
+  }
+  function show() {
+    const R = rows();
+    R.forEach(r => { r.classList.remove('on', 'ok', 'bad'); r.querySelector('.d').textContent = '–'; });
+    document.querySelectorAll('.otab tr').forEach(t => t.classList.remove('hit'));
+    for (let i = 0; i <= cur; i++) {
+      const s = steps[i];
+      R[s.L].querySelector('.d').textContent = s.d;
+      R[s.L].classList.toggle('on', i === cur && !s.bad && !s.ok);
+      if (s.bad) R[s.L].classList.add('bad');
+      if (s.ok) R[s.L].classList.add('ok');
+    }
+    const s = steps[cur];
+    if (s && s.hl) { const r = document.querySelector(`.otab tr[data-t="${s.hl}"]`); if (r) r.classList.add('hit'); }
+    if (s && s.ctrl !== undefined) { const r = document.querySelector(`.otab tr[data-c="${s.ctrl}"]`); if (r) r.classList.add('hit'); }
+    $('#d-cap').innerHTML = s ? s.cap : 'Chọn frame rồi bấm <b>Gửi frame</b>.';
+  }
+  function step() {
+    if (cur < 0 || cur >= steps.length - 1) { steps = build(); cur = -1; }
+    cur++;
+    const s = steps[cur];
+    if (s.cnt) { C[s.cnt]++; drawCnt(); }
+    show();
+    return cur < steps.length - 1;
+  }
+  $('#d-next').onclick = () => { clearInterval(timer); step(); };
+  $('#d-go').onclick = () => { clearInterval(timer); steps = build(); cur = -1; if (step()) timer = setInterval(() => { if (!step()) clearInterval(timer); }, 1100); };
+  $('#d-reset').onclick = () => { clearInterval(timer); Object.keys(C).forEach(k => C[k] = 0); drawCnt(); steps = []; cur = -1; show(); };
+  ['#d-reg', '#d-vlan', '#d-active', '#d-frame'].forEach(id => $(id).onchange = () => { clearInterval(timer); syncCfg(); steps = []; cur = -1; show(); });
+  syncCfg(); drawCnt();
+})();
+
+/* =========================================================
+   4. Chuoi pbuf -> buffer Tx
+   ========================================================= */
+(() => {
+  let steps = [], cur = -1, playing = false;
+  function build() {
+    const tot = +$('#t-len').value, pbMax = +$('#t-pb').value, vlan = $('#t-vlan').checked;
+    $('#t-lenv').textContent = tot;
+    const pbs = []; let left = tot;
+    while (left > 0) { const n = Math.min(pbMax, left); pbs.push(n); left -= n; }
+    const pay = tot - 14, off = vlan ? 18 : 14;
+    const S = [];
+    S.push({ pb: -1, fill: [], cap: `lwIP gọi <code>gnetif.linkoutput(netif, p)</code> = <code>TcpIp_LinkOutput</code> với chuỗi ${pbs.length} pbuf, <code>p-&gt;tot_len = ${tot}</code>. 14 byte đầu là header Ethernet lwIP đã viết (MAC đích, MAC nguồn, EtherType).` });
+    S.push({ pb: 0, fill: [], cap: `<code>pbuf_copy_partial(p, hdr, 14, 0)</code>: đọc header vào mảng tạm. Lấy MAC đích (byte 0–5) và EtherType (byte 12–13). Phần còn lại: payLen = ${tot} − 14 = <b>${pay}</b> byte.` });
+    S.push({ pb: -1, fill: vlan ? ['t'] : [], cap: vlan
+      ? `<code>EthIf_ProvideTxBuffer(1, type, 0, &amp;idx, &amp;buf, &amp;len=${pay})</code>: controller có VLAN, EthIf xin Eth ${pay + 4} B, ghi 4 byte tag (TCI: PCP = Priority, VID = 10; rồi EtherType thật), trả <code>buf</code> = byte <b>18</b> của buffer.`
+      : `<code>EthIf_ProvideTxBuffer(0, type, 0, &amp;idx, &amp;buf, &amp;len=${pay})</code> → <code>Eth_ProvideTxBuffer</code> cấp buffer trống, trả <code>buf</code> trỏ vào byte <b>14</b> (sau chỗ dành cho header). EthIf ghi nhớ owner của buffer.` });
+    let done = 0, skip = 14;
+    pbs.forEach((n, k) => {
+      if (skip >= n) { S.push({ pb: k, fill: vlan ? ['t'] : [], part: done, cap: `pbuf ${k + 1} dài ${n} B, nằm trọn trong phần header cần bỏ: trừ offset (${skip} → ${skip - n}) và sang pbuf kế.` }); skip -= n; return; }
+      const c = n - skip;
+      done += c;
+      S.push({ pb: k, fill: vlan ? ['t'] : [], part: done, cap: `pbuf ${k + 1}: bỏ ${skip} byte đầu${skip ? ' (phần còn lại của header)' : ''}, chép <b>${c}</b> byte vào <code>buf + ${done - c}</code>. Đã chép ${done}/${pay}. ${k === 0 && skip ? '' : 'Từ pbuf thứ hai offset luôn = 0.'}` });
+      skip = 0;
+    });
+    S.push({ pb: -1, fill: ['h'].concat(vlan ? ['t'] : []), part: pay, cap: `<code>EthIf_Transmit(..., FALSE, ${pay}, hdr)</code> → <code>Eth_Transmit(..., ${vlan ? '0x8100, ' + (pay + 4) : 'type, ' + pay}, ...)</code>: Eth tự viết 14 byte header (MAC đích từ <code>hdr</code>, MAC nguồn của controller, EtherType${vlan ? ' = 0x8100' : ''}), đặt descriptor OWN = 1. MAC tự thêm padding (nếu &lt; 60 B) và CRC.` });
+    return { S, pbs, pay, off, vlan };
+  }
+  let M = build();
+  function show() {
+    const s = M.S[cur];
+    $('#t-chain').innerHTML = M.pbs.map((n, k) => `<div class="pb ${s && s.pb === k ? 'on' : ''}">pbuf ${k + 1}<small>len = ${n}${k === 0 ? ' (gồm 14 B header)' : ''}</small><small>next → ${k < M.pbs.length - 1 ? 'pbuf ' + (k + 2) : 'NULL'}</small></div>`).join('<span class="arrow">→</span>');
+    const fill = s ? s.fill : [], part = s && s.part !== undefined ? s.part : 0;
+    const W = 1536, pct = v => (v / W * 100) + '%';
+    let h = `<div class="seg-h ${fill.includes('h') ? 'fill' : ''}" style="width:${pct(14)}">hdr</div>`;
+    if (M.vlan) h += `<div class="seg-t ${fill.includes('t') ? 'fill' : ''}" style="width:${pct(4)}">tag</div>`;
+    h += `<div class="seg-p fill" style="width:${pct(part)}">${part > 120 ? part + ' B' : ''}</div>`;
+    h += `<div class="seg-p" style="width:${pct(M.pay - part)}">${(M.pay - part) > 160 ? 'payload chưa chép' : ''}</div>`;
+    h += `<div class="seg-f" style="flex:1">${W - M.off - M.pay > 100 ? 'trống' : ''}</div>`;
+    $('#t-bar').innerHTML = h;
+    $('#t-cap').innerHTML = s ? s.cap : 'Bấm <b>Bước tiếp</b>. Kéo thanh trượt để đổi độ dài frame (ping ≈ 98 B, TCP đầy ≈ 1514 B).';
+    $('#t-next').disabled = cur >= M.S.length - 1;
+  }
+  const rebuild = () => { playing = false; M = build(); cur = -1; show(); };
+  $('#t-len').oninput = rebuild; $('#t-pb').onchange = rebuild; $('#t-vlan').onchange = rebuild;
+  $('#t-reset').onclick = rebuild;
+  $('#t-next').onclick = () => { if (cur < M.S.length - 1) { cur++; show(); } };
+  $('#t-play').onclick = async () => { if (playing) return; playing = true; cur = -1; for (let i = 0; i < M.S.length && playing; i++) { cur = i; show(); await sleep(1500); } playing = false; };
+  show();
+})();
+
+/* =========================================================
+   5. Theo doi link
+   ========================================================= */
+(() => {
+  const log = $('#k-log');
+  let S, t0, paused = false;
+  function reset() {
+    S = { cable: true, partner: 100, anLeft: 0, phyLink: true, phySpeed: 100, rep: true, sync: 1, mac: 100, tcp: 'ONLINE', err: 0, t: 0 };
+  }
+  reset();
+  function draw() {
+    $('#k-cab').textContent = S.cable ? 'cắm' : 'rút';
+    $('#k-bsr').textContent = S.phyLink ? '1' : '0';
+    $('#k-an').textContent = !S.cable ? '–' : S.anLeft > 0 ? 'đang thương lượng' : `xong · ${S.phySpeed}M FD`;
+    $('#k-anbar').style.width = (S.cable && S.anLeft > 0 ? (100 - S.anLeft / 22 * 100) : (S.cable ? 100 : 0)) + '%';
+    $('#k-rep').textContent = S.rep ? 'ACTIVE' : 'DOWN';
+    $('#k-sync').textContent = S.sync;
+    $('#k-fes').textContent = `${S.mac}M / FD`;
+    const match = !S.phyLink || S.mac === S.phySpeed;
+    $('#k-match').textContent = S.phyLink ? (match ? 'có' : 'KHÔNG') : '–';
+    $('#k-tcp').textContent = S.tcp;
+    $('#k-err').textContent = S.err;
+    $('#k-phy').className = 'box ' + (S.phyLink ? 'g' : S.cable ? 'a' : 'r');
+    $('#k-if').className = 'box ' + (S.rep ? 'g' : 'r');
+    $('#k-mac').className = 'box ' + (match ? 'g' : 'r');
+    $('#k-up').className = 'box ' + (S.tcp === 'ONLINE' ? (match ? 'g' : 'r') : 'a');
+  }
+  function tick() {
+    if (paused) return;
+    S.t += 100;
+    const ts = (S.t / 1000).toFixed(1).padStart(5) + 's ';
+    /* PHY */
+    if (S.cable && S.anLeft > 0) { S.anLeft--; if (S.anLeft === 8) { S.phyLink = true; } if (S.anLeft === 0) { S.phySpeed = S.partner; } }
+    /* LAN8720A: BSR.link co the len truoc khi PHYSCSR.AUTODONE chot ket qua (mo phong) */
+    const early = $('#k-early').checked;
+    let line, cls = 'inf';
+    if (!S.phyLink) {
+      if (S.rep) { S.rep = false; S.tcp = 'ONHOLD'; line = 'GetLinkState = DOWN, đã báo ACTIVE → EthSM_TrcvLinkStateChg(0, DOWN) → TcpIp ONHOLD'; cls = 'bad'; }
+      else line = 'GetLinkState = DOWN (không đổi)';
+    } else if (!S.rep) {
+      const anDone = S.anLeft === 0;
+      if (early) {
+        S.rep = true; S.tcp = 'ONLINE';
+        if (anDone) { S.mac = S.phySpeed; S.sync++; }
+        line = 'GetLinkState = ACTIVE → báo NGAY' + (anDone ? ' (AN đã xong, may mắn chỉnh được MAC)' : ', GetBaudRate = E_NOT_OK nên MAC giữ tốc độ cũ') + ' → TcpIp ONLINE'; cls = anDone ? 'ok' : 'bad';
+      } else if (!anDone) {
+        line = 'GetLinkState = ACTIVE, GetBaudRate = E_NOT_OK (AUTODONE = 0) → chờ, chưa báo'; cls = 'acc';
+      } else {
+        S.mac = S.phySpeed; S.sync++; S.rep = true; S.tcp = 'ONLINE';
+        line = `GetLinkState = ACTIVE, GetBaudRate = ${S.phySpeed}M, Duplex = FULL → Eth_Stm32_SetSpeedDuplex → EthSM_TrcvLinkStateChg(0, ACTIVE)`; cls = 'ok';
+      }
+    } else {
+      line = 'GetLinkState = ACTIVE (không đổi)' + (S.mac !== S.phySpeed ? ' · MAC vẫn sai tốc độ, EthIf không hỏi lại' : '');
+      if (S.mac !== S.phySpeed) cls = 'bad';
+    }
+    if (S.tcp === 'ONLINE' && S.phyLink && S.mac !== S.phySpeed) { S.err += 3; }
+    if (cls !== 'inf' || S.t % 1000 === 0) logTo(log, cls, ts + line);
+    draw();
+  }
+  function plug(sp) {
+    if (S.cable) { logTo(log, 'inf', '(cáp đang cắm: rút ra trước)'); return; }
+    S.cable = true; S.partner = sp; S.anLeft = 22; S.phyLink = false;
+    logTo(log, 'acc', `--- cắm cáp vào switch ${sp}M: PHY bắt đầu auto-negotiation ---`);
+    draw();
+  }
+  $('#k-unplug').onclick = () => { if (!S.cable) return; S.cable = false; S.phyLink = false; S.anLeft = 0; logTo(log, 'acc', '--- rút cáp ---'); draw(); };
+  $('#k-plug100').onclick = () => plug(100);
+  $('#k-plug10').onclick = () => plug(10);
+  $('#k-pause').onclick = () => { paused = !paused; $('#k-pause').textContent = paused ? '▶ Chạy tiếp' : '⏸ Tạm dừng'; };
+  draw();
+  t0 = setInterval(tick, 100);
+})();
+
+/* =========================================================
+   10. Trac nghiem
+   ========================================================= */
+initQuiz('#quiz', [
+  ['EthIf nằm ở tầng nào của AUTOSAR?', ['MCAL', 'ECU Abstraction', 'Service'], 1,
+    'Cùng tầng với EthTrcv. Nó che giấu việc ECU có bao nhiêu MAC/PHY/VLAN với tầng Service (TcpIp, EthSM).'],
+  ['EthIf dựa vào đâu để chọn module nhận một frame?', ['Địa chỉ IP đích', 'EtherType (FrameType), tra trong bảng owner cấu hình', 'Cổng UDP'], 1,
+    'EthIf không hiểu IP. Nó chỉ biết EtherType và tra EthIfFrameOwnerConfig.'],
+  ['Frame có FrameType 0x8100, VID 20, nhưng chỉ có EthIfCtrl không VLAN và VLAN 10. EthIf làm gì?', ['Gỡ tag và giao cho TcpIp trên controller 0', 'Bỏ frame vì không có controller EthIf nào cho VLAN 20', 'Giao nguyên frame cho TcpIp'], 1,
+    'Mỗi controller EthIf ứng với một VLAN (hoặc không VLAN). Không khớp thì bỏ.'],
+  ['Vì sao TcpIp_RxIndication phải chép dữ liệu vào pbuf thay vì giữ DataPtr?', ['Vì lwIP không đọc được SRAM', 'Vì DataPtr trỏ vào buffer DMA, hết hiệu lực khi callback trả về', 'Vì cần đổi byte order'], 1,
+    'Eth trả descriptor cho DMA ngay sau callback; buffer có thể bị ghi đè bởi frame kế tiếp.'],
+  ['EthIf biết gọi TxConfirmation của module nào bằng cách nào?', ['Đoán theo MAC đích', 'Ghi nhớ owner của BufIdx lúc EthIf_ProvideTxBuffer (theo FrameType)', 'Eth Driver gửi kèm tên module'], 1,
+    'Đó là lý do EthIf_ProvideTxBuffer có tham số FrameType.'],
+  ['Vì sao EthIf chỉ báo link ACTIVE sau khi gọi Eth_Stm32_SetSpeedDuplex?', ['Để tiết kiệm điện', 'Để tầng trên không gửi gói khi MAC còn chạy sai tốc độ với PHY', 'Vì SWS cấm hỏi baud rate'], 1,
+    'Báo sớm thì DHCP/ARP đầu tiên có thể bị hỏng trên đoạn RMII.'],
+  ['Sau App_SetNetworkStackRunning(false), ai gọi sys_check_timeouts() để ARP/DHCP/TCP còn chạy?', ['MX_LWIP_Process', 'TcpIp_MainFunction (qua BswStack_MainFunction)', 'Không ai, lwIP tự chạy'], 1,
+    'Nếu quên, lwIP vẫn nhận/gửi nhưng mọi timer đứng yên: DHCP không gia hạn, TCP không gửi lại.'],
+]);
+
+initTocSpy();
+initProgress(10);
+</script>
+</body>
+</html>

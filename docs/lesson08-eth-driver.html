@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bài 8 · Eth Driver (MCAL)</title>
+<link rel="stylesheet" href="assets/style.css?v=3">
+<style>
+  .grid2 > * { min-width: 0; }
+  /* --- So do tang --- */
+  .stack { display: grid; gap: 6px; max-width: 640px; margin: 10px auto; }
+  .stack .ly { border: 1px solid var(--line); border-radius: 9px; padding: 8px 12px; background: var(--panel2); font-size: 13.5px; display: flex; justify-content: space-between; gap: 10px; }
+  .stack .ly b { font-family: var(--mono); }
+  .stack .ly.me { border-color: var(--amber); box-shadow: 0 0 0 3px rgba(255, 184, 77, .18); }
+  .stack .ly.hw { background: #111827; }
+  .stack .ly small { color: var(--muted); text-align: right; }
+  /* --- May trang thai --- */
+  .sm { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
+  .sm .node { border: 2px solid var(--line); border-radius: 12px; padding: 10px 14px; background: var(--panel2); font-family: var(--mono); font-size: 13px; text-align: center; min-width: 150px; transition: all .3s; }
+  .sm .node small { display: block; color: var(--muted); font-family: inherit; font-size: 11.5px; }
+  .sm .node.cur { border-color: var(--amber); box-shadow: 0 0 0 4px rgba(255, 184, 77, .2); }
+  .sm .node.err { border-color: var(--red); }
+  .sm .arr { color: var(--muted); font-size: 18px; }
+  .regs { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 6px; margin: 10px 0; }
+  .regs div { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12px; color: var(--muted); transition: all .3s; }
+  .regs b { display: block; font-family: var(--mono); color: var(--text); font-size: 14px; }
+  .regs div.on { border-color: var(--green); }
+  .regs div.on b { color: var(--green); }
+  .regs div.flash { border-color: var(--amber); box-shadow: 0 0 0 3px rgba(255, 184, 77, .25); }
+  .log { background: #0a0f18; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-family: var(--mono); font-size: 12.5px; height: 150px; overflow-y: auto; }
+  .log div { white-space: pre-wrap; }
+  .log .ok { color: var(--green); } .log .bad { color: var(--red); } .log .inf { color: var(--muted); } .log .cb { color: var(--violet); }
+  /* --- Tx --- */
+  .row4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }
+  .card2 { border: 2px solid var(--line); border-radius: 9px; padding: 8px; font-size: 12.5px; background: var(--panel2); transition: all .3s; position: relative; min-height: 86px; }
+  .card2 b { font-family: var(--mono); }
+  .card2 .m { font-family: var(--mono); font-size: 11.5px; }
+  .card2 .mut { color: var(--muted); font-size: 11.5px; }
+  .card2.free { border-color: #2f5a46; }
+  .card2.locked { border-color: #6a5326; background: #2a2113; }
+  .card2.queued { border-color: #2b7cc0; background: #13283d; }
+  .card2.dma { border-color: #2b7cc0; background: #13283d; }
+  .card2.done { border-color: #2f8a62; background: #13301f; }
+  .card2.hl { box-shadow: 0 0 0 4px rgba(255, 184, 77, .35); }
+  .ptrs { font-family: var(--mono); font-size: 11px; position: absolute; right: 6px; top: 4px; }
+  .ptrs .h { color: var(--amber); } .ptrs .t { color: var(--violet); }
+  .lbl { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  /* --- Rx --- */
+  .row8 { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; margin: 22px 0 8px; position: relative; }
+  .rx { border: 2px solid var(--line); border-radius: 8px; padding: 6px 4px; font-size: 11.5px; text-align: center; background: var(--panel2); transition: all .3s; position: relative; min-height: 64px; }
+  .rx.dma { border-color: #2b7cc0; background: #13283d; }
+  .rx.cpu { border-color: #2f8a62; background: #13301f; }
+  .rx.bad { border-color: var(--red); background: #3a1d24; }
+  .rx.hl { box-shadow: 0 0 0 4px rgba(255, 184, 77, .35); }
+  .rx .p { position: absolute; left: 50%; transform: translateX(-50%); font-family: var(--mono); font-size: 10.5px; white-space: nowrap; }
+  .rx .p.c { bottom: -18px; color: var(--green); } .rx .p.d { top: -18px; color: #4fb3ff; }
+  .stat { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 12px; }
+  .stat div { background: var(--panel2); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; color: var(--muted); }
+  .stat b { display: block; color: var(--text); font-family: var(--mono); font-size: 15px; }
+  /* --- Decoder --- */
+  .hexv { font-family: var(--mono); font-size: 12.5px; line-height: 1.9; word-break: break-all; }
+  .hexv span { padding: 1px 2px; border-radius: 3px; }
+  .hexv .dst { background: #3a1d24; } .hexv .src { background: #13283d; } .hexv .typ { background: #2a2113; } .hexv .pay { background: #13301f; } .hexv .pad { background: #222a3a; color: var(--muted); }
+  textarea.mono { width: 100%; min-height: 70px; background: #0a0f18; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+  @media (max-width: 760px) { .row8 { grid-template-columns: repeat(4, minmax(0, 1fr)); } .row4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">Bài 08 · Eth Driver (MCAL)<small>Ethernet trong AUTOSAR</small></div>
+    <div class="progress"><div id="progress-bar"></div></div>
+    <small id="progress-label" style="color:var(--muted);font-size:12px"></small>
+    <nav>
+      <a href="#muc-tieu">Mục tiêu</a>
+      <a href="#vi-tri">1. Eth Driver nằm ở đâu</a>
+      <a href="#hal-autosar">2. Từ HAL sang API AUTOSAR</a>
+      <a href="#vong-doi">3. Eth_Init và chế độ controller</a>
+      <a href="#gui">4. Đường gửi: 4 bước</a>
+      <a href="#nhan">5. Đường nhận: Eth_Receive</a>
+      <a href="#header">6. Header và EthIf_RxIndication</a>
+      <a href="#toc-do">7. MAC phải theo PHY</a>
+      <a href="#cau-hinh">8. Cấu hình Eth</a>
+      <a href="#autosar">9. Liên hệ AUTOSAR</a>
+      <a href="#bai-tap">10. Bài tập trên mạch</a>
+      <a href="#trac-nghiem">11. Tự kiểm tra</a>
+    </nav>
+    <a class="back" href="index.html">← Về lộ trình</a>
+  </aside>
+
+<main>
+  <span class="tag">Phần B · Kiến trúc AUTOSAR</span><span class="tag">~3 giờ</span><span class="tag">cần bài 1, 3</span>
+  <h1>Bài 8: Eth Driver (MCAL)</h1>
+  <p class="lead">Từ bài này board không còn dùng <code>HAL_ETH_*</code> để gửi và nhận. Bạn có một Eth Driver theo chuẩn AUTOSAR, viết thẳng trên thanh ghi: tự dựng descriptor, tự khởi tạo MAC/DMA, và cung cấp đúng bộ API mà EthIf ở bài 10 sẽ gọi.</p>
+
+  <section id="muc-tieu" class="card note">
+    <b>Sau bài này bạn sẽ:</b>
+    <ul style="margin:6px 0 0">
+      <li>Biết Eth Driver nằm ở tầng nào (MCAL) và nó được phép, không được phép biết gì.</li>
+      <li>Đọc được các API chính theo AUTOSAR R4.4: <code>Eth_Init</code>, <code>Eth_SetControllerMode</code>, <code>Eth_ProvideTxBuffer</code>, <code>Eth_Transmit</code>, <code>Eth_TxConfirmation</code>, <code>Eth_Receive</code>, <code>Eth_ReadMii</code>/<code>Eth_WriteMii</code>.</li>
+      <li>Hiểu mô hình buffer của AUTOSAR: chỉ số buffer gửi, và con trỏ nhận chỉ hợp lệ trong lúc callback chạy.</li>
+      <li>Biết vì sao tốc độ MAC phải được chỉnh theo PHY, và vì sao phải dùng một hàm riêng của nhà cung cấp cho việc đó.</li>
+      <li>Chạy được board chỉ với driver của mình: trả lời ARP, đếm frame, gửi frame thử.</li>
+    </ul>
+  </section>
+
+  <!-- ============ 1 ============ -->
+  <h2 id="vi-tri">1. Eth Driver nằm ở đâu</h2>
+  <p>AUTOSAR chia phần mềm cơ bản (BSW) thành nhiều tầng. Mỗi tầng chỉ gọi tầng ngay dưới nó. Với Ethernet, chồng module trông như sau (bài 8–12 sẽ lần lượt xây từ dưới lên):</p>
+  <div class="stack">
+    <div class="ly"><b>SoAd</b><small>socket ↔ PDU · bài 12</small></div>
+    <div class="ly"><b>TcpIp</b><small>IP, ARP, UDP, TCP (dự án bọc lwIP) · bài 12</small></div>
+    <div class="ly"><b>EthSM</b><small>quản lý trạng thái mạng · bài 11</small></div>
+    <div class="ly"><b>EthIf</b><small>Ethernet Interface: che giấu số controller, VLAN · bài 10</small></div>
+    <div class="grid2" style="gap:6px">
+      <div class="ly me"><b>Eth</b><small>MCAL · bài này<br>MAC + DMA của STM32</small></div>
+      <div class="ly"><b>EthTrcv</b><small>ECU Abstraction · bài 9<br>PHY LAN8720A</small></div>
+    </div>
+    <div class="ly hw"><b>Phần cứng</b><small>khối ETH (MAC, DMA, MDIO) · LAN8720A qua RMII</small></div>
+  </div>
+  <p><b>MCAL</b> (Microcontroller Abstraction Layer) là tầng thấp nhất, phụ thuộc vào vi điều khiển. Eth Driver biết thanh ghi <code>ETH-&gt;MACCR</code>, descriptor DMA, bit OWN. Nó <b>không</b> biết IP, ARP hay socket là gì: nó chỉ nhận và gửi frame Ethernet, cùng với EtherType. Nó cũng không biết PHY nào được gắn vào; việc đó là của EthTrcv. Eth chỉ cung cấp "đường dây" MDIO (<code>Eth_ReadMii</code>/<code>Eth_WriteMii</code>) để EthTrcv dùng.</p>
+  <div class="card note tight">Code nằm ở <code>Bsw/Mcal/Eth/</code>: <code>Eth.h</code> (API), <code>Eth.c</code> (hiện thực), <code>Eth_Cfg.h</code>/<code>Eth_Cfg.c</code> (cấu hình). Khác với <code>App/Lessons/</code>, phần <code>Bsw/</code> được giữ lại và các bài 9–12 dựa vào nó, nên module này hoàn chỉnh. Phần bạn tự viết nằm trong module bài học <code>App/Lessons/L08_EthDrv/</code>.</div>
+
+  <!-- ============ 2 ============ -->
+  <h2 id="hal-autosar">2. Từ HAL sang API AUTOSAR</h2>
+  <p>Mọi việc HAL đã làm cho lwIP đều có chỗ tương ứng trong Eth Driver. Khác biệt chính nằm ở <b>ai giữ buffer</b> và <b>ai gọi ai</b>:</p>
+  <table>
+    <tr><th>Việc</th><th>Trong dự án (HAL + ethernetif.c)</th><th>Eth Driver AUTOSAR</th></tr>
+    <tr><td>Khởi tạo MAC/DMA, MDC, địa chỉ MAC</td><td><code>HAL_ETH_Init()</code>, <code>HAL_ETH_SetMDIOClockRange()</code></td><td><code>Eth_Init(&amp;Eth_Config)</code></td></tr>
+    <tr><td>Bật / tắt gửi nhận</td><td><code>HAL_ETH_Start()</code> / <code>HAL_ETH_Stop()</code></td><td><code>Eth_SetControllerMode(Ctrl, ETH_MODE_ACTIVE / ETH_MODE_DOWN)</code></td></tr>
+    <tr><td>Đọc / ghi thanh ghi PHY</td><td><code>HAL_ETH_ReadPHYRegister()</code></td><td><code>Eth_ReadMii()</code> / <code>Eth_WriteMii()</code></td></tr>
+    <tr><td>Gửi một frame</td><td><code>HAL_ETH_Transmit()</code> với pbuf của lwIP</td><td><code>Eth_ProvideTxBuffer()</code> → tầng trên điền payload → <code>Eth_Transmit()</code></td></tr>
+    <tr><td>Biết frame đã gửi xong</td><td><code>HAL_ETH_ReleaseTxPacket()</code> → <code>HAL_ETH_TxFreeCallback()</code></td><td><code>Eth_TxConfirmation()</code> → <code>EthIf_TxConfirmation()</code></td></tr>
+    <tr><td>Nhận một frame</td><td><code>HAL_ETH_ReadData()</code> → <code>HAL_ETH_RxLinkCallback()</code></td><td><code>Eth_Receive()</code> → <code>EthIf_RxIndication()</code></td></tr>
+    <tr><td>Đổi tốc độ / duplex của MAC</td><td><code>HAL_ETH_SetMACConfig()</code></td><td><b>Không có API chuẩn</b> trong R4.x → hàm riêng <code>Eth_Stm32_SetSpeedDuplex()</code> (mục 7)</td></tr>
+    <tr><td>Buffer gửi</td><td>pbuf của lwIP (zero-copy)</td><td>Pool riêng của driver, tầng trên mượn qua <code>BufIdx</code></td></tr>
+    <tr><td>Buffer nhận</td><td>pbuf đi theo dữ liệu lên lwIP, giữ bao lâu cũng được</td><td>Buffer của driver, <b>chỉ hợp lệ trong lúc <code>EthIf_RxIndication</code> chạy</b></td></tr>
+  </table>
+  <p>Chiều gọi cũng đáng để ý. Tầng trên gọi xuống <code>Eth_*</code>. Driver báo lên bằng <b>callback</b> của EthIf, khai báo trong <code>EthIf_Cbk.h</code>. Eth không bao giờ gọi thẳng TcpIp hay ứng dụng.</p>
+
+  <!-- ============ 3 ============ -->
+  <h2 id="vong-doi">3. Eth_Init và chế độ controller</h2>
+  <p>AUTOSAR tách hai khái niệm. <b>Trạng thái module</b> (<code>Eth_StateType</code>): <code>ETH_STATE_UNINIT</code> trước khi gọi <code>Eth_Init</code>, <code>ETH_STATE_INIT</code> sau đó. <b>Chế độ controller</b> (<code>Eth_ModeType</code>): <code>ETH_MODE_DOWN</code> (không gửi nhận) hoặc <code>ETH_MODE_ACTIVE</code>. Sau <code>Eth_Init</code> controller luôn ở DOWN. Tầng trên (EthIf, theo lệnh của EthSM) mới quyết định lúc nào bật.</p>
+  <p><code>Eth_Init()</code> trong <code>Eth.c</code> làm 8 việc, theo đúng thứ tự:</p>
+  <ol>
+    <li>Bật clock ETH trong RCC (CubeMX đã bật; bật lại không hại).</li>
+    <li>Kiểm tra <code>SYSCFG-&gt;PMC.MII_RMII_SEL</code> = 1 (RMII). <code>HAL_ETH_Init()</code> đã chọn sẵn; chỉ đặt nếu thiếu.</li>
+    <li>Dừng MAC/DMA nếu HAL đang chạy.</li>
+    <li><b>Software reset</b>: đặt <code>DMABMR.SR</code> rồi chờ nó tự về 0, có timeout 500 ms. Bit này chỉ tự xóa khi MAC có clock RMII 50 MHz từ PHY. Không có clock thì <code>Eth_Init</code> bỏ dở và module vẫn UNINIT.</li>
+    <li>Đặt lại dải MDC trong <code>MACMIIAR.CR</code> (reset vừa xóa). HCLK 168 MHz → chia 102 → MDC ≈ 1,65 MHz, dưới mức 2,5 MHz của chuẩn.</li>
+    <li>MAC: tốc độ/duplex mặc định từ cấu hình, chưa bật TE/RE. Bộ lọc: unicast đúng MAC <code>00:80:E1:00:00:00</code>, broadcast, và mọi multicast (PAM). Ghi địa chỉ MAC vào <code>MACA0HR/MACA0LR</code>.</li>
+    <li>DMA: burst 32 beat, <b>descriptor thường 4 word</b> (<code>DMABMR.EDE = 0</code>, khác HAL dùng 8 word), store-and-forward cả hai chiều, không ngắt.</li>
+    <li>Dựng hai vòng descriptor <b>chain</b>: 8 descriptor Rx với 8 buffer 1536 byte, 4 descriptor Tx với 4 buffer. Ghi <code>DMARDLAR</code>/<code>DMATDLAR</code>.</li>
+  </ol>
+  <div class="demo">
+    <div class="demo-title">Mô phỏng: gọi API theo thứ tự đúng và sai</div>
+    <div class="sm">
+      <div class="node" id="sm-uninit">ETH_STATE_UNINIT<small>chưa Eth_Init</small></div><span class="arr">→</span>
+      <div class="node" id="sm-down">INIT · ETH_MODE_DOWN<small>MAC/DMA dừng</small></div><span class="arr">⇄</span>
+      <div class="node" id="sm-active">INIT · ETH_MODE_ACTIVE<small>đang gửi nhận</small></div>
+    </div>
+    <div class="regs">
+      <div id="rg-sr">DMABMR.SR<b>0</b></div>
+      <div id="rg-te">MACCR.TE<b>0</b></div>
+      <div id="rg-re">MACCR.RE<b>0</b></div>
+      <div id="rg-st">DMAOMR.ST<b>0</b></div>
+      <div id="rg-srd">DMAOMR.SR<b>0</b></div>
+      <div id="rg-ring">Vòng descriptor<b>chưa có</b></div>
+    </div>
+    <div class="controls">
+      <button data-api="init">Eth_Init(&amp;Eth_Config)</button>
+      <button data-api="active">Eth_SetControllerMode(0, ACTIVE)</button>
+      <button data-api="down">Eth_SetControllerMode(0, DOWN)</button>
+      <button data-api="provide">Eth_ProvideTxBuffer(...)</button>
+      <button data-api="mii">Eth_ReadMii(0, 1, BSR, &amp;v)</button>
+      <button data-api="recv">Eth_Receive(0, 0, &amp;st)</button>
+      <label><input type="checkbox" id="sm-noclk"> PHY không cấp REF_CLK</label>
+      <button id="sm-reset">↺ Làm lại</button>
+    </div>
+    <div class="log" id="sm-log"></div>
+    <div class="caption" id="sm-cap">Thử gọi <b>Eth_ProvideTxBuffer</b> trước <b>Eth_Init</b>, rồi làm theo thứ tự đúng. Sau đó bật ô "PHY không cấp REF_CLK" và gọi lại <b>Eth_Init</b>.</div>
+  </div>
+  <div class="card warn tight"><b>Vì sao <code>Eth_SetControllerMode(ACTIVE)</code> dựng lại vòng descriptor?</b> <code>DMARDLAR</code>/<code>DMATDLAR</code> chỉ được ghi khi DMA đang dừng. Khi chuyển DOWN → ACTIVE, driver đưa mọi descriptor Rx về OWN = 1, mọi buffer Tx về trống, rồi mới bật DMA. Nhờ vậy không có frame cũ nào sót lại từ lần chạy trước.</div>
+
+  <!-- ============ 4 ============ -->
+  <h2 id="gui">4. Đường gửi: 4 bước</h2>
+  <p>Gửi trong AUTOSAR luôn đi qua 4 bước. Đây là chỗ khác HAL nhiều nhất:</p>
+  <ol>
+    <li><code>Eth_ProvideTxBuffer(Ctrl, Prio, &amp;BufIdx, &amp;BufPtr, &amp;Len)</code>: driver cho mượn một buffer trống. <code>BufPtr</code> trỏ vào <b>phần payload</b>, tức sau 14 byte header. Hết buffer thì trả <code>BUFREQ_E_BUSY</code>; xin quá lớn thì <code>BUFREQ_E_OVFL</code> và ghi kích thước tối đa vào <code>*Len</code>.</li>
+    <li>Tầng trên ghi payload vào <code>BufPtr</code> (ví dụ một gói ARP 28 byte).</li>
+    <li><code>Eth_Transmit(Ctrl, BufIdx, FrameType, TxConfirmation, LenByte, DstMac)</code>: driver tự điền header (MAC đích, MAC nguồn của mình, EtherType), điền descriptor, đặt OWN = 1, ghi <code>DMATPDR</code>.</li>
+    <li><code>Eth_TxConfirmation(Ctrl)</code> được gọi định kỳ (từ <code>EthIf_MainFunctionTx</code>): quét descriptor đã OWN = 0, trả buffer về pool, và nếu lúc Transmit có yêu cầu thì gọi <code>EthIf_TxConfirmation(Ctrl, BufIdx, Result)</code>.</li>
+  </ol>
+  <p>Một chi tiết thiết kế: <b>buffer và descriptor không gắn cố định với nhau</b>. Tầng trên có thể xin buffer 0 rồi buffer 1, nhưng gửi buffer 1 trước. DMA thì luôn đi lần lượt theo vòng descriptor. Vì vậy <code>Eth_Transmit</code> lấy descriptor ở vị trí <code>head</code> và ghi địa chỉ buffer vào DESC2 của nó. Mô phỏng dưới đây cho bạn thử chính tình huống đó.</p>
+  <div class="demo">
+    <div class="demo-title">Mô phỏng: 4 buffer gửi, 4 descriptor Tx</div>
+    <div class="controls">
+      <button id="tx-prov">① Eth_ProvideTxBuffer(len 28)</button>
+      <label>② ③ Eth_Transmit BufIdx <select id="tx-sel"></select></label>
+      <button id="tx-send">Gửi</button>
+      <button id="tx-dma">DMA gửi xong 1 frame</button>
+      <button id="tx-conf">④ Eth_TxConfirmation</button>
+      <button class="primary" id="tx-play">▶ Kịch bản gửi ngược thứ tự</button>
+      <button id="tx-reset">↺ Làm lại</button>
+    </div>
+    <div class="lbl">Buffer gửi của driver (<code>s_txBuf[4]</code>, trạng thái <code>s_txBufState[]</code>)</div>
+    <div class="row4" id="tx-bufs"></div>
+    <div class="lbl">Descriptor Tx (<code>s_txDesc[4]</code>, chain). <span style="color:var(--amber)">H</span> = head: descriptor sẽ điền tiếp · <span style="color:var(--violet)">T</span> = tail: descriptor cũ nhất chưa xác nhận</div>
+    <div class="row4" id="tx-descs"></div>
+    <div class="log" id="tx-log" style="height:120px"></div>
+    <div class="caption" id="tx-cap">Bấm các nút theo thứ tự ① → Gửi → DMA → ④, hoặc chạy kịch bản.</div>
+  </div>
+  <div class="grid2">
+    <div class="card tight ok"><b>Lợi ích của mô hình mượn buffer.</b> Bộ nhớ gửi được cấp phát tĩnh và có giới hạn rõ ràng. Không có cấp phát động, nên thời gian chạy dễ dự đoán. Đây là yêu cầu thường gặp trong ECU ô tô.</div>
+    <div class="card tight warn"><b>Cái giá.</b> TcpIp phải chép dữ liệu vào buffer của driver (một lần chép). lwIP với HAL thì đưa thẳng con trỏ pbuf cho DMA. Ở bài 12, lớp keo TcpIp sẽ chép pbuf vào buffer lấy từ <code>EthIf_ProvideTxBuffer</code>.</div>
+  </div>
+
+  <!-- ============ 5 ============ -->
+  <h2 id="nhan">5. Đường nhận: Eth_Receive</h2>
+  <p>Driver chạy polling, không ngắt. EthIf gọi <code>Eth_Receive(Ctrl, FifoIdx, &amp;RxStatus)</code> định kỳ trong <code>EthIf_MainFunctionRx</code>. Mỗi lần gọi, driver xem <b>đúng một</b> descriptor ở vị trí <code>s_rxIdx</code>:</p>
+  <ul>
+    <li>OWN = 1: DMA còn giữ, chưa có frame. <code>RxStatus = ETH_NOT_RECEIVED</code>.</li>
+    <li>OWN = 0 và frame tốt (FS = LS = 1, ES = 0): đọc EtherType, kiểm tra broadcast, gọi <code>EthIf_RxIndication()</code>. Khi callback trả về, đặt lại OWN = 1, ghi <code>DMARPDR</code>, tiến chỉ số.</li>
+    <li>OWN = 0 nhưng frame lỗi: bỏ frame, trả descriptor cho DMA, tăng <code>rxErrors</code>.</li>
+    <li>Sau đó nhìn sang descriptor kế: nếu nó cũng OWN = 0 thì trả <code>ETH_RECEIVED_MORE_DATA_AVAILABLE</code>, ngược lại <code>ETH_RECEIVED</code>.</li>
+  </ul>
+  <p>Giá trị <code>ETH_RECEIVED_MORE_DATA_AVAILABLE</code> báo cho EthIf biết nên gọi tiếp ngay. <code>EthIf_MainFunctionRx()</code> trong bản tối giản lặp tới khi hết, nhưng tối đa 8 frame mỗi lần để vòng lặp chính không bị chặn lâu.</p>
+  <div class="demo">
+    <div class="demo-title">Mô phỏng: 8 descriptor Rx và vòng polling</div>
+    <div class="controls">
+      <button id="rx-good">+1 frame tốt</button>
+      <button id="rx-bad">+1 frame lỗi CRC</button>
+      <button id="rx-burst">+5 frame dồn dập</button>
+      <button id="rx-one">Eth_Receive() 1 lần</button>
+      <button class="primary" id="rx-loop">EthIf_MainFunctionRx()</button>
+      <button id="rx-reset">↺ Làm lại</button>
+    </div>
+    <div class="row8" id="rx-ring"></div>
+    <div class="legend">
+      <span><i style="background:#13283d;border:1px solid #2b7cc0"></i>OWN = 1: DMA giữ, sẵn sàng nhận</span>
+      <span><i style="background:#13301f;border:1px solid #2f8a62"></i>OWN = 0: có frame chờ CPU</span>
+      <span><i style="background:#3a1d24;border:1px solid var(--red)"></i>OWN = 0, ES = 1: frame lỗi</span>
+    </div>
+    <div class="stat">
+      <div>RxStatus lần gọi cuối<b id="rx-st">–</b></div>
+      <div>EthIf_RxIndication đã gọi<b id="rx-ind">0</b></div>
+      <div>rxErrors<b id="rx-err">0</b></div>
+      <div>rxMissed (hết descriptor)<b id="rx-miss">0</b></div>
+    </div>
+    <div class="log" id="rx-log" style="height:120px"></div>
+    <div class="caption" id="rx-cap">Thêm vài frame, rồi gọi <b>Eth_Receive()</b> từng lần để xem RxStatus đổi thế nào. Thử thêm 9 frame mà không gọi gì để thấy DMA hết chỗ.</div>
+  </div>
+  <div class="card warn"><b>Con trỏ nhận chỉ sống trong callback.</b> <code>DataPtr</code> và <code>PhysAddrPtr</code> truyền vào <code>EthIf_RxIndication</code> trỏ thẳng vào buffer DMA. Ngay sau khi callback trả về, driver trao descriptor lại cho DMA, và frame kế tiếp có thể ghi đè lên. Tầng trên phải xử lý xong hoặc chép ra trong lúc callback đang chạy. Trong <code>l08_ethdrv.c</code>, câu trả lời ARP được gửi ngay trong callback vì lý do này.</div>
+
+  <!-- ============ 6 ============ -->
+  <h2 id="header">6. Header Ethernet và tham số EthIf_RxIndication</h2>
+  <p>Trước khi gọi lên, <code>Eth_Receive</code> tách 14 byte header. Chữ ký theo R4.4:</p>
+<pre><code>void EthIf_RxIndication(uint8 CtrlIdx, Eth_FrameType FrameType, boolean IsBroadcast,
+                        const uint8 *PhysAddrPtr, const Eth_DataType *DataPtr, uint16 LenByte);</code></pre>
+  <table>
+    <tr><th>Tham số</th><th>Lấy từ đâu</th></tr>
+    <tr><td><code>FrameType</code></td><td>Byte 12–13 (big endian): 0x0800 IPv4, 0x0806 ARP, 0x86DD IPv6, 0x8100 VLAN...</td></tr>
+    <tr><td><code>IsBroadcast</code></td><td>TRUE nếu MAC đích (byte 0–5) là <code>FF:FF:FF:FF:FF:FF</code></td></tr>
+    <tr><td><code>PhysAddrPtr</code></td><td>Trỏ tới MAC <b>nguồn</b> (byte 6–11). Tầng trên cần nó để trả lời, ví dụ ARP</td></tr>
+    <tr><td><code>DataPtr</code></td><td>Trỏ tới byte 14, ngay sau EtherType</td></tr>
+    <tr><td><code>LenByte</code></td><td>Độ dài frame (FL trong RDES0) trừ 4 byte CRC trừ 14 byte header. <b>Có gồm padding</b></td></tr>
+  </table>
+  <div class="demo">
+    <div class="demo-title">Bộ giải mã frame: driver sẽ gọi EthIf_RxIndication với gì?</div>
+    <div class="controls">
+      <button data-fr="arpreq">ARP request từ PC</button>
+      <button data-fr="arprep">ARP reply của board</button>
+      <button data-fr="udp">UDP broadcast (l08_cmd = 1)</button>
+      <button data-fr="test">Frame thử 0x88B5 (l08_cmd = 2)</button>
+    </div>
+    <textarea class="mono" id="fr-in" spellcheck="false"></textarea>
+    <div class="hexv" id="fr-hex"></div>
+    <div class="legend">
+      <span><i style="background:#3a1d24"></i>MAC đích</span><span><i style="background:#13283d"></i>MAC nguồn</span>
+      <span><i style="background:#2a2113"></i>EtherType</span><span><i style="background:#13301f"></i>payload</span><span><i style="background:#222a3a"></i>padding</span>
+    </div>
+    <table id="fr-tab"><tbody></tbody></table>
+    <div class="caption" id="fr-cap">Chọn một frame mẫu hoặc dán hex của bạn (không gồm CRC).</div>
+  </div>
+
+  <!-- ============ 7 ============ -->
+  <h2 id="toc-do">7. Tốc độ MAC phải theo PHY</h2>
+  <p>PHY tự thương lượng tốc độ với switch (bài 2). Nhưng MAC không tự biết kết quả: trong RMII, MAC phải được đặt đúng 10 hay 100 Mbit/s (bit <code>MACCR.FES</code>) và half hay full duplex (bit <code>MACCR.DM</code>). Đặt sai tốc độ thì MAC lấy mẫu dữ liệu RMII sai nhịp, và gần như không frame nào qua được.</p>
+  <p>Trong dự án cũ, <code>ethernet_link_check_state()</code> trong <code>ethernetif.c</code> đọc trạng thái từ driver lan8742 rồi gọi <code>HAL_ETH_SetMACConfig()</code>. Trong AUTOSAR R4.x, Eth Driver <b>không có API chuẩn</b> để tầng trên báo tốc độ. Mỗi nhà cung cấp MCAL tự giải quyết theo cách riêng. Driver này cung cấp một hàm riêng, ghi rõ là ngoài chuẩn:</p>
+<pre><code><span style="color:#7f8ea8">/* Eth.h - API rieng cua nha cung cap, KHONG co trong SWS */</span>
+Std_ReturnType Eth_Stm32_SetSpeedDuplex(uint8 CtrlIdx, EthTrcv_BaudRateType BaudRate,
+                                        EthTrcv_DuplexModeType DuplexMode);</code></pre>
+  <p>Nếu MAC đang chạy, hàm tạm tắt TE/RE, đổi FES/DM, rồi bật lại. Ở bài này, <code>l08_ethdrv.c</code> tự đọc thanh ghi 31 (PHYSCSR) bằng <code>Eth_ReadMii</code> mỗi giây rồi gọi hàm trên. Đây là một "EthTrcv tạm". Bài 9 thay nó bằng <code>EthTrcv_GetBaudRate</code> / <code>EthTrcv_GetDuplexMode</code>.</p>
+  <div class="card note tight">Tiền tố <code>Eth_Stm32_</code> cho mọi API riêng (<code>Eth_Stm32_GetStats</code>, <code>Eth_Stm32_GetTxDescRing</code>...) là quy ước của khóa học, giúp nhìn tên là biết hàm nào không có trong SWS.</div>
+
+  <!-- ============ 8 ============ -->
+  <h2 id="cau-hinh">8. Cấu hình Eth</h2>
+  <p>Trong dự án AUTOSAR thật, bạn không viết <code>Eth_Cfg.c</code> bằng tay. Bạn điền tham số trong một công cụ cấu hình (theo mô hình ECUC). Công cụ sinh ra file cấu hình, còn code của driver thì giữ nguyên. Tham số được nhóm theo container. Ở đây, <code>Eth_Cfg.h</code>/<code>Eth_Cfg.c</code> đóng vai file sinh ra:</p>
+  <table>
+    <tr><th>Container / tham số trong SWS</th><th>Ý nghĩa</th><th>Trong dự án</th></tr>
+    <tr><td><code>EthGeneral/EthDevErrorDetect</code></td><td>Bật kiểm tra tham số, báo lỗi cho Det</td><td><code>ETH_DEV_ERROR_DETECT</code>. Không có Det: lỗi được đếm vào <code>detErrors</code></td></tr>
+    <tr><td><code>EthGeneral/EthVersionInfoApi</code></td><td>Có hàm <code>Eth_GetVersionInfo</code> hay không</td><td><code>ETH_VERSION_INFO_API</code></td></tr>
+    <tr><td><code>EthGeneral/EthMainFunctionPeriod</code></td><td>Chu kỳ gọi <code>Eth_MainFunction</code></td><td>Chỉ để ghi chú; vòng lặp chính gọi liên tục</td></tr>
+    <tr><td><code>EthCtrlConfig/EthCtrlPhyAddress</code></td><td>Địa chỉ MAC (tên gọi "PhysAddr" trong AUTOSAR nghĩa là địa chỉ MAC, không phải địa chỉ PHY)</td><td><code>PhysAddr = 00:80:E1:00:00:00</code></td></tr>
+    <tr><td><code>EthCtrlConfig/EthCtrlEnableMii</code></td><td>Cho phép <code>Eth_ReadMii</code>/<code>Eth_WriteMii</code></td><td><code>EnableMii = TRUE</code></td></tr>
+    <tr><td><code>EthCtrlEnableRxInterrupt</code>, <code>EthCtrlEnableTxInterrupt</code></td><td>Ngắt hay polling</td><td>Polling (không có ngắt)</td></tr>
+    <tr><td>Số buffer, độ dài buffer Rx/Tx</td><td>R4.2: <code>EthRxBufTotal</code>, <code>EthTxBufTotal</code>, <code>EthCtrlRxBufLenByte</code>, <code>EthCtrlTxBufLenByte</code>. Từ R4.4 chuyển vào container FIFO Ingress/Egress</td><td><code>ETH_RX_BUF_TOTAL 8</code>, <code>ETH_TX_BUF_TOTAL 4</code>, <code>1536</code> byte</td></tr>
+  </table>
+  <p>Có hai loại cấu hình. Loại <b>trước khi biên dịch</b> (pre-compile) như số buffer: quyết định kích thước mảng tĩnh, nên là <code>#define</code>. Loại <b>lúc khởi tạo</b> như địa chỉ MAC: nằm trong struct <code>Eth_ConfigType</code> truyền vào <code>Eth_Init</code>. Nội dung struct này do nhà cung cấp driver tự định nghĩa, SWS chỉ quy định tên kiểu.</p>
+  <div class="card note tight">Tên tham số ECUC có thể khác chút ít giữa các bản SWS. Khi làm dự án thật, hãy đối chiếu với đúng bản SWS mà công cụ của bạn dùng.</div>
+
+  <!-- ============ 9 ============ -->
+  <h2 id="autosar">9. Liên hệ AUTOSAR</h2>
+  <p>Driver theo <b>AUTOSAR R4.4</b> (SWS Ethernet Driver), có rút gọn. Những chỗ lệch chuẩn được đánh dấu "LECH SWS" trong <code>Eth.c</code>:</p>
+  <ul>
+    <li><code>Eth_SetControllerMode</code> chạy đồng bộ. Các bản SWS mới hơn cho phép đổi chế độ bất đồng bộ và báo lại qua callback của EthIf; ở đây không cần.</li>
+    <li>Chỉ một FIFO Rx và một FIFO Tx: tham số <code>Priority</code> của <code>Eth_ProvideTxBuffer</code> bị bỏ qua, <code>FifoIdx</code> của <code>Eth_Receive</code> phải bằng 0.</li>
+    <li><code>Eth_UpdatePhysAddrFilter</code> chỉ hỗ trợ broadcast (mở/đóng promiscuous) và multicast (bật nhận mọi multicast).</li>
+    <li>Không có module Det. Lỗi tham số được đếm trong <code>Eth_Stm32_GetStats().detErrors</code>.</li>
+    <li>Callback <code>EthIf_TxConfirmation</code> có tham số <code>Result</code> như R4.4; các bản cũ hơn (R4.2, R4.3) chỉ có <code>CtrlIdx</code> và <code>BufIdx</code>.</li>
+  </ul>
+  <p>Bài này còn dùng một <b>EthIf tối giản</b> (<code>Bsw/Ecual/EthIf/</code>). Nó chỉ chuyển tiếp <code>EthIf_RxIndication</code>/<code>EthIf_TxConfirmation</code> cho một "test hook" mà module bài học đăng ký qua <code>EthIf_SetTestHooks()</code>, và có <code>EthIf_MainFunctionRx</code>/<code>Tx</code> để gọi <code>Eth_Receive</code>/<code>Eth_TxConfirmation</code>. Bài 10 sẽ viết EthIf đầy đủ.</p>
+  <div class="card note tight"><b>Thứ tự giành ETH từ HAL.</b> <code>L08_Init()</code> gọi <code>App_SetNetworkStackRunning(false)</code> để lwIP ngừng gọi <code>HAL_ETH_ReadData</code>, gọi <code>HAL_ETH_Stop(&amp;heth)</code>, rồi <code>Eth_Init</code> + <code>Eth_SetControllerMode(ACTIVE)</code>. Chân GPIO, clock và chế độ RMII đã được <code>HAL_ETH_MspInit</code>/<code>HAL_ETH_Init</code> cấu hình lúc khởi động, nên driver không đụng lại.</div>
+
+  <!-- ============ 10 ============ -->
+  <h2 id="bai-tap">10. Bài tập trên mạch</h2>
+  <p>Đánh dấu các mục khi làm xong. Tiến độ được lưu trong trình duyệt và hiện trên trang lộ trình.</p>
+  <div class="card note tight">Đặt <code>LESSON_ID 8</code> trong <code>App/lesson_select.h</code>. Code bài học ở <code>App/Lessons/L08_EthDrv/l08_ethdrv.c</code>. Ra lệnh bằng <code>l08_cmd</code>. lwIP không chạy trong bài này, nên <code>dbg_*</code> không còn cập nhật. Script PC: <code>tools/lesson08_udp.py</code> (Python 3, chỉ thư viện chuẩn).</div>
+
+  <div class="card exercise">
+    <h3 data-num="8.1">Driver của bạn đã nắm ETH</h3>
+    <p>Nạp chương trình, cắm cáp. Thêm <code>l08_init_ok</code>, <code>l08_eth_mode</code>, <code>l08_eth</code>, <code>l08_rx_total</code> vào Live Expressions.</p>
+    <label class="check"><input type="checkbox" id="e81a"><span><code>l08_init_ok = 1</code>, <code>l08_eth_mode = 1</code>, <code>l08_eth.resetTimeout = 0</code></span></label>
+    <label class="check"><input type="checkbox" id="e81b"><span><code>l08_rx_total</code> và <code>l08_rx_bcast</code> tăng dần dù PC chưa làm gì (broadcast có sẵn trong mạng LAN)</span></label>
+    <details><summary>Nếu <code>l08_init_ok = 0</code></summary><p>Xem <code>l08_eth.resetTimeout</code>. Bằng 1 nghĩa là <code>DMABMR.SR</code> không tự xóa: MAC không có clock RMII 50 MHz. Kiểm tra nguồn và dây nối module LAN8720A (chân REF_CLK vào PA1). Đây đúng là lỗi "tiếp xúc kém" đã gặp ở giai đoạn đầu dự án.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="8.2">ARP chỉ bằng Eth Driver</h3>
+    <p>Trên PC mở <b>Command Prompt (Run as administrator)</b>, chạy <code>arp -d 192.168.0.110</code> để xóa mục cũ do lwIP để lại. Sau đó <code>ping 192.168.0.110</code> rồi <code>arp -a</code>.</p>
+    <label class="check"><input type="checkbox" id="e82a"><span>Ping báo <i>Request timed out</i> (không có lwIP trả lời ICMP), nhưng <code>arp -a</code> hiện <code>192.168.0.110  00-80-e1-00-00-00</code></span></label>
+    <label class="check"><input type="checkbox" id="e82b"><span><code>l08_arp_for_me</code> và <code>l08_arp_replied</code> tăng; <code>l08_tx_conf_ok</code> tăng theo</span></label>
+    <details><summary>Câu hỏi: frame ARP reply dài bao nhiêu byte trên dây?</summary><p>Payload ARP 28 byte + header 14 = 42 byte. Ngắn hơn 60 byte nên MAC tự thêm 18 byte padding (vì bit DP = 0 trong TDES0), rồi 4 byte CRC: tổng 64 byte, đúng kích thước frame nhỏ nhất. Driver không phải tự đệm.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="8.3">Gửi frame theo lệnh</h3>
+    <p>Trên PC chạy <code>python tools/lesson08_udp.py listen</code> (cho phép Python qua Windows Firewall nếu được hỏi). Ghi <code>l08_cmd = 1</code> vài lần.</p>
+    <label class="check"><input type="checkbox" id="e83a"><span>Script in ra <code>'AUTOSAR Eth L08 #1'</code>, <code>#2</code>... từ <code>192.168.0.110:50008</code></span></label>
+    <label class="check"><input type="checkbox" id="e83b"><span>Chạy <code>python tools/lesson08_udp.py send</code>: <code>l08_udp_rx</code> tăng 10, <code>l08_udp_text</code> là <code>"PC-&gt;board #10"</code></span></label>
+    <details><summary>Câu hỏi: board để checksum IP và UDP bằng 0, sao PC vẫn nhận?</summary><p>Driver đặt CIC = 11 trong TDES0, nên MAC tính và chèn checksum IP header lẫn UDP (gồm pseudo-header) khi frame đi qua. Đây là cách lwIP của dự án vẫn chạy: <code>lwipopts.h</code> có <code>CHECKSUM_GEN_IP 0</code>, <code>CHECKSUM_GEN_UDP 0</code>. Ghi <code>l08_cmd = 2</code> gửi frame EtherType 0x88B5: PC không có chương trình nào nhận loại này (cần Wireshark để thấy), nhưng <code>l08_tx_conf_ok</code> vẫn tăng.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="8.4">Tự giải mã header (việc của Eth_Receive)</h3>
+    <p>Điền hàm <code>L08_DecodeHeader()</code> trong <code>l08_ethdrv.c</code>. Hook nhận frame gọi hàm này cho mọi frame và so với tham số mà driver thật đưa cho <code>EthIf_RxIndication</code>. Dùng bộ giải mã ở mục 6 để kiểm tra suy nghĩ.</p>
+    <label class="check"><input type="checkbox" id="e84a"><span>Trước khi sửa: <code>l08_hdr_bad</code> tăng theo từng frame</span></label>
+    <label class="check"><input type="checkbox" id="e84b"><span>Sau khi sửa: <code>l08_hdr_ok</code> tăng, <code>l08_hdr_bad</code> đứng yên</span></label>
+    <details><summary>Lời giải (chỉ mở khi đã tự thử)</summary>
+<pre><code>static void L08_DecodeHeader(const uint8_t *frame, uint16_t frameLen, L08_Hdr_t *h)
+{
+  h-&gt;type = (uint16_t)((frame[12] &lt;&lt; 8) | frame[13]);
+  h-&gt;isBc = (frame[0] == 0xFF &amp;&amp; frame[1] == 0xFF &amp;&amp; frame[2] == 0xFF &amp;&amp;
+             frame[3] == 0xFF &amp;&amp; frame[4] == 0xFF &amp;&amp; frame[5] == 0xFF) ? 1U : 0U;
+  h-&gt;src = &amp;frame[6];
+  h-&gt;payloadLen = (uint16_t)(frameLen - 14U);
+}</code></pre>
+      <p>So với <code>Eth_Receive()</code> trong <code>Eth.c</code>: driver có thêm bước lấy <code>FL</code> từ RDES0 và trừ 4 byte CRC. Ở đây <code>frameLen</code> đã được trừ sẵn.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="8.5">Tự điền descriptor Tx (việc của Eth_Transmit)</h3>
+    <p>Điền <code>L08_TxDes0()</code> và <code>L08_TxDes1()</code>. Sau mỗi <code>Eth_Transmit</code>, bài học tìm descriptor vừa điền và so các bit điều khiển (bit 30:20 của DESC0, cộng OWN trong giá trị của bạn) và DESC1. Xem thêm <code>l08_tx_desc0[]</code>, <code>l08_tx_desc1[]</code>, <code>l08_tx_desc2[]</code> ở dạng Hex.</p>
+    <label class="check"><input type="checkbox" id="e85a"><span>Ghi <code>l08_cmd = 1</code> vài lần: <code>l08_txd_ok</code> tăng, <code>l08_txd_bad</code> không đổi</span></label>
+    <label class="check"><input type="checkbox" id="e85b"><span>Giải thích vì sao <code>l08_tx_desc0[i]</code> đọc được thường là <code>0x30D00000</code> chứ không phải <code>0xB0D00000</code></span></label>
+    <details><summary>Lời giải (chỉ mở khi đã tự thử)</summary>
+<pre><code>static uint32_t L08_TxDes0(void)
+{
+  return ETH_STM32_TDES0_OWN | ETH_STM32_TDES0_FS | ETH_STM32_TDES0_LS |
+         ETH_STM32_TDES0_CIC_FULL | ETH_STM32_TDES0_TCH;      <span style="color:#7f8ea8">/* 0xB0D00000 */</span>
+}
+
+static uint32_t L08_TxDes1(uint16_t frameLen)
+{
+  return (uint32_t)frameLen &amp; ETH_STM32_TDES1_TBS1;
+}</code></pre>
+      <p>Ảnh chụp lấy mỗi 100 ms. Một frame ngắn gửi xong trong vài micro giây, nên lúc chụp DMA đã xóa OWN (bit 31): <code>0xB0D00000</code> thành <code>0x30D00000</code>. Các bit trạng thái thấp (lỗi, số lần collision) bằng 0 khi gửi tốt. Thứ tự trong <code>Eth_Transmit</code> cũng quan trọng: ghi DESC2, DESC1 trước, có rào bộ nhớ <code>__DMB()</code>, rồi mới ghi DESC0 có OWN.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="8.6">DOWN, ACTIVE và Eth_ReadMii</h3>
+    <p>Ghi <code>l08_cmd = 4</code> (DOWN), ping thử, rồi <code>l08_cmd = 5</code> (ACTIVE). Sau đó đặt <code>l08_mii_reg = 31</code> và ghi <code>l08_cmd = 6</code>.</p>
+    <label class="check"><input type="checkbox" id="e86a"><span>Khi DOWN, <code>l08_rx_total</code> đứng yên và <code>arp -a</code> (sau <code>arp -d</code>) không còn thấy board; ACTIVE lại thì có</span></label>
+    <label class="check"><input type="checkbox" id="e86b"><span><code>l08_mii_val</code> có bit 12 (AUTODONE) = 1 và bit [4:2] khớp với <code>l08_mac_100m</code>, <code>l08_mac_fd</code></span></label>
+    <details><summary>Câu hỏi: vì sao <code>Eth_ReadMii</code> vẫn chạy khi controller DOWN?</summary><p>MDIO là một khối riêng trong MAC, chạy bằng HCLK qua bộ chia MDC, không phụ thuộc TE/RE hay DMA. SWS chỉ yêu cầu module đã INIT. Nhờ vậy EthTrcv có thể cấu hình PHY trước khi bật controller.</p></details>
+  </div>
+
+  <!-- ============ 11 ============ -->
+  <h2 id="trac-nghiem">11. Tự kiểm tra</h2>
+  <div class="card quiz" id="quiz"></div>
+
+  <footer>Bài trước: <a href="lesson07-dhcp-link.html">Bài 7 · DHCP, IP tĩnh và xử lý rớt link</a> · Bài sau: <a href="lesson09-ethtrcv.html">Bài 9 · EthTrcv cho LAN8720A</a> · <a href="index.html">Về lộ trình</a></footer>
+</main>
+</div>
+
+<script src="assets/common.js?v=3"></script>
+<script>
+const $ = s => document.querySelector(s);
+const logTo = (el, cls, txt) => { const d = document.createElement('div'); d.className = cls; d.textContent = txt; el.appendChild(d); el.scrollTop = el.scrollHeight; };
+
+/* =========================================================
+   3. May trang thai Eth
+   ========================================================= */
+(() => {
+  let S;
+  const log = $('#sm-log');
+  function reset() {
+    S = { state: 'UNINIT', mode: 'DOWN', sr: 0, te: 0, re: 0, st: 0, srd: 0, ring: 'chưa có', det: 0 };
+    log.innerHTML = '';
+    draw();
+  }
+  function draw(flash = []) {
+    $('#sm-uninit').className = 'node' + (S.state === 'UNINIT' ? ' cur' : '') + (S.state === 'UNINIT' && S.timeout ? ' err' : '');
+    $('#sm-down').className = 'node' + (S.state === 'INIT' && S.mode === 'DOWN' ? ' cur' : '');
+    $('#sm-active').className = 'node' + (S.state === 'INIT' && S.mode === 'ACTIVE' ? ' cur' : '');
+    const set = (id, v, txt) => { const el = $('#rg-' + id); el.classList.toggle('on', !!v); el.classList.toggle('flash', flash.includes(id)); el.querySelector('b').textContent = txt !== undefined ? txt : v; };
+    set('sr', S.sr); set('te', S.te); set('re', S.re); set('st', S.st); set('srd', S.srd);
+    set('ring', S.ring !== 'chưa có', S.ring);
+  }
+  const cap = h => $('#sm-cap').innerHTML = h;
+  let busy = false;
+  async function call(api) {
+    if (busy) return; busy = true;
+    try {
+      if (api === 'init') {
+        logTo(log, 'inf', '> Eth_Init(&Eth_Config)');
+        S.state = 'UNINIT'; S.mode = 'DOWN'; S.te = S.re = S.st = S.srd = 0; S.timeout = false;
+        S.sr = 1; draw(['sr']);
+        cap('Đặt <b>DMABMR.SR = 1</b>: reset toàn bộ MAC và DMA. Chờ bit tự về 0...');
+        await sleep(900);
+        if ($('#sm-noclk').checked) {
+          S.timeout = true; S.sr = 1; draw(['sr']);
+          logTo(log, 'bad', '  SR không tự xóa sau 500 ms -> resetTimeout++, return. Module vẫn UNINIT');
+          cap('Không có REF_CLK 50 MHz từ PHY nên logic reset của MAC không chạy: <b>SR kẹt ở 1</b>. <code>Eth_Init</code> bỏ dở, module ở lại <b>UNINIT</b>, mọi API khác sẽ từ chối. Trên mạch: <code>l08_init_ok = 0</code>, <code>l08_eth.resetTimeout = 1</code>.');
+        } else {
+          S.sr = 0; S.ring = '8 Rx + 4 Tx'; S.state = 'INIT'; draw(['sr', 'ring']);
+          logTo(log, 'ok', '  SR = 0, đặt MDC, MAC, bộ lọc, DMA, dựng descriptor. state = INIT, mode = DOWN');
+          cap('Reset xong. Driver đặt MDC, MACCR (chưa bật TE/RE), bộ lọc, MAC address, DMABMR/DMAOMR, rồi dựng 2 vòng descriptor. Module <b>INIT</b>, controller <b>DOWN</b>.');
+        }
+      } else if (api === 'active' || api === 'down') {
+        logTo(log, 'inf', `> Eth_SetControllerMode(0, ETH_MODE_${api.toUpperCase()})`);
+        if (S.state !== 'INIT') { S.det++; logTo(log, 'bad', '  E_NOT_OK (chưa INIT, detErrors++)'); cap('Module chưa INIT: hàm trả <b>E_NOT_OK</b>. Trong AUTOSAR có Det, lỗi này được báo cho Det với mã <code>ETH_E_UNINIT</code>.'); }
+        else if (api === 'active' && S.mode === 'DOWN') {
+          S.ring = '8 Rx + 4 Tx (mới)'; draw(['ring']); await sleep(400);
+          S.te = 1; draw(['te']); await sleep(400);
+          S.re = 1; draw(['re']); await sleep(400);
+          S.st = 1; draw(['st']); await sleep(400);
+          S.srd = 1; S.mode = 'ACTIVE'; draw(['srd']);
+          logTo(log, 'ok', '  E_OK: dựng lại vòng, TE, RE, flush Tx FIFO, DMA ST, DMA SR');
+          cap('Dựng lại vòng descriptor, bật MAC gửi (TE) và nhận (RE), xả Tx FIFO, bật DMA gửi (ST) và nhận (SR). DMA Rx bắt đầu đọc descriptor 0. Controller <b>ACTIVE</b>.');
+        } else if (api === 'down' && S.mode === 'ACTIVE') {
+          S.st = 0; S.srd = 0; draw(['st', 'srd']); await sleep(400);
+          S.re = 0; draw(['re']); await sleep(400);
+          S.te = 0; S.mode = 'DOWN'; draw(['te']);
+          logTo(log, 'ok', '  E_OK: dừng DMA, dừng MAC nhận, flush, dừng MAC gửi');
+          cap('Dừng theo thứ tự ngược lại: DMA trước, rồi MAC nhận, xả FIFO, cuối cùng MAC gửi. Module vẫn <b>INIT</b>: MDIO vẫn dùng được.');
+        } else { logTo(log, 'ok', '  E_OK (đã ở chế độ này, không làm gì)'); cap('Đã ở chế độ yêu cầu: driver trả E_OK và không đụng thanh ghi.'); }
+      } else if (api === 'provide') {
+        logTo(log, 'inf', '> Eth_ProvideTxBuffer(0, 0, &idx, &buf, &len=28)');
+        if (S.state !== 'INIT') { S.det++; logTo(log, 'bad', '  BUFREQ_E_NOT_OK (chưa INIT)'); cap('Chưa INIT: <b>BUFREQ_E_NOT_OK</b>.'); }
+        else if (S.mode !== 'ACTIVE') { logTo(log, 'bad', '  BUFREQ_E_NOT_OK (controller DOWN)'); cap('Controller DOWN: driver không cho mượn buffer, vì frame sẽ không được gửi. Trả <b>BUFREQ_E_NOT_OK</b>.'); }
+        else { logTo(log, 'ok', '  BUFREQ_OK, idx = 0, buf = &s_txBuf[0][14]'); cap('Controller ACTIVE: cho mượn buffer 0. Con trỏ trỏ vào byte 14 (sau header). Xem mục 4 để đi tiếp.'); }
+      } else if (api === 'mii') {
+        logTo(log, 'inf', '> Eth_ReadMii(0, 1, 1, &v)');
+        if (S.state !== 'INIT') { S.det++; logTo(log, 'bad', '  E_NOT_OK (chưa INIT)'); cap('Chưa INIT, MDC chưa được đặt: <b>E_NOT_OK</b>.'); }
+        else { logTo(log, 'ok', '  E_OK, v = 0x782D (BSR: link up, AN complete)'); cap('MDIO chạy được ở <b>cả DOWN lẫn ACTIVE</b>: nó không phụ thuộc TE/RE hay DMA. Đó là lý do EthTrcv có thể cấu hình PHY trước khi bật controller.'); }
+      } else if (api === 'recv') {
+        logTo(log, 'inf', '> Eth_Receive(0, 0, &st)');
+        if (S.state !== 'INIT') { S.det++; logTo(log, 'bad', '  st = ETH_NOT_RECEIVED (chưa INIT)'); cap('Chưa INIT: không có frame nào.'); }
+        else if (S.mode !== 'ACTIVE') { logTo(log, 'inf', '  st = ETH_NOT_RECEIVED (DOWN)'); cap('Controller DOWN: không có frame. Không phải lỗi, chỉ đơn giản là chưa có gì.'); }
+        else { logTo(log, 'ok', '  st = ETH_RECEIVED (1 frame -> EthIf_RxIndication)'); cap('ACTIVE: lấy được frame. Mục 5 mô phỏng kỹ phần này.'); }
+      }
+      draw();
+    } finally { busy = false; }
+  }
+  document.querySelectorAll('[data-api]').forEach(b => b.onclick = () => call(b.dataset.api));
+  $('#sm-reset').onclick = () => { reset(); cap('Đã làm lại.'); };
+  reset();
+})();
+
+/* =========================================================
+   4. Duong gui: ProvideTxBuffer / Transmit / TxConfirmation
+   ========================================================= */
+(() => {
+  const N = 4;
+  let S;
+  const log = $('#tx-log');
+  function reset() {
+    S = { buf: Array.from({ length: N }, () => ({ st: 'FREE', conf: false, data: '' })),
+          desc: Array.from({ length: N }, () => ({ own: 0, buf: -1, done: false })),
+          head: 0, tail: 0, pending: 0, hlB: -1, hlD: -1, seq: 0 };
+    log.innerHTML = ''; draw();
+  }
+  function draw() {
+    $('#tx-bufs').innerHTML = S.buf.map((b, i) => {
+      const cls = b.st === 'FREE' ? 'free' : b.st === 'LOCKED' ? 'locked' : 'queued';
+      const who = b.st === 'FREE' ? 'trống, driver giữ' : b.st === 'LOCKED' ? 'tầng trên đang điền' : 'đã trao DMA, chờ xác nhận';
+      return `<div class="card2 ${cls} ${S.hlB === i ? 'hl' : ''}"><b>BufIdx ${i}</b><div class="m">${b.st}</div><div class="mut">${who}</div>${b.data ? `<div class="mut">${b.data}</div>` : ''}</div>`;
+    }).join('');
+    $('#tx-descs').innerHTML = S.desc.map((d, i) => {
+      const cls = d.own ? 'dma' : (d.buf >= 0 ? 'done' : '');
+      const p = `<span class="ptrs">${S.head === i ? '<span class="h">H</span> ' : ''}${S.tail === i && S.pending ? '<span class="t">T</span>' : ''}</span>`;
+      return `<div class="card2 ${cls} ${S.hlD === i ? 'hl' : ''}">${p}<b>DESC[${i}]</b><div class="m">OWN = ${d.own}${d.buf >= 0 ? ' · FS LS' : ''}</div><div class="mut">DESC2 → ${d.buf >= 0 ? 'buf ' + d.buf : '–'}</div><div class="mut">${d.own ? 'DMA sẽ gửi' : d.buf >= 0 ? 'đã gửi, chờ TxConfirmation' : 'trống'}</div></div>`;
+    }).join('');
+    const sel = $('#tx-sel'), cur = sel.value;
+    const locked = S.buf.map((b, i) => b.st === 'LOCKED' ? i : -1).filter(i => i >= 0);
+    sel.innerHTML = locked.length ? locked.map(i => `<option value="${i}">${i}</option>`).join('') : '<option value="">(chưa có)</option>';
+    if (locked.includes(+cur)) sel.value = cur;
+  }
+  const cap = h => $('#tx-cap').innerHTML = h;
+  function provide() {
+    logTo(log, 'inf', '> Eth_ProvideTxBuffer(0, 0, &idx, &buf, &len = 28)');
+    const i = S.buf.findIndex(b => b.st === 'FREE');
+    if (i < 0) { logTo(log, 'bad', '  BUFREQ_E_BUSY (hết buffer, txBusy++)'); cap('Cả 4 buffer đều đang bận: <b>BUFREQ_E_BUSY</b>. Tầng trên phải thử lại sau, thường là ở chu kỳ main function kế tiếp, khi <code>Eth_TxConfirmation</code> đã trả buffer về.'); S.hlB = -1; draw(); return -1; }
+    S.buf[i].st = 'LOCKED'; S.buf[i].data = 'payload ARP 28 B (frame ' + String.fromCharCode(65 + (S.seq++ % 26)) + ')';
+    S.hlB = i; S.hlD = -1;
+    logTo(log, 'ok', `  BUFREQ_OK, idx = ${i}, buf = &s_txBuf[${i}][14]`);
+    cap(`Driver cho mượn <b>BufIdx ${i}</b>. Trạng thái LOCKED: driver sẽ không cấp nó cho ai khác. Tầng trên ghi payload từ byte 14; 14 byte đầu để dành cho header.`);
+    draw(); return i;
+  }
+  function transmit(i) {
+    if (!(i >= 0) || S.buf[i].st !== 'LOCKED') { logTo(log, 'bad', '> Eth_Transmit: BufIdx không ở trạng thái LOCKED -> E_NOT_OK'); cap('Chỉ gửi được buffer đã xin bằng <code>Eth_ProvideTxBuffer</code> và chưa gửi.'); return; }
+    const d = S.desc[S.head];
+    logTo(log, 'inf', `> Eth_Transmit(0, ${i}, 0x0806, TRUE, 28, pcMac)`);
+    d.buf = i; d.own = 1; S.buf[i].st = 'QUEUED'; S.buf[i].conf = true;
+    S.hlB = i; S.hlD = S.head;
+    logTo(log, 'ok', `  điền header vào buf ${i}; DESC[${S.head}].DESC2 = buf ${i}, DESC1 = 42, DESC0 = OWN|FS|LS|CIC|TCH; ghi DMATPDR`);
+    cap(`Driver điền header (MAC đích, MAC nguồn, EtherType 0x0806) vào đầu buffer ${i}, rồi lấy descriptor ở <b>head = ${S.head}</b>: DESC2 trỏ tới buffer ${i}, DESC1 = 42 byte, cuối cùng đặt <b>OWN = 1</b> và ghi DMATPDR. Buffer và descriptor không gắn cố định: buffer nào gửi trước thì lấy descriptor kế tiếp.`);
+    S.head = (S.head + 1) % N; S.pending++;
+    draw();
+  }
+  function dmaDone() {
+    /* DMA di theo thu tu vong descriptor */
+    let k = -1;
+    for (let j = 0; j < N; j++) { const x = (S.tail + j) % N; if (S.desc[x].own) { k = x; break; } }
+    if (k < 0) { logTo(log, 'inf', '  (DMA rảnh: không descriptor nào OWN = 1, TPS = 6)'); cap('Không có descriptor nào OWN = 1: DMA ở trạng thái tạm dừng (TPS = 6), chờ <code>DMATPDR</code>.'); return; }
+    S.desc[k].own = 0; S.hlD = k; S.hlB = S.desc[k].buf;
+    logTo(log, 'inf', `  [DMA] gửi xong DESC[${k}] (buf ${S.desc[k].buf}), xóa OWN`);
+    cap(`DMA đọc buffer ${S.desc[k].buf} qua DESC[${k}], MAC thêm padding và CRC, gửi lên dây. Xong thì DMA ghi trạng thái vào DESC0 và <b>xóa OWN</b>. Buffer <b>vẫn chưa</b> về pool: phải chờ <code>Eth_TxConfirmation</code>.`);
+    draw();
+  }
+  function confirm() {
+    logTo(log, 'inf', '> Eth_TxConfirmation(0)');
+    let n = 0;
+    while (S.pending > 0) {
+      const d = S.desc[S.tail];
+      if (d.own) break;
+      const b = d.buf;
+      S.buf[b].st = 'FREE'; S.buf[b].data = ''; d.buf = -1;
+      logTo(log, 'cb', `  -> EthIf_TxConfirmation(0, ${b}, E_OK); buf ${b} về pool`);
+      S.tail = (S.tail + 1) % N; S.pending--; n++;
+    }
+    if (!n) { logTo(log, 'inf', '  (descriptor ở tail còn OWN = 1 hoặc không có gì chờ)'); cap('Descriptor ở <b>tail</b> vẫn do DMA giữ: dừng quét ngay. Driver luôn xác nhận theo thứ tự vòng, giống DMA.'); }
+    else cap(`Quét từ <b>tail</b>: ${n} descriptor đã OWN = 0. Với mỗi cái, driver trả buffer về FREE <b>trước</b>, rồi mới gọi <code>EthIf_TxConfirmation</code>, để tầng trên xin lại buffer được ngay trong callback.`);
+    S.hlB = -1; S.hlD = -1; draw();
+  }
+  $('#tx-prov').onclick = provide;
+  $('#tx-send').onclick = () => transmit(parseInt($('#tx-sel').value, 10));
+  $('#tx-dma').onclick = dmaDone;
+  $('#tx-conf').onclick = confirm;
+  $('#tx-reset').onclick = () => { playing = false; reset(); cap('Đã làm lại.'); };
+  let playing = false;
+  $('#tx-play').onclick = async () => {
+    if (playing) return; playing = true; reset();
+    const steps = [
+      () => { provide(); },
+      () => { provide(); },
+      () => { transmit(1); cap($('#tx-cap').innerHTML + ' <b>Chú ý:</b> buffer 1 được gửi trước buffer 0, và nó lấy DESC[0].'); },
+      () => { transmit(0); },
+      () => { dmaDone(); },
+      () => { confirm(); },
+      () => { dmaDone(); },
+      () => { confirm(); },
+    ];
+    for (const f of steps) { if (!playing) return; f(); await sleep(2600); }
+    playing = false;
+  };
+  reset();
+})();
+
+/* =========================================================
+   5. Duong nhan: Eth_Receive
+   ========================================================= */
+(() => {
+  const N = 8;
+  let S;
+  const log = $('#rx-log');
+  const ST = { R: 'ETH_RECEIVED', N: 'ETH_NOT_RECEIVED', M: 'ETH_RECEIVED_MORE_DATA_AVAILABLE' };
+  const TYPES = [['0x0806', 'ARP', 46], ['0x0800', 'IPv4', 60], ['0x0800', 'IPv4', 1000], ['0x86DD', 'IPv6', 72], ['0x0806', 'ARP', 46]];
+  function reset() { S = { d: Array.from({ length: N }, () => ({ own: 1, bad: false, t: null })), cpu: 0, dma: 0, ind: 0, err: 0, miss: 0, seq: 0, hl: -1 }; log.innerHTML = ''; $('#rx-st').textContent = '–'; draw(); }
+  function draw() {
+    $('#rx-ring').innerHTML = S.d.map((d, i) => {
+      const cls = d.own ? 'dma' : (d.bad ? 'bad' : 'cpu');
+      return `<div class="rx ${cls} ${S.hl === i ? 'hl' : ''}"><b class="mono">[${i}]</b><div class="mono">OWN ${d.own}</div><div style="color:var(--muted)">${d.own ? '–' : d.bad ? 'lỗi CRC' : d.t[1] + ' ' + d.t[2] + 'B'}</div>${S.dma === i ? '<span class="p d">▼ DMA</span>' : ''}${S.cpu === i ? '<span class="p c">▲ s_rxIdx</span>' : ''}</div>`;
+    }).join('');
+    $('#rx-ind').textContent = S.ind; $('#rx-err').textContent = S.err; $('#rx-miss').textContent = S.miss;
+  }
+  const cap = h => $('#rx-cap').innerHTML = h;
+  function arrive(bad) {
+    const d = S.d[S.dma];
+    if (!d.own) { S.miss++; logTo(log, 'bad', '  [DMA] DESC[' + S.dma + '] đang do CPU giữ: RBUS, frame bị bỏ (rxMissed++)'); cap('Descriptor tiếp theo của DMA vẫn chưa được trả lại: DMA báo <b>RBUS</b> và bỏ frame. Phải gọi <code>Eth_Receive</code> đủ nhanh.'); draw(); return; }
+    d.own = 0; d.bad = bad; d.t = TYPES[S.seq++ % TYPES.length];
+    logTo(log, 'inf', `  [DMA] chép frame vào DESC[${S.dma}], xóa OWN${bad ? ' (ES = 1)' : ''}`);
+    S.dma = (S.dma + 1) % N; S.hl = -1; draw();
+  }
+  function receive() {
+    const d = S.d[S.cpu];
+    S.hl = S.cpu;
+    if (d.own) { $('#rx-st').textContent = ST.N; logTo(log, 'inf', '> Eth_Receive -> ' + ST.N); cap(`DESC[${S.cpu}] có OWN = 1: chưa có frame. Trả <b>ETH_NOT_RECEIVED</b> và không đụng gì.`); draw(); return 'N'; }
+    let txt;
+    if (d.bad) { S.err++; txt = `DESC[${S.cpu}] có ES = 1 (lỗi CRC): <b>bỏ frame</b>, không gọi EthIf, rxErrors++.`; logTo(log, 'bad', `> Eth_Receive: DESC[${S.cpu}] lỗi, bỏ`); }
+    else { S.ind++; txt = `DESC[${S.cpu}]: frame ${d.t[1]}. Gọi <b>EthIf_RxIndication(0, ${d.t[0]}, ..., DataPtr, ${d.t[2]})</b>. Trong lúc callback chạy, DataPtr trỏ vào buffer DMA.`; logTo(log, 'cb', `> Eth_Receive -> EthIf_RxIndication(0, ${d.t[0]}, ${d.t[2]} B)`); }
+    d.own = 1; d.bad = false; d.t = null;
+    S.cpu = (S.cpu + 1) % N;
+    const more = !S.d[S.cpu].own;
+    const r = more ? 'M' : 'R';
+    /* frame loi va khong con frame: driver bao NOT_RECEIVED */
+    const rr = (txt.includes('bỏ frame') && !more) ? 'N' : r;
+    $('#rx-st').textContent = ST[rr];
+    logTo(log, more ? 'ok' : 'inf', '  trả descriptor (OWN = 1), DMARPDR; RxStatus = ' + ST[rr]);
+    cap(txt + ` Callback trả về thì đặt OWN = 1, ghi DMARPDR, tiến s_rxIdx. Descriptor kế ${more ? 'cũng có frame' : 'chưa có frame'} → <b>${ST[rr]}</b>.`);
+    draw(); return rr;
+  }
+  $('#rx-good').onclick = () => arrive(false);
+  $('#rx-bad').onclick = () => arrive(true);
+  $('#rx-burst').onclick = async () => { for (let i = 0; i < 5; i++) { arrive(false); await sleep(150); } };
+  $('#rx-one').onclick = receive;
+  $('#rx-loop').onclick = async () => {
+    logTo(log, 'inf', '>> EthIf_MainFunctionRx()');
+    let n = 0, r;
+    do { r = receive(); n++; await sleep(700); } while (r === 'M' && n < 8);
+    logTo(log, 'inf', `<< dừng sau ${n} lần gọi (${r === 'M' ? 'chạm giới hạn 8' : ST[r]})`);
+  };
+  $('#rx-reset').onclick = () => { reset(); cap('Đã làm lại.'); };
+  reset();
+})();
+
+/* =========================================================
+   6. Bo giai ma frame
+   ========================================================= */
+(() => {
+  const H = a => a.map(x => x.toString(16).padStart(2, '0')).join(' ');
+  const PC = [0x3c, 0x52, 0x82, 0x11, 0x22, 0x33], BRD = [0x00, 0x80, 0xe1, 0x00, 0x00, 0x00], BC = [255, 255, 255, 255, 255, 255];
+  const PCIP = [192, 168, 0, 100], MYIP = [192, 168, 0, 110];
+  const str = s => [...s].map(c => c.charCodeAt(0));
+  const arpReq = [...BC, ...PC, 0x08, 0x06, 0, 1, 8, 0, 6, 4, 0, 1, ...PC, ...PCIP, 0, 0, 0, 0, 0, 0, ...MYIP, ...new Array(18).fill(0)];
+  const arpRep = [...PC, ...BRD, 0x08, 0x06, 0, 1, 8, 0, 6, 4, 0, 2, ...BRD, ...MYIP, ...PC, ...PCIP];
+  const msg = str('AUTOSAR Eth L08 #1');
+  const udp = [...BC, ...BRD, 0x08, 0x00, 0x45, 0, 0, 20 + 8 + msg.length, 0, 1, 0, 0, 64, 17, 0, 0, ...MYIP, 255, 255, 255, 255, 0xc3, 0x58, 0xc3, 0x58, 0, 8 + msg.length, 0, 0, ...msg];
+  const t = str('AUTOSAR Eth_Transmit test frame (bai 8)'); t.push(0);
+  const test = [...BC, ...BRD, 0x88, 0xb5, ...t];
+  const FR = {
+    arpreq: [arpReq, 'ARP request PC gửi broadcast: "Ai có 192.168.0.110?". Frame đã được PC đệm lên 60 byte, nên <b>LenByte = 46</b> dù ARP chỉ có 28 byte. Tầng trên (ARP) tự biết độ dài thật của nó.', 28],
+    arprep: [arpRep, 'ARP reply do <code>L08_SendArp()</code> tạo. Driver chỉ thấy 42 byte trong buffer; MAC tự thêm 18 byte padding và CRC khi gửi. Nếu board nhận lại chính frame này (không xảy ra vì MAC đích là PC), LenByte sẽ là 46.', 28],
+    udp: [udp, 'Gói UDP broadcast của <code>l08_cmd = 1</code>, đúng như nằm trong buffer <b>trước khi</b> DMA gửi: checksum IP (byte 24–25) và UDP (byte 40–41) đang là 0. Phần cứng chèn giá trị đúng khi gửi, vì TDES0 có CIC = 11.', 0],
+    test: [test, 'Frame EtherType 0x88B5 (EtherType thử nghiệm cục bộ của IEEE). EthIf thật sẽ không tìm thấy module nào đăng ký EtherType này và bỏ frame.', 0],
+  };
+  const NAMES = { 0x0800: 'IPv4', 0x0806: 'ARP', 0x86dd: 'IPv6', 0x8100: 'VLAN', 0x88b5: 'thử nghiệm IEEE' };
+  function render(note, realLen) {
+    const bytes = $('#fr-in').value.trim().split(/[\s,:-]+/).filter(Boolean).map(x => parseInt(x, 16)).filter(x => !isNaN(x) && x >= 0 && x <= 255);
+    const tb = $('#fr-tab tbody');
+    if (bytes.length < 14) { $('#fr-hex').innerHTML = ''; tb.innerHTML = '<tr><td>Cần ít nhất 14 byte (header).</td></tr>'; return; }
+    const pay = bytes.length - 14;
+    $('#fr-hex').innerHTML = bytes.map((b, i) => {
+      const cls = i < 6 ? 'dst' : i < 12 ? 'src' : i < 14 ? 'typ' : (realLen && i >= 14 + realLen) ? 'pad' : 'pay';
+      return `<span class="${cls}">${b.toString(16).padStart(2, '0')}</span>`;
+    }).join(' ');
+    const mac = a => a.map(x => x.toString(16).padStart(2, '0').toUpperCase()).join(':');
+    const type = (bytes[12] << 8) | bytes[13];
+    const bc = bytes.slice(0, 6).every(x => x === 255);
+    const rows = [
+      ['FrameType', hex(type) + (NAMES[type] ? ' (' + NAMES[type] + ')' : '')],
+      ['IsBroadcast', bc ? 'TRUE' : 'FALSE'],
+      ['PhysAddrPtr → MAC nguồn', mac(bytes.slice(6, 12)) + (bytes[6] === 0 && bytes[7] === 0x80 && bytes[8] === 0xe1 ? ' (board)' : '')],
+      ['DataPtr', '&frame[14] = ' + bytes.slice(14, 18).map(x => x.toString(16).padStart(2, '0')).join(' ') + ' ...'],
+      ['LenByte', pay + ' byte' + (bytes.length < 60 ? ` (trên dây: đệm tới 60 → LenByte nhận được sẽ là 46)` : '')],
+      ['FL trong RDES0 (nếu nhận)', Math.max(bytes.length, 60) + 4 + ' (gồm CRC)'],
+    ];
+    if (type === 0x0806 && pay >= 28) {
+      const p = bytes.slice(14);
+      const op = (p[6] << 8) | p[7];
+      rows.push(['ARP oper', op === 1 ? '1 = request' : op === 2 ? '2 = reply' : op]);
+      rows.push(['ARP người gửi', mac(p.slice(8, 14)) + ' / ' + p.slice(14, 18).join('.')]);
+      rows.push(['ARP đích', mac(p.slice(18, 24)) + ' / ' + p.slice(24, 28).join('.')]);
+    }
+    tb.innerHTML = rows.map(r => `<tr><td>${r[0]}</td><td class="mono">${r[1]}</td></tr>`).join('');
+    if (note) $('#fr-cap').innerHTML = note;
+  }
+  document.querySelectorAll('[data-fr]').forEach(b => b.onclick = () => { const f = FR[b.dataset.fr]; $('#fr-in').value = H(f[0]); render(f[1], f[2]); });
+  $('#fr-in').oninput = () => render('Frame của bạn. Nhớ là driver không đưa CRC lên: nếu dán cả 4 byte CRC thì LenByte sẽ dư 4.', 0);
+  $('#fr-in').value = H(arpReq); render(FR.arpreq[1], 28);
+})();
+
+/* =========================================================
+   11. Trac nghiem
+   ========================================================= */
+initQuiz('#quiz', [
+  ['Eth Driver thuộc tầng nào và được phép biết gì?', ['Service Layer, biết IP và ARP', 'MCAL: biết thanh ghi MAC/DMA, chỉ xử lý frame Ethernet và EtherType', 'ECU Abstraction: biết PHY nào được gắn trên board'], 1,
+    'Eth không biết IP/ARP, cũng không biết PHY cụ thể (đó là EthTrcv). Nó chỉ cung cấp MDIO để EthTrcv dùng.'],
+  ['Sau Eth_Init(), controller ở chế độ nào?', ['ETH_MODE_ACTIVE', 'ETH_MODE_DOWN; tầng trên phải gọi Eth_SetControllerMode(ACTIVE)', 'Tùy cáp có cắm hay không'], 1,
+    'Tách khởi tạo khỏi bật để EthSM quyết định thời điểm lên mạng.'],
+  ['Eth_ProvideTxBuffer trả BufPtr trỏ vào đâu?', ['Byte 0 của buffer (MAC đích)', 'Byte 14: phần payload, header do Eth_Transmit điền', 'Descriptor Tx'], 1,
+    'Tầng trên chỉ ghi payload; MAC đích và EtherType truyền qua tham số của Eth_Transmit.'],
+  ['Sau khi EthIf_RxIndication() trả về, dữ liệu ở DataPtr thế nào?', ['Hợp lệ cho tới lần Eth_Receive kế', 'Không còn đảm bảo: descriptor đã về lại DMA', 'Được chép sang pool của EthIf'], 1,
+    'Muốn giữ thì phải chép trong lúc callback chạy.'],
+  ['Eth_Receive trả ETH_RECEIVED_MORE_DATA_AVAILABLE nghĩa là gì?', ['Frame quá dài, còn phần sau', 'Đã lấy 1 frame và descriptor kế cũng có frame: nên gọi tiếp', 'DMA bị RBUS'], 1,
+    'EthIf_MainFunctionRx dựa vào giá trị này để quyết định có gọi lại ngay hay không.'],
+  ['Vì sao driver có hàm riêng Eth_Stm32_SetSpeedDuplex?', ['Vì HAL bắt buộc', 'Vì SWS R4.x không có API chuẩn để báo tốc độ PHY cho MAC, mà MACCR.FES/DM phải khớp với PHY', 'Để bật auto-negotiation'], 1,
+    'Tốc độ do PHY thương lượng; MAC chỉ biết khi phần mềm báo.'],
+  ['Eth_Init kẹt ở bước chờ DMABMR.SR tự xóa. Nghi ngờ đầu tiên?', ['Sai địa chỉ MAC', 'MAC không có clock RMII 50 MHz từ PHY (nguồn, dây REF_CLK)', 'Thiếu buffer Tx'], 1,
+    'Logic reset của MAC chạy bằng clock RMII; không có clock thì SR không về 0.'],
+]);
+
+initTocSpy();
+initProgress(8);
+</script>
+</body>
+</html>

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lộ trình học Ethernet trong AUTOSAR · STM32F407 + LAN8720A</title>
-<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="assets/style.css?v=3">
 <style>
   .hero { padding: 48px 0 10px; }
   .hero h1 { font-size: 34px; }
@@ -46,7 +46,7 @@
       <div>TcpIp <span>lwIP · bài 5–7</span></div>
       <div>EthIf (Ethernet Interface) <span>ethernetif.c · bài 10</span></div>
       <div>EthSM + ComM <span>xử lý link lên/xuống · bài 11</span></div>
-      <div>Eth Driver (MCAL) &nbsp;|&nbsp; EthTrcv <span>HAL_ETH · lan8742 · bài 1–4, 8–9</span></div>
+      <div>Eth Driver (MCAL) &nbsp;|&nbsp; EthTrcv &nbsp;|&nbsp; EthSwt <span>HAL_ETH · lan8742 · bài 1–4, 8–9, 17</span></div>
       <div>Phần cứng: MAC STM32 ═ RMII ═ LAN8720A ═ RJ45 <span>bài 1</span></div>
     </div>
   </section>
@@ -60,25 +60,26 @@
 const PHASES = [
   { title: 'Phần A · Nền tảng phần cứng', desc: 'Làm trên STM32 + lwIP: hiểu từng lớp từ dây cáp lên tới TCP.', lessons: [
     { n: 1,  t: 'MAC, PHY, RMII và MDIO', d: 'Đường đi của một frame, RMII so với MII, khung MDIO, đọc và ghi thanh ghi PHY.', file: 'lesson01-mac-phy-mdio.html' },
-    { n: 2,  t: 'Auto-negotiation và trạng thái link', d: 'Xung FLP, ANAR/ANLPAR, parallel detection, duplex mismatch, phát hiện cắm/rút cáp.' },
-    { n: 3,  t: 'DMA descriptor của ETH', d: 'Vòng descriptor Rx/Tx, quyền OWN, zero-copy pbuf, ngắt Rx.' },
-    { n: 4,  t: 'Offload checksum và bộ lọc MAC', d: 'Checksum phần cứng, lọc unicast/multicast/broadcast, bộ đếm MMC.' },
-    { n: 5,  t: 'Khung Ethernet II, ARP, IPv4, ICMP', d: 'Phân tích gói bằng Wireshark, tự trả lời ARP và ping.' },
-    { n: 6,  t: 'UDP và TCP với lwIP raw API', d: 'UDP echo, TCP echo server, cửa sổ TCP, các trạng thái kết nối.' },
-    { n: 7,  t: 'DHCP, IP tĩnh và xử lý rớt link', d: 'Các bước DORA, lease, fallback IP tĩnh, khôi phục khi cắm lại cáp.' },
+    { n: 2,  t: 'Auto-negotiation và trạng thái link', d: 'Xung FLP, ANAR/ANLPAR, parallel detection, duplex mismatch, phát hiện cắm/rút cáp.', file: 'lesson02-autoneg-link.html' },
+    { n: 3,  t: 'DMA descriptor của ETH', d: 'Vòng descriptor Rx/Tx, quyền OWN, zero-copy pbuf, RBUS và frame bị bỏ.', file: 'lesson03-dma-descriptor.html' },
+    { n: 4,  t: 'Offload checksum và bộ lọc MAC', d: 'Checksum cộng bù một, CIC/IPCO và cái bẫy khi tắt IPCO, MACFFR, perfect filter, hash 64 bit, bộ đếm MMC.', file: 'lesson04-checksum-filter.html' },
+    { n: 5,  t: 'Khung Ethernet II, ARP, IPv4, ICMP', d: 'Mổ xẻ từng byte của ping, bảng ARP của lwIP, checksum IPv4, tự trả lời ARP và ping cho địa chỉ thứ hai.', file: 'lesson05-frame-arp-ip-icmp.html' },
+    { n: 6,  t: 'UDP và TCP với lwIP raw API', d: 'UDP/TCP echo server, pbuf, bắt tay 3 bước, cửa sổ trượt, máy trạng thái TCP.', file: 'lesson06-udp-tcp-raw.html' },
+    { n: 7,  t: 'DHCP, IP tĩnh và xử lý rớt link', d: 'Các bước DORA, lease T1/T2, REBOOTING khi cắm lại cáp, IP tĩnh và IP dự phòng.', file: 'lesson07-dhcp-link.html' },
   ]},
   { title: 'Phần B · Kiến trúc AUTOSAR', desc: 'Viết lại từng module theo đặc tả AUTOSAR, bọc phần cứng STM32.', lessons: [
-    { n: 8,  t: 'Eth Driver (MCAL)', d: 'Eth_Init, Eth_SetControllerMode, Eth_ProvideTxBuffer, Eth_Transmit, Eth_Receive, Eth_MainFunction.' },
-    { n: 9,  t: 'EthTrcv cho LAN8720A', d: 'EthTrcv_SetTransceiverMode, GetLinkState, GetBaudRate, chế độ wake-up.' },
-    { n: 10, t: 'EthIf', d: 'Phân luồng theo EtherType, RxIndication/TxConfirmation, controller ảo.' },
-    { n: 11, t: 'EthSM và ComM', d: 'Máy trạng thái NO_COM / FULL_COM, phản ứng khi link thay đổi.' },
-    { n: 12, t: 'SoAd và PduR', d: 'Socket connection, PDU routing, gửi và nhận PDU qua UDP/TCP.' },
+    { n: 8,  t: 'Eth Driver (MCAL)', d: 'Eth Driver AUTOSAR viết trên thanh ghi: Eth_Init, ProvideTxBuffer/Transmit/TxConfirmation, Eth_Receive, trả lời ARP chỉ bằng driver riêng.', file: 'lesson08-eth-driver.html' },
+    { n: 9,  t: 'EthTrcv cho LAN8720A', d: 'EthTrcv thay driver BSP: đường MII qua EthIf, link/baud/duplex, power down, MAC tự theo tốc độ PHY.', file: 'lesson09-ethtrcv.html' },
+    { n: 10, t: 'EthIf', d: 'EthIf đầy đủ: phân phối frame theo EtherType, owner của Tx buffer, theo dõi link; lwIP chạy lại qua Eth → EthIf → TcpIp.', file: 'lesson10-ethif.html' },
+    { n: 11, t: 'EthSM và ComM', d: 'ComM phân xử user, máy trạng thái EthSM, bật/tắt mạng, rút/cắm cáp (ONHOLD).', file: 'lesson11-ethsm-comm.html' },
+    { n: 12, t: 'SoAd và PduR', d: 'Socket connection UDP/TCP, PDU header 8 byte, gom dòng TCP, định tuyến và gateway của PduR; thử bằng script Python.', file: 'lesson12-soad-pdur.html' },
+    { n: 17, t: 'EthSwt: driver switch Ethernet', d: 'Switch trong ECU zonal, bảng ARL, học MAC, aging, tail tag, port group; switch mềm 4 cổng + 2 ECU ảo (.112/.113) chạy trên board. Học sau bài 12.', file: 'lesson17-ethswt.html' },
   ]},
   { title: 'Phần C · Giao thức ô tô', desc: 'Các giao thức thực tế trên mạng Ethernet trong xe.', lessons: [
-    { n: 13, t: 'VLAN 802.1Q và độ ưu tiên', d: 'Tag VLAN, PCP, tách lưu lượng theo VLAN.' },
-    { n: 14, t: 'SOME/IP và SOME/IP-SD', d: 'Service, method, event, service discovery, thử với vsomeip trên PC.' },
-    { n: 15, t: 'DoIP (ISO 13400)', d: 'Vehicle announcement, routing activation, gửi UDS qua Ethernet.' },
-    { n: 16, t: 'UdpNm và EthTSyn (gPTP)', d: 'Quản lý mạng, đồng bộ thời gian bằng PTP phần cứng của STM32F407.' },
+    { n: 13, t: 'VLAN 802.1Q và độ ưu tiên', d: 'Tag 802.1Q (TPID, PCP/DEI/VID), access/trunk, hàng đợi ưu tiên; tự chèn tag và thử bằng loopback MAC.', file: 'lesson13-vlan.html' },
+    { n: 14, t: 'SOME/IP và SOME/IP-SD', d: 'Header 16 byte, method/event/field, gói SD (entry, option, TTL), server SOME/IP trên board và client Python.', file: 'lesson14-someip.html' },
+    { n: 15, t: 'DoIP (ISO 13400)', d: 'Vehicle announcement, routing activation, gửi UDS qua Ethernet; DoIP entity tối giản trên lwIP và tester Python.', file: 'lesson15-doip.html' },
+    { n: 16, t: 'UdpNm và EthTSyn (gPTP)', d: 'Quản lý mạng UdpNm (mô phỏng cụm 4 node), gPTP Sync/Pdelay, đồng hồ PTP phần cứng và chỉnh addend theo ppm.', file: 'lesson16-udpnm-tsyn.html' },
   ]},
 ];
 

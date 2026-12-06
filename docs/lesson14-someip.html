@@ -1,0 +1,1021 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bài 14 · SOME/IP và SOME/IP-SD</title>
+<link rel="stylesheet" href="assets/style.css?v=3">
+<style>
+  .grid2 > * { min-width: 0; }
+  /* --- Chong giao thuc --- */
+  .stack { display: grid; gap: 4px; max-width: 560px; margin: 10px 0; }
+  .stack div { border: 1px solid var(--line); border-radius: 7px; padding: 6px 12px; background: var(--panel2); font-size: 13.5px; display: flex; justify-content: space-between; gap: 10px; }
+  .stack div span { color: var(--muted); font-size: 12.5px; }
+  .stack .hi { border-color: var(--amber); background: #2a2212; }
+  /* --- Bo dung goi SOME/IP --- */
+  .fgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+  .fgrid label { display: flex; flex-direction: column; font-size: 12.5px; color: var(--muted); gap: 3px; min-width: 0; }
+  .fgrid input, .fgrid select { width: 100%; min-width: 0; }
+  .fgrid label.sel input, .fgrid label.sel select { border-color: var(--amber); box-shadow: 0 0 0 2px rgba(255, 184, 77, .25); }
+  .hexrow { display: flex; flex-wrap: wrap; gap: 3px; margin: 10px 0; font-family: var(--mono); font-size: 13px; }
+  .hexrow span { padding: 3px 5px; border-radius: 4px; border: 1px solid transparent; cursor: pointer; background: var(--panel2); user-select: none; }
+  .hexrow span.sel { border-color: #fff; box-shadow: 0 0 0 2px rgba(255, 255, 255, .25); }
+  .hexrow span.gap { margin-left: 8px; }
+  .legend2 { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--muted); }
+  .legend2 i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+  .info { background: var(--panel2); border-left: 3px solid var(--accent); border-radius: 6px; padding: 8px 12px; font-size: 13.5px; min-height: 42px; }
+  .hints { margin: 8px 0 0; padding-left: 18px; font-size: 13px; }
+  .hints li.w { color: var(--amber); } .hints li.e { color: var(--red); } .hints li.g { color: var(--green); }
+  /* --- So do tuan tu --- */
+  .seqwrap { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 12px; }
+  @media (max-width: 900px) { .seqwrap { grid-template-columns: minmax(0, 1fr); } }
+  .pend { font-size: 12.5px; }
+  .pend td, .pend th { padding: 4px 6px; }
+  /* --- SD decoder --- */
+  .cards { display: grid; gap: 6px; }
+  .ecard { border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font-size: 13px; background: var(--panel2); cursor: pointer; transition: all .2s; }
+  .ecard b { font-family: var(--mono); }
+  .ecard.sel { border-color: var(--amber); box-shadow: 0 0 0 2px rgba(255, 184, 77, .25); }
+  .ecard.ref { border-color: var(--green); box-shadow: 0 0 0 2px rgba(76, 214, 154, .25); }
+  .ecard small { color: var(--muted); display: block; }
+  .hexrow span.dim { opacity: .35; }
+  /* --- SD animation --- */
+  .simgrid { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 12px; }
+  @media (max-width: 1000px) { .simgrid { grid-template-columns: minmax(0, 1fr); } }
+  .log { font-family: var(--mono); font-size: 11.5px; background: #0a0f18; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; height: 300px; overflow-y: auto; }
+  .log div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .log .t { color: var(--muted); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-top: 10px; }
+  .stats div { background: var(--panel2); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; color: var(--muted); }
+  .stats b { display: block; color: var(--text); font-family: var(--mono); font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">Bài 14 · SOME/IP và SD<small>Ethernet trong AUTOSAR</small></div>
+    <div class="progress"><div id="progress-bar"></div></div>
+    <small id="progress-label" style="color:var(--muted);font-size:12px"></small>
+    <nav>
+      <a href="#muc-tieu">Mục tiêu</a>
+      <a href="#tong-quan">1. SOME/IP là gì</a>
+      <a href="#header">2. Header 16 byte</a>
+      <a href="#method-event">3. Method, event, field</a>
+      <a href="#serialize">4. Serialization</a>
+      <a href="#sd-format">5. Gói SOME/IP-SD</a>
+      <a href="#sd-flow">6. Pha SD và Subscribe</a>
+      <a href="#tren-mach">7. Code trên mạch</a>
+      <a href="#autosar">8. Liên hệ AUTOSAR</a>
+      <a href="#bai-tap">9. Bài tập trên mạch</a>
+      <a href="#trac-nghiem">10. Tự kiểm tra</a>
+    </nav>
+    <a class="back" href="index.html">← Về lộ trình</a>
+  </aside>
+
+<main>
+  <span class="tag">Phần C · Giao thức ô tô</span><span class="tag">~3 giờ</span><span class="tag">cần bài 6, 12</span>
+  <h1>Bài 14: SOME/IP và SOME/IP-SD</h1>
+  <p class="lead">Trên CAN, ECU phát tín hiệu theo chu kỳ dù có ai cần hay không. Trên Ethernet trong xe, phần lớn dữ liệu ứng dụng đi theo kiểu dịch vụ: ECU này <b>cung cấp</b> service, ECU kia <b>tìm</b>, <b>gọi hàm</b> và <b>đăng ký nhận sự kiện</b>. SOME/IP là giao thức làm việc đó, còn SOME/IP-SD giúp các ECU tìm thấy nhau. Bài này dựng một SOME/IP server nhỏ trên board và nói chuyện với nó từ PC.</p>
+
+  <section id="muc-tieu" class="card note">
+    <b>Sau bài này bạn sẽ:</b>
+    <ul style="margin:6px 0 0">
+      <li>Đọc và tự viết được header SOME/IP 16 byte: Message ID, Length, Request ID, các version, Message Type, Return Code.</li>
+      <li>Phân biệt method (request/response và fire&amp;forget), event, field và eventgroup.</li>
+      <li>Giải mã được một gói SOME/IP-SD: flags, mảng entry, mảng option và cách entry trỏ tới option bằng chỉ số.</li>
+      <li>Hiểu các pha Initial Wait, Repetition, Main của server và vai trò của TTL.</li>
+      <li>Biết vì sao nhận multicast trên STM32 cần cả IGMP trong lwIP lẫn bộ lọc MAC.</li>
+      <li>Biết SOME/IP nằm ở đâu trong AUTOSAR: SoAd, module Sd, transformer SomeIpXf, và ara::com ở Adaptive.</li>
+    </ul>
+  </section>
+
+  <!-- ============ 1. Tong quan ============ -->
+  <h2 id="tong-quan">1. SOME/IP là gì</h2>
+  <p><b>SOME/IP</b> (Scalable service-Oriented MiddlewarE over IP) là giao thức do AUTOSAR chuẩn hóa để các ECU gọi dịch vụ của nhau qua IP. Một <b>service</b> là một giao diện có tên và số hiệu (Service ID), gồm các <b>method</b> (hàm gọi từ xa), <b>event</b> (dữ liệu server tự đẩy đi) và <b>field</b> (một giá trị có get/set/thông báo khi đổi). Một ECU có thể chạy nhiều <b>instance</b> của cùng service (ví dụ hai cảm biến radar cùng kiểu), phân biệt bằng Instance ID.</p>
+  <div class="grid2">
+    <div class="card tight"><b>Kiểu tín hiệu (CAN cổ điển).</b> Gửi theo chu kỳ cố định, cho tất cả. Bên nhận lọc theo CAN ID. Cấu hình hoàn toàn tĩnh.</div>
+    <div class="card tight"><b>Kiểu service (SOME/IP).</b> Chỉ gửi cho ai đã đăng ký. Có gọi hàm có trả lời. Server và client tìm nhau lúc chạy bằng SOME/IP-SD.</div>
+  </div>
+  <div class="stack">
+    <div class="hi">Ứng dụng: service 0x1234, method Add, event Counter <span>dữ liệu đã serialize</span></div>
+    <div class="hi">SOME/IP: header 16 byte + payload <span>SD cũng là một gói SOME/IP</span></div>
+    <div>UDP (hoặc TCP) <span>SD: UDP 30490 · service trên board: UDP 30509</span></div>
+    <div>IPv4 <span>unicast 192.168.0.110 · multicast 224.224.224.245</span></div>
+    <div>Ethernet II <span>MAC board 00:80:E1:00:00:00</span></div>
+  </div>
+  <p>Port 30490 là port chuẩn của SOME/IP-SD. Port của từng service thì do người thiết kế chọn và được <b>quảng bá</b> bằng SD, nên client không cần biết trước. Địa chỉ multicast của SD cũng là cấu hình; 224.224.224.245 là giá trị hay gặp trong ví dụ và trong vsomeip, không phải giá trị bắt buộc.</p>
+
+  <!-- ============ 2. Header ============ -->
+  <h2 id="header">2. Header SOME/IP 16 byte</h2>
+  <p>Mọi gói SOME/IP (kể cả gói SD) bắt đầu bằng header 16 byte. Tất cả các số đều <b>big-endian</b> (byte cao đứng trước), giống thứ tự byte của mạng.</p>
+  <table>
+    <tr><th>Byte</th><th>Trường</th><th>Ý nghĩa</th></tr>
+    <tr><td class="mono">0–1</td><td>Service ID</td><td>Service nào. 0xFFFF dành riêng cho SD.</td></tr>
+    <tr><td class="mono">2–3</td><td>Method ID / Event ID</td><td>Bit 15 = 0: method. Bit 15 = 1: event (hoặc notifier của field), ví dụ 0x8001. Ghép với Service ID thành <b>Message ID</b> 32 bit.</td></tr>
+    <tr><td class="mono">4–7</td><td>Length</td><td>Số byte <b>tính từ Request ID tới hết payload</b>, tức 8 + độ dài payload. Không tính chính Message ID và Length.</td></tr>
+    <tr><td class="mono">8–9</td><td>Client ID</td><td>Ai gọi. Event thường để 0x0000.</td></tr>
+    <tr><td class="mono">10–11</td><td>Session ID</td><td>Số thứ tự request, tăng mỗi lần gọi, quay vòng 0xFFFF → 0x0001. 0x0000 nghĩa là không dùng session. Client ID + Session ID = <b>Request ID</b>, dùng để ghép response với request.</td></tr>
+    <tr><td class="mono">12</td><td>Protocol Version</td><td>Luôn là 0x01.</td></tr>
+    <tr><td class="mono">13</td><td>Interface Version</td><td>Major version của service. Client và server phải khớp.</td></tr>
+    <tr><td class="mono">14</td><td>Message Type</td><td>0x00 REQUEST, 0x01 REQUEST_NO_RETURN, 0x02 NOTIFICATION, 0x80 RESPONSE, 0x81 ERROR. Thêm bit 0x20 là bản SOME/IP-TP (gói bị chia đoạn): 0x20, 0x21, 0x22, 0xA0, 0xA1.</td></tr>
+    <tr><td class="mono">15</td><td>Return Code</td><td>0x00 E_OK, 0x01 E_NOT_OK, 0x02 E_UNKNOWN_SERVICE, 0x03 E_UNKNOWN_METHOD, 0x04 E_NOT_READY, 0x05 E_NOT_REACHABLE, 0x06 E_TIMEOUT, 0x07 E_WRONG_PROTOCOL_VERSION, 0x08 E_WRONG_INTERFACE_VERSION, 0x09 E_MALFORMED_MESSAGE, 0x0A E_WRONG_MESSAGE_TYPE. Request và notification luôn để 0x00.</td></tr>
+  </table>
+
+  <div class="demo">
+    <div class="demo-title">Bộ dựng và giải mã gói SOME/IP</div>
+    <div class="controls">
+      <button data-bp="req">Request Add(7, 35)</button>
+      <button data-bp="resp">Response = 42</button>
+      <button data-bp="err">Error: method không có</button>
+      <button data-bp="evt">Notification event 0x8001</button>
+      <button data-bp="ff">Fire&amp;forget Reset</button>
+    </div>
+    <div class="fgrid">
+      <label data-f="service">Service ID<input class="mono" id="b-service"></label>
+      <label data-f="method">Method/Event ID<input class="mono" id="b-method"></label>
+      <label data-f="client">Client ID<input class="mono" id="b-client"></label>
+      <label data-f="session">Session ID<input class="mono" id="b-session"></label>
+      <label data-f="iface">Interface Version<input class="mono" id="b-iface"></label>
+      <label data-f="type">Message Type<select id="b-type"></select></label>
+      <label data-f="rc">Return Code<select id="b-rc"></select></label>
+      <label data-f="payload">Payload<select id="b-pk">
+        <option value="add">uint32 a, uint32 b</option><option value="u32">uint32 kết quả</option>
+        <option value="evt">counter, uptime</option><option value="text">chuỗi (Echo)</option>
+        <option value="none">rỗng</option><option value="hex">hex tự nhập</option></select></label>
+      <label data-f="payload" id="b-pa-l">a / chuỗi / hex<input class="mono" id="b-pa"></label>
+      <label data-f="payload" id="b-pb-l">b<input class="mono" id="b-pb"></label>
+    </div>
+    <div class="legend2" id="b-legend"></div>
+    <div class="hexrow" id="b-hex"></div>
+    <div class="info" id="b-info">Bấm vào một byte để xem nó thuộc trường nào.</div>
+    <ul class="hints" id="b-hints"></ul>
+    <div class="controls" style="margin-top:10px">
+      <label style="flex:1;min-width:0">Dán hex để giải mã <input class="mono" id="b-paste" style="width:100%" placeholder="12 34 00 01 00 00 00 10 00 42 00 01 01 01 00 00 ..."></label>
+      <button class="primary" id="b-decode">Giải mã</button>
+    </div>
+    <div class="caption">Sửa một trường thì byte tương ứng đổi màu sáng lên; Length luôn được tính lại = 8 + payload. Bấm vào một byte thì ô nhập tương ứng được đánh dấu. Dán chuỗi hex in ra từ <code>lesson14_someip_client.py</code> để giải mã ngược lại. Các dòng cảnh báo bên dưới chỉ ra những tổ hợp sai luật (ví dụ REQUEST mà ID có bit 15 = 1).</div>
+  </div>
+
+  <!-- ============ 3. Method / event ============ -->
+  <h2 id="method-event">3. Method, event, field, eventgroup</h2>
+  <table>
+    <tr><th>Loại</th><th>Message Type</th><th>Ví dụ trên board</th></tr>
+    <tr><td><b>Method</b> request/response</td><td>REQUEST → RESPONSE (hoặc ERROR)</td><td><code>0x0001 Add(a, b)</code> trả về a+b; <code>0x0002 Echo</code></td></tr>
+    <tr><td><b>Method</b> fire&amp;forget</td><td>REQUEST_NO_RETURN, <b>không bao giờ</b> có trả lời, kể cả khi lỗi</td><td><code>0x0003 Reset</code>: đặt bộ đếm event về 0</td></tr>
+    <tr><td><b>Event</b></td><td>NOTIFICATION, server tự gửi cho từng subscriber</td><td><code>0x8001 Counter</code>, mỗi 1 s</td></tr>
+    <tr><td><b>Field</b></td><td>getter (method) + setter (method) + notifier (event). Khi client vừa subscribe, server gửi ngay giá trị hiện tại (initial event).</td><td>Không có; tự làm ở bài tập mở rộng</td></tr>
+  </table>
+  <p><b>Eventgroup</b> là một nhóm event (và notifier của field). Client không subscribe từng event mà subscribe <b>cả nhóm</b> qua SD. Board có eventgroup <code>0x0001</code> chứa event <code>0x8001</code>. Nhờ eventgroup, server chỉ cần quản lý danh sách subscriber theo nhóm, và có thể cấu hình gửi một nhóm qua unicast, nhóm khác qua multicast.</p>
+  <p><b>Request ID ghép response với request.</b> Client có thể gửi nhiều request liền nhau qua UDP. Response có thể về không theo thứ tự, hoặc mất. Server <b>chép nguyên</b> Client ID và Session ID của request vào response, nên client tra bảng "đang chờ" theo Session ID là biết response nào của request nào.</p>
+
+  <div class="demo">
+    <div class="demo-title">Gọi method qua UDP: Session ID làm nhiệm vụ ghép cặp</div>
+    <div class="controls">
+      <button data-q="add">Add(7, 35)</button>
+      <button data-q="echo">Echo("hi")</button>
+      <button data-q="ff">Reset (fire&amp;forget)</button>
+      <button data-q="unk">Method 0x0009</button>
+      <button data-q="swap">2 request, trả lời đảo thứ tự</button>
+      <button data-q="lost">Response bị mất</button>
+      <button id="q-reset">↺ Làm lại</button>
+    </div>
+    <div class="seqwrap">
+      <div class="svg-scroll"><svg id="q-svg" viewBox="0 0 640 380" style="min-width:560px;width:100%"></svg></div>
+      <div>
+        <div class="demo-title">Bảng chờ của client</div>
+        <table class="pend"><thead><tr><th>Session</th><th>Method</th><th>Trạng thái</th></tr></thead><tbody id="q-pend"></tbody></table>
+      </div>
+    </div>
+    <div class="caption" id="q-cap">Bấm một nút để client (PC, Client ID 0x0042) gửi request tới board.</div>
+  </div>
+
+  <!-- ============ 4. Serialization ============ -->
+  <h2 id="serialize">4. Serialization: tham số thành byte</h2>
+  <p>Payload không có tên trường hay kiểu dữ liệu đi kèm. Hai bên phải dùng <b>cùng một định nghĩa interface</b> (trong AUTOSAR là ARXML, ở vsomeip là code do người viết). Quy tắc chính của SOME/IP:</p>
+  <table>
+    <tr><th>Kiểu</th><th>Cách ghi</th></tr>
+    <tr><td>boolean, uint8/16/32/64, sint…</td><td>Đúng số byte của kiểu, mặc định big-endian. sint dùng bù 2.</td></tr>
+    <tr><td>float32 / float64</td><td>IEEE 754, big-endian.</td></tr>
+    <tr><td>struct</td><td>Các thành phần nối liền theo thứ tự khai báo, không có padding. Có thể cấu hình thêm length field phía trước để mở rộng interface về sau.</td></tr>
+    <tr><td>mảng cố định</td><td>Các phần tử nối liền, không có độ dài.</td></tr>
+    <tr><td>mảng động</td><td>Length field (mặc định 32 bit, tính bằng <b>byte</b>, không phải số phần tử) rồi tới các phần tử.</td></tr>
+    <tr><td>chuỗi động</td><td>Length field, rồi BOM (UTF-8: <code>EF BB BF</code>), các ký tự, và ký tự kết thúc <code>00</code>.</td></tr>
+    <tr><td>enum</td><td>Như số nguyên nền của nó.</td></tr>
+  </table>
+  <p>Ví dụ request <code>Add(7, 35)</code>: payload 8 byte <code>00 00 00 07 00 00 00 23</code>, Length = 8 + 8 = <code>0x10</code>. Response: payload <code>00 00 00 2A</code> (42), Length = <code>0x0C</code>. Để đơn giản, method <code>Echo</code> trên board coi payload là byte thô, không theo quy tắc chuỗi ở trên.</p>
+  <div class="card note tight">Gói SOME/IP qua UDP phải vừa một datagram. Dữ liệu lớn hơn khoảng 1400 byte thì dùng <b>SOME/IP-TP</b>: Message Type có thêm bit 0x20, và sau header có thêm 4 byte TP header (offset, cờ "còn đoạn sau"). Hoặc chuyển sang TCP.</div>
+
+  <!-- ============ 5. SD format ============ -->
+  <h2 id="sd-format">5. Gói SOME/IP-SD</h2>
+  <p>SD không có port hay header riêng: nó là một gói SOME/IP với giá trị cố định, gửi qua UDP port 30490.</p>
+  <table>
+    <tr><th>Phần</th><th>Giá trị / cấu trúc</th></tr>
+    <tr><td>Header SOME/IP</td><td>Message ID <code>0xFFFF8100</code>, Client ID <code>0x0000</code>, Session ID tăng dần (bắt đầu 1, không bao giờ 0), Protocol 0x01, Interface 0x01, Message Type <code>0x02</code> NOTIFICATION, Return Code 0x00.</td></tr>
+    <tr><td>Flags (1 byte) + Reserved (3 byte)</td><td>Bit 7 <b>Reboot</b>: 1 từ lúc khởi động tới khi Session ID quay vòng lần đầu. Bit 6 <b>Unicast</b>: "tôi nhận được SD unicast", luôn đặt 1.</td></tr>
+    <tr><td>Length of Entries Array (4 byte)</td><td>Số byte của mảng entry, bội số của 16.</td></tr>
+    <tr><td>Entries</td><td>Mỗi entry 16 byte (xem bên dưới).</td></tr>
+    <tr><td>Length of Options Array (4 byte)</td><td>Số byte của mảng option.</td></tr>
+    <tr><td>Options</td><td>Mỗi option: Length (2 byte, tính từ sau trường Type), Type (1 byte), rồi nội dung.</td></tr>
+  </table>
+  <div class="grid2">
+    <div class="card tight">
+      <div class="demo-title">Entry kiểu 1: service (16 byte)</div>
+      <table>
+        <tr><td class="mono">0</td><td>Type: <b>0x00 FindService</b>, <b>0x01 OfferService</b></td></tr>
+        <tr><td class="mono">1</td><td>Index 1st options</td></tr>
+        <tr><td class="mono">2</td><td>Index 2nd options</td></tr>
+        <tr><td class="mono">3</td><td># of opt 1 (4 bit cao) | # of opt 2 (4 bit thấp)</td></tr>
+        <tr><td class="mono">4–7</td><td>Service ID, Instance ID</td></tr>
+        <tr><td class="mono">8</td><td>Major Version</td></tr>
+        <tr><td class="mono">9–11</td><td>TTL (giây, 24 bit; 0xFFFFFF = vô hạn)</td></tr>
+        <tr><td class="mono">12–15</td><td>Minor Version</td></tr>
+      </table>
+      <small style="color:var(--muted)">OfferService với TTL = 0 là <b>StopOfferService</b>. Find dùng 0xFFFF / 0xFF / 0xFFFFFFFF làm "bất kỳ" cho Instance / Major / Minor.</small>
+    </div>
+    <div class="card tight">
+      <div class="demo-title">Entry kiểu 2: eventgroup (16 byte)</div>
+      <table>
+        <tr><td class="mono">0</td><td>Type: <b>0x06 SubscribeEventgroup</b>, <b>0x07 SubscribeEventgroupAck</b></td></tr>
+        <tr><td class="mono">1–3</td><td>Như entry kiểu 1</td></tr>
+        <tr><td class="mono">4–8</td><td>Service ID, Instance ID, Major Version</td></tr>
+        <tr><td class="mono">9–11</td><td>TTL</td></tr>
+        <tr><td class="mono">12</td><td>Reserved</td></tr>
+        <tr><td class="mono">13</td><td>4 bit cao: reserved/cờ · 4 bit thấp: <b>Counter</b></td></tr>
+        <tr><td class="mono">14–15</td><td>Eventgroup ID</td></tr>
+      </table>
+      <small style="color:var(--muted)">Subscribe TTL = 0 là StopSubscribe. Ack TTL = 0 là <b>Nack</b> (từ chối). Bản cũ của đặc tả dùng một bit trong byte 13 làm cờ "Initial Data Requested"; bản mới bỏ cờ này. Code bài này đặt các bit đó bằng 0.</small>
+    </div>
+  </div>
+  <p><b>IPv4 Endpoint Option</b> (Type 0x04), 12 byte: <code>00 09</code> Length = 9 · <code>04</code> Type · <code>00</code> Reserved · 4 byte địa chỉ IPv4 · <code>00</code> Reserved · L4-Proto (<code>0x11</code> UDP, <code>0x06</code> TCP) · 2 byte port. Trong Offer, nó cho biết service đang nghe ở đâu. Trong Subscribe, nó cho biết client muốn nhận event ở đâu. Các option khác hay gặp: 0x14 IPv4 Multicast (trong Ack, khi event gửi multicast), 0x24 IPv4 SD Endpoint, 0x06 IPv6 Endpoint, 0x01 Configuration.</p>
+  <p><b>Entry không chứa địa chỉ</b>: nó trỏ tới option bằng chỉ số. Mỗi entry có hai "đoạn" option (run 1 và run 2), mỗi đoạn là [chỉ số đầu, số lượng]. Nhờ vậy nhiều entry trong một gói có thể dùng chung một option.</p>
+
+  <div class="demo">
+    <div class="demo-title">Bộ giải mã gói SD: entry trỏ tới option</div>
+    <div class="controls">
+      <button data-d="offer">Offer từ board</button>
+      <button data-d="find">Find từ PC</button>
+      <button data-d="sub">Subscribe từ PC</button>
+      <button data-d="ack">SubscribeAck</button>
+      <button data-d="stop">StopOffer</button>
+      <button data-d="multi">2 Offer dùng chung option</button>
+      <button data-d="bad">Gói hỏng</button>
+    </div>
+    <textarea id="d-in" class="mono" rows="3" style="width:100%;box-sizing:border-box;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px"></textarea>
+    <div class="legend2">
+      <span><i style="background:#2a3550"></i>header SOME/IP</span><span><i style="background:#3b2a5c"></i>flags + reserved</span>
+      <span><i style="background:#4a3a14"></i>trường độ dài</span><span><i style="background:#173a5c"></i>entry</span><span><i style="background:#173d2c"></i>option</span>
+    </div>
+    <div class="hexrow" id="d-hex"></div>
+    <div class="info" id="d-head"></div>
+    <div class="grid2" style="margin-top:8px">
+      <div><div class="demo-title">Entries</div><div class="cards" id="d-ents"></div></div>
+      <div><div class="demo-title">Options</div><div class="cards" id="d-opts"></div></div>
+    </div>
+    <div class="caption" id="d-cap">Bấm một entry: các option nó trỏ tới sáng màu xanh lá. Bấm một option: các entry đang dùng nó sáng lên. Bấm một byte để nhảy tới phần chứa byte đó. Có thể sửa trực tiếp hex trong ô trên.</div>
+  </div>
+
+  <!-- ============ 6. SD flow ============ -->
+  <h2 id="sd-flow">6. Các pha của SD, Find, Subscribe và TTL</h2>
+  <p>Server không offer một lần rồi im. Nó đi qua ba pha, để client khởi động sau vẫn biết, và để mạng không bị ngập gói lúc cả xe cùng bật:</p>
+  <table>
+    <tr><th>Pha</th><th>Làm gì</th><th>Giá trị trên board</th><th>Tham số cấu hình Sd (AUTOSAR)</th></tr>
+    <tr><td><b>Initial Wait</b></td><td>Chờ một khoảng ngẫu nhiên rồi gửi Offer đầu tiên. Ngẫu nhiên để các ECU không gửi cùng lúc.</td><td>10–100 ms</td><td><code>SdServerTimerInitialOfferDelayMin/Max</code></td></tr>
+    <tr><td><b>Repetition</b></td><td>Gửi lại Offer, khoảng cách nhân đôi mỗi lần.</td><td>3 lần: sau 200, 400, 800 ms</td><td><code>SdServerTimerInitialOfferRepetitionBaseDelay</code>, <code>…RepetitionsMax</code></td></tr>
+    <tr><td><b>Main</b></td><td>Gửi Offer theo chu kỳ. Trả lời FindService.</td><td>mỗi 2000 ms</td><td><code>SdServerTimerOfferCyclicDelay</code></td></tr>
+  </table>
+  <p>Client cũng có các pha tương tự để gửi <b>FindService</b>, nhưng dừng tìm khi đã thấy Offer. Server trả lời Find bằng unicast nếu client đặt cờ Unicast. Đặc tả còn quy định một độ trễ ngẫu nhiên nhỏ trước khi trả lời Find (request-response delay); code trên board trả lời ngay.</p>
+  <p><b>TTL ở khắp nơi.</b> Offer có TTL: client coi service còn sống tới khi TTL hết mà không thấy Offer mới. Subscribe có TTL: server giữ subscriber tới khi TTL hết, nên client phải <b>gia hạn</b>, thường bằng cách subscribe lại mỗi khi nhận Offer chu kỳ. Nhờ TTL, một ECU bị tắt đột ngột (không kịp gửi StopOffer/StopSubscribe) sẽ tự bị gỡ sau vài giây.</p>
+
+  <div class="demo">
+    <div class="demo-title">Mô phỏng Service Discovery: board, PC và một ECU khởi động muộn</div>
+    <div class="controls">
+      <button class="primary" id="s-start">▶ Bật server</button>
+      <button id="s-sub">PC Subscribe</button>
+      <button id="s-find">ECU B gửi Find</button>
+      <button id="s-stop">StopOffer</button>
+      <button id="s-pause">⏸ Tạm dừng</button>
+      <button id="s-reset">↺ Làm lại</button>
+      <label><input type="checkbox" id="s-renew" checked> PC gia hạn khi nhận Offer</label>
+      <label>Tốc độ <select id="s-speed"><option value="0.25">0.25×</option><option value="0.5" selected>0.5×</option><option value="1">1×</option></select></label>
+    </div>
+    <div class="steps" id="s-steps"><div class="st">Tắt</div><div class="st">Initial Wait</div><div class="st">Repetition</div><div class="st">Main</div><div class="st">Đã StopOffer</div></div>
+    <div class="simgrid">
+      <div class="svg-scroll"><svg id="s-svg" viewBox="0 0 760 400" style="min-width:620px;width:100%"></svg></div>
+      <div class="log" id="s-log"></div>
+    </div>
+    <div class="stats">
+      <div>Thời gian mô phỏng<b id="s-t">0.000 s</b></div>
+      <div>Offer đã gửi<b id="s-offers">0</b></div>
+      <div>Subscription của PC<b id="s-subst">không</b></div>
+      <div>Event PC đã nhận<b id="s-evts">0</b></div>
+    </div>
+    <div class="caption" id="s-cap">Bấm <b>Bật server</b>. Theo dõi các Offer multicast (xanh lá) dày ở đầu rồi thưa dần. Sau đó bấm <b>PC Subscribe</b>, rồi thử bỏ dấu "gia hạn" để thấy subscription hết TTL. Bấm <b>ECU B gửi Find</b> để thấy server trả lời unicast thay vì bắt B chờ tới Offer chu kỳ.</div>
+  </div>
+
+  <!-- ============ 7. Tren mach ============ -->
+  <h2 id="tren-mach">7. Code trên mạch</h2>
+  <p>Module <code>App/Lessons/L14_SomeIp/l14_someip.c</code> dùng <b>lwIP raw UDP API</b> (<code>udp_new</code>, <code>udp_bind</code>, <code>udp_recv</code>, <code>udp_sendto</code>), không dùng stack AUTOSAR tự viết ở bài 8–12. Như vậy bài này tập trung vào giao thức. Hai socket:</p>
+  <table>
+    <tr><th>Socket</th><th>Nhận</th><th>Gửi</th></tr>
+    <tr><td>SD, port 30490</td><td>FindService (multicast hoặc unicast), Subscribe/StopSubscribe (unicast)</td><td>Offer chu kỳ tới 224.224.224.245:30490; Offer unicast trả lời Find; Ack/Nack</td></tr>
+    <tr><td>Service, port 30509</td><td>REQUEST, REQUEST_NO_RETURN</td><td>RESPONSE/ERROR về đúng IP:port đã gửi request; NOTIFICATION tới endpoint của từng subscriber</td></tr>
+  </table>
+
+  <h3>Nhận multicast: hai cửa phải mở</h3>
+  <p>Find gửi tới 224.224.224.245. Ở tầng Ethernet, địa chỉ IP multicast được ánh xạ thành MAC <code>01:00:5E</code> + 23 bit thấp của IP, tức <b><code>01:00:5E:60:E0:F5</code></b>. Frame này phải qua được hai lớp lọc:</p>
+  <ol>
+    <li><b>Bộ lọc MAC của STM32</b>. HAL mặc định không cho frame multicast qua (MAC chỉ nhận unicast tới <code>00:80:E1:00:00:00</code> và broadcast). <code>L14_Init()</code> gọi <code>HAL_ETH_GetMACFilterConfig()</code>, đặt <code>PassAllMulticast = ENABLE</code> rồi <code>HAL_ETH_SetMACFilterConfig()</code>. Kết quả là bit <b>PAM</b> (bit 4) của thanh ghi <code>MACFFR</code> = 1; xem <code>l14_macffr</code>. Cách chặt hơn là dùng bộ lọc hash multicast (bài 4).</li>
+    <li><b>IGMP trong lwIP</b>. <code>ip4_input()</code> chỉ nhận gói multicast khi netif có cờ <code>NETIF_FLAG_IGMP</code> và đã join nhóm đó. <code>ethernetif.c</code> của CubeMX không đặt cờ này, nên <code>netif_add()</code> đã không gọi <code>igmp_start()</code>. <code>L14_Init()</code> tự đặt cờ (<code>netif_set_flags</code>) và gọi <code>igmp_start(&amp;gnetif)</code>. Khi đã có IP, <code>igmp_joingroup_netif()</code> join nhóm SD và gửi IGMPv2 Membership Report (cần <code>LWIP_IGMP 1</code>, đã có trong <code>lwipopts.h</code>).</li>
+  </ol>
+  <div class="card warn tight">Gửi multicast thì không cần join. Vì vậy dù quên cả hai bước trên, board vẫn gửi Offer chu kỳ và PC vẫn thấy. Chỉ có FindService gửi multicast là không tới board. Lỗi kiểu "nửa hoạt động" này rất hay gặp; bài tập 14.6 cho bạn tận mắt thấy nó.</div>
+  <p>Switch thông minh có <b>IGMP snooping</b> chỉ chuyển multicast tới cổng đã gửi Membership Report. Switch thường ở nhà thì phát multicast ra mọi cổng. Cả hai trường hợp đều chạy được nhờ lwIP và Python đều gửi report.</p>
+
+  <h3>Máy trạng thái SD trong <code>L14_MainFunction()</code></h3>
+<pre><code>l14_sd_state: 0 cho IP ──(DHCP xong)──► join nhom, 1 Initial Wait (10..100 ms ngau nhien)
+              1 ──het gio──► gui Offer, 2 Repetition
+              2 ──200/400/800 ms──► gui Offer (3 lan) ──► 3 Main
+              3 ──moi 2000 ms──► gui Offer
+          bat ky ──l14_cmd = 1──► gui Offer TTL 0 (StopOffer), xoa subscriber, 4 Stopped
+          mat link / mat IP ──► 0, xoa subscriber</code></pre>
+  <p>Event Counter gửi mỗi <code>l14_event_period_ms</code> (1000 ms) tới mọi subscriber còn hạn. Session ID của event tăng mỗi lần gửi, Client ID = 0. Gói SD dùng hai bộ đếm Session ID riêng cho multicast và unicast. Đặc tả yêu cầu đếm riêng theo từng đối tác unicast; code dùng chung một bộ đếm unicast cho đơn giản.</p>
+
+  <h3>Script phía PC</h3>
+  <p><code>tools/lesson14_someip_client.py</code> chỉ dùng thư viện chuẩn của Python, chạy được trên Windows. Script mở socket 30490, join nhóm multicast, gửi FindService, chờ Offer, gọi các method (cả request đúng lẫn request cố tình sai), rồi subscribe và in các event. Thêm <code>--mode listen</code> để chỉ nghe SD, <code>--verbose</code> để in chi tiết mọi gói SD, <code>--selftest</code> để tự kiểm tra bộ mã hóa mà không cần board. Lần đầu chạy, Windows Firewall có thể hỏi: cho phép Python trên mạng Private.</p>
+  <div class="card note tight"><b>Tùy chọn: vsomeip trên Linux.</b> vsomeip (mã nguồn mở của COVESA, trước là GENIVI) là thư viện SOME/IP phổ biến. Nếu có máy Linux hoặc WSL2 với mạng bridge, có thể build vsomeip và các ví dụ <code>request-sample</code> / <code>subscribe-sample</code>, sửa service/instance/method thành 0x1234/0x0001/0x0001 trong file cấu hình JSON để nói chuyện với board. WSL2 mặc định dùng NAT nên thường không nhận được multicast từ mạng thật. Bài tập chính chỉ cần script Python.</div>
+
+  <!-- ============ 8. AUTOSAR ============ -->
+  <h2 id="autosar">8. Liên hệ AUTOSAR</h2>
+  <p>Trong AUTOSAR Classic, SOME/IP không phải một module riêng. Nó được ghép từ nhiều module, và phần lớn nằm trên <b>SoAd</b> của bài 12:</p>
+<pre><code>SWC ── RTE ── (SomeIpXf: serialize tham so + header SOME/IP)
+                │
+              Com / LdCom ── PduR ── SoAd ── TcpIp ── EthIf ── Eth
+                                      │
+                                      Sd  (SOME/IP-SD: Offer/Find/Subscribe)  ── BswM</code></pre>
+  <table>
+    <tr><th>Trên board (bài này)</th><th>AUTOSAR Classic</th></tr>
+    <tr><td><code>WriteHeader()</code>, <code>Get32()</code>… tự viết</td><td><b>SomeIpXf</b> (SOME/IP Transformer): RTE gọi để serialize tham số của method/event thành payload, kèm header SOME/IP. Một phần header (Message ID + Length) cũng có thể do tùy chọn PDU header của SoAd tạo, tùy cách cấu hình.</td></tr>
+    <tr><td><code>udp_bind(30509)</code>, <code>udp_sendto</code></td><td>Socket connection của <b>SoAd</b>. PDU của event/method được <b>PduR</b> định tuyến từ Com/LdCom xuống SoAd.</td></tr>
+    <tr><td>Máy trạng thái SD, danh sách subscriber</td><td>Module <b>Sd</b>. Sd nhận gói qua <code>Sd_RxIndication()</code> từ SoAd, rồi điều khiển SoAd: đặt địa chỉ đích (<code>SoAd_SetRemoteAddr</code>, <code>SoAd_SetUniqueRemoteAddr</code>), bật/tắt routing group của event cho từng subscriber (<code>SoAd_EnableSpecificRouting</code> / <code>SoAd_DisableSpecificRouting</code>).</td></tr>
+    <tr><td><code>l14_cmd = 1 / 2</code> (StopOffer / Offer lại)</td><td><code>Sd_ServerServiceSetState(handle, SD_SERVER_SERVICE_DOWN / SD_SERVER_SERVICE_AVAILABLE)</code>, thường do BswM gọi.</td></tr>
+    <tr><td>Python gửi Find</td><td><code>Sd_ClientServiceSetState(handle, SD_CLIENT_SERVICE_REQUESTED / RELEASED)</code>. Sd báo kết quả lên qua <code>BswM_Sd_ClientServiceCurrentState()</code>.</td></tr>
+    <tr><td>Python gửi Subscribe</td><td><code>Sd_ConsumedEventGroupSetState(handle, SD_CONSUMED_EVENTGROUP_REQUESTED / RELEASED)</code>; trạng thái báo qua <code>BswM_Sd_ConsumedEventGroupCurrentState()</code>. Phía server, <code>BswM_Sd_EventHandlerCurrentState()</code> báo eventgroup có subscriber hay không.</td></tr>
+    <tr><td><code>#define L14_REP_BASE_DELAY 200</code>…</td><td>Tham số cấu hình Sd (<code>SdServerTimer…</code>, <code>SdClientTimer…</code>), sinh ra từ ARXML.</td></tr>
+    <tr><td>Gói lớn: không hỗ trợ</td><td>Module <b>SomeIpTp</b> chia và ghép gói SOME/IP-TP.</td></tr>
+  </table>
+  <div class="card note"><b>AUTOSAR Adaptive</b> dùng SOME/IP làm binding mạng mặc định của <b>ara::com</b>. Phía server, lớp <i>Skeleton</i> do công cụ sinh ra có <code>OfferService()</code> / <code>StopOfferService()</code>. Phía client, lớp <i>Proxy</i> được tìm bằng <code>FindService()</code> hoặc <code>StartFindService()</code>. Event có <code>Subscribe()</code> và <code>GetNewSamples()</code>. Method trả về một future. Field có <code>Get()</code>, <code>Set()</code> và notifier. Người viết ứng dụng không thấy header hay gói SD; mọi thứ trong bài này nằm bên dưới API đó.</div>
+  <div class="card warn tight">Tên API ở trên lấy theo SWS Sd và SoAd (R4.x). Chi tiết tham số và tên kiểu có thể khác nhau giữa các bản phát hành; khi làm dự án thật, đối chiếu đúng bản SWS mà công cụ cấu hình của bạn dùng.</div>
+
+  <!-- ============ 9. Bai tap ============ -->
+  <h2 id="bai-tap">9. Bài tập trên mạch</h2>
+  <p>Đánh dấu các mục khi làm xong. Tiến độ được lưu trong trình duyệt và hiện trên trang lộ trình.</p>
+  <div class="card note tight">Đặt <code>LESSON_ID 14</code> trong <code>App/lesson_select.h</code>. Code nằm ở <code>App/Lessons/L14_SomeIp/l14_someip.c</code>. Ra lệnh bằng biến <code>l14_cmd</code>: 1 = StopOffer, 2 = Offer lại, 3 = gửi event ngay, 4 = xóa thống kê, 5 = xóa subscriber, 6 = đảo bit PassAllMulticast. Chạy script từ thư mục gốc của dự án.</div>
+
+  <div class="card exercise">
+    <h3 data-num="14.1">Board tự quảng bá service</h3>
+    <p>Thêm vào Live Expressions: <code>l14_sd_state</code>, <code>l14_offer_tx</code>, <code>l14_igmp_joined</code>, <code>l14_macffr</code>, <code>dbg_has_ip</code>. Reset board và quan sát. Sau đó chạy <code>python tools\lesson14_someip_client.py --mode listen --seconds 15</code>.</p>
+    <label class="check"><input type="checkbox" id="e141a"><span><code>l14_sd_state</code> đi 0 → 3 ngay sau khi <code>dbg_has_ip = 1</code>; <code>l14_offer_tx</code> lên 4 trong khoảng 1.5 s rồi tăng 1 mỗi 2 s</span></label>
+    <label class="check"><input type="checkbox" id="e141b"><span><code>l14_igmp_joined = 1</code> và <code>l14_macffr</code> có bit 4 (0x10) bằng 1</span></label>
+    <label class="check"><input type="checkbox" id="e141c"><span>Script in Offer với Flags 0xC0 (Reboot + Unicast), Session tăng 1 mỗi gói, option 0 là <code>192.168.0.110:30509/UDP</code></span></label>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="14.2">Find, Subscribe và event</h3>
+    <p>Chạy <code>python tools\lesson14_someip_client.py --seconds 20</code>. Ở bước này các lệnh gọi method sẽ chưa có trả lời (xem 14.4); phần SD và event vẫn chạy.</p>
+    <label class="check"><input type="checkbox" id="e142a"><span><code>l14_find_rx</code>, <code>l14_sub_rx</code>, <code>l14_ack_tx</code> tăng; script in <code>SubscribeEventgroupAck</code></span></label>
+    <label class="check"><input type="checkbox" id="e142b"><span><code>l14_sub_count = 1</code>, <code>l14_sub0_ip</code> (Hex) là IP của PC, <code>l14_sub0_port</code> trùng port "app socket" mà script in ra</span></label>
+    <label class="check"><input type="checkbox" id="e142c"><span>Script in EVENT mỗi giây, counter tăng dần, Session ID của event cũng tăng</span></label>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="14.3">TTL dọn subscriber "chết"</h3>
+    <p>Chạy script với <code>--seconds 30</code>. Lần 1, để script chạy hết (nó gửi StopSubscribe). Lần 2, bấm <b>Ctrl+C</b> giữa chừng. Mỗi lần, xem <code>l14_sub_count</code> và <code>l14_event_tx</code>.</p>
+    <label class="check"><input type="checkbox" id="e143a"><span>Lần 1: <code>l14_sub_count</code> về 0 ngay khi script kết thúc</span></label>
+    <label class="check"><input type="checkbox" id="e143b"><span>Lần 2: board còn gửi event thêm khoảng 3 s (TTL của Subscribe), rồi <code>l14_sub_count</code> về 0 và <code>l14_event_tx</code> đứng yên</span></label>
+    <details><summary>Câu hỏi: nếu không có TTL thì sao?</summary><p>Client bị tắt nguồn hoặc rút cáp không kịp gửi StopSubscribe. Server sẽ gửi event cho nó mãi mãi, tốn băng thông, và bảng subscriber đầy dần. TTL biến "im lặng" thành "hủy đăng ký". Đổi lại, client phải gia hạn đều đặn, nên script subscribe lại mỗi khi thấy Offer chu kỳ.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="14.4">Tự viết bộ đọc header</h3>
+    <p>Hàm <code>L14_ParseHeader()</code> trong <code>l14_someip.c</code> đang để <code>TODO</code>: nó luôn trả về 0, nên mọi request tới port 30509 bị bỏ (<code>l14_rx_bad</code> tăng, script báo "không có trả lời"). Viết hàm này bằng <code>Get16()</code>/<code>Get32()</code>: điền 9 trường và trả về 1 chỉ khi gói dài ít nhất 16 byte và Length = độ dài gói − 8.</p>
+    <label class="check"><input type="checkbox" id="e144a"><span><code>Add(7, 35)</code> trả về 42; <code>l14_last_sum = 42</code>, <code>l14_last_session</code> trùng Session ID script in ra</span></label>
+    <label class="check"><input type="checkbox" id="e144b"><span>Các request sai nhận đúng mã: E_MALFORMED_MESSAGE, E_UNKNOWN_METHOD, E_WRONG_INTERFACE_VERSION, E_UNKNOWN_SERVICE, E_WRONG_MESSAGE_TYPE</span></label>
+    <label class="check"><input type="checkbox" id="e144c"><span>Reset (fire&amp;forget) không có trả lời, nhưng <code>l14_ff_rx</code> tăng và counter của event về lại 1</span></label>
+    <details><summary>Lời giải (chỉ mở khi đã tự thử)</summary>
+<pre><code>static uint8_t L14_ParseHeader(const uint8_t *buf, uint16_t len, L14_Header_t *h)
+{
+  if (len &lt; SOMEIP_HDR_LEN) return 0U;
+  h-&gt;service = Get16(&amp;buf[0]);
+  h-&gt;method  = Get16(&amp;buf[2]);
+  h-&gt;length  = Get32(&amp;buf[4]);
+  h-&gt;client  = Get16(&amp;buf[8]);
+  h-&gt;session = Get16(&amp;buf[10]);
+  h-&gt;proto   = buf[12];
+  h-&gt;iface   = buf[13];
+  h-&gt;type    = buf[14];
+  h-&gt;rc      = buf[15];
+  return (h-&gt;length == (uint32_t)len - 8U) ? 1U : 0U;
+}</code></pre>
+      <p>Không dùng <code>memcpy</code> vào struct rồi <code>ntohs</code>: struct có thể có padding, và Cortex-M4 là little-endian. Đọc từng byte như trên thì đúng trên mọi CPU. Gói có Length sai bị bỏ mà không trả lời, vì header đã không tin được thì Request ID trong đó cũng không tin được.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="14.5">StopOffer và cờ Reboot</h3>
+    <p>Trong lúc script đang nhận event, ghi <code>l14_cmd = 1</code>. Chờ vài giây, ghi <code>l14_cmd = 2</code>.</p>
+    <label class="check"><input type="checkbox" id="e145a"><span>Script in "Server StopOffer", event dừng, <code>l14_sub_count = 0</code>, <code>l14_stopoffer_tx = 1</code></span></label>
+    <label class="check"><input type="checkbox" id="e145b"><span>Sau lệnh 2, Offer xuất hiện lại (dày rồi thưa); script tự subscribe lại khi thấy Offer</span></label>
+    <details><summary>Câu hỏi: client biết server bị reset bằng cách nào?</summary><p>Nhờ cặp Reboot flag + Session ID. Sau khi khởi động, server gửi SD với Reboot = 1 và Session ID bắt đầu từ 1. Nếu client thấy Session ID giảm trong khi Reboot = 1, hoặc Reboot chuyển từ 0 lên 1, nghĩa là server vừa khởi động lại và đã mất hết danh sách subscriber. Client phải coi mọi subscription cũ là mất và subscribe lại. Lệnh 1/2 ở bài này không reset bộ đếm, nên Session ID vẫn tăng tiếp: đó là StopOffer "có chủ đích", không phải reboot. Thử nhấn nút reset trên board trong lúc chạy <code>--mode listen</code> để thấy Session ID quay về 1.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="14.6">Khi bộ lọc MAC chặn multicast</h3>
+    <p>Ghi <code>l14_cmd = 6</code> để tắt PassAllMulticast (bit 4 của <code>l14_macffr</code> về 0). Ghi <code>l14_cmd = 4</code> để xóa thống kê, rồi chạy lại script đầy đủ.</p>
+    <label class="check"><input type="checkbox" id="e146a"><span><code>l14_find_rx</code> giữ nguyên 0 (Find multicast không tới lwIP), nhưng script vẫn thấy Offer chu kỳ và subscribe được (Subscribe là unicast)</span></label>
+    <label class="check"><input type="checkbox" id="e146b"><span>Giải thích được vì sao script mất tới 2 s mới thấy service, thay vì gần như ngay lập tức. Ghi <code>l14_cmd = 6</code> lần nữa để bật lại</span></label>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="14.7">Mở rộng (không bắt buộc)</h3>
+    <p>Thêm một <b>field</b> <code>Period</code>: getter method 0x0010 trả về <code>l14_event_period_ms</code> (uint32), setter method 0x0011 nhận uint32 mới và trả lại giá trị đã áp dụng, notifier event 0x8002 trong eventgroup 0x0001, gửi khi giá trị đổi và gửi ngay sau mỗi SubscribeEventgroupAck (initial event). Sửa script để gọi setter và in notifier.</p>
+    <label class="check"><input type="checkbox" id="e147a"><span>Đổi chu kỳ event từ PC, PC nhận notifier với giá trị mới</span></label>
+  </div>
+
+  <!-- ============ 10. Trac nghiem ============ -->
+  <h2 id="trac-nghiem">10. Tự kiểm tra</h2>
+  <div class="card quiz" id="quiz"></div>
+
+  <footer>Bài trước: <a href="lesson13-vlan.html">Bài 13 · VLAN 802.1Q và độ ưu tiên</a> · Bài sau: <a href="lesson15-doip.html">Bài 15 · DoIP (ISO 13400)</a> · <a href="index.html">Về lộ trình</a></footer>
+</main>
+</div>
+
+<script src="assets/common.js?v=3"></script>
+<script>
+const $ = s => document.querySelector(s);
+
+/* ---------- tien ich ma hoa big-endian dung chung ---------- */
+const u16 = v => [(v >>> 8) & 255, v & 255];
+const u24 = v => [(v >>> 16) & 255, (v >>> 8) & 255, v & 255];
+const u32 = v => [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
+const rd16 = (b, i) => (b[i] << 8) | b[i + 1];
+const rd24 = (b, i) => (b[i] << 16) | (b[i + 1] << 8) | b[i + 2];
+const rd32 = (b, i) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+const hx2 = v => v.toString(16).toUpperCase().padStart(2, '0');
+const parseHexStr = s => (s.replace(/0x/gi, '').match(/[0-9a-fA-F]{2}/g) || []).map(h => parseInt(h, 16));
+const MT = { 0x00: 'REQUEST', 0x01: 'REQUEST_NO_RETURN', 0x02: 'NOTIFICATION', 0x80: 'RESPONSE', 0x81: 'ERROR', 0x20: 'TP_REQUEST', 0x21: 'TP_REQUEST_NO_RETURN', 0x22: 'TP_NOTIFICATION', 0xA0: 'TP_RESPONSE', 0xA1: 'TP_ERROR' };
+const RC = { 0x00: 'E_OK', 0x01: 'E_NOT_OK', 0x02: 'E_UNKNOWN_SERVICE', 0x03: 'E_UNKNOWN_METHOD', 0x04: 'E_NOT_READY', 0x05: 'E_NOT_REACHABLE', 0x06: 'E_TIMEOUT', 0x07: 'E_WRONG_PROTOCOL_VERSION', 0x08: 'E_WRONG_INTERFACE_VERSION', 0x09: 'E_MALFORMED_MESSAGE', 0x0A: 'E_WRONG_MESSAGE_TYPE' };
+function someipBytes(svc, m, cl, ss, iv, mt, rc, payload) {
+  return [...u16(svc), ...u16(m), ...u32(8 + payload.length), ...u16(cl), ...u16(ss), 1, iv, mt, rc, ...payload];
+}
+
+/* =========================================================
+   2. Bo dung / giai ma goi SOME/IP
+   ========================================================= */
+(() => {
+  const FIELDS = [
+    { k: 'service', a: 0, n: 2, name: 'Service ID', col: '#1f4a75' },
+    { k: 'method', a: 2, n: 2, name: 'Method/Event ID', col: '#46306e' },
+    { k: 'length', a: 4, n: 4, name: 'Length', col: '#5a4416' },
+    { k: 'client', a: 8, n: 2, name: 'Client ID', col: '#1d5a40' },
+    { k: 'session', a: 10, n: 2, name: 'Session ID', col: '#215a5a' },
+    { k: 'proto', a: 12, n: 1, name: 'Protocol Version', col: '#3a4258' },
+    { k: 'iface', a: 13, n: 1, name: 'Interface Version', col: '#6a2d55' },
+    { k: 'type', a: 14, n: 1, name: 'Message Type', col: '#6e2a33' },
+    { k: 'rc', a: 15, n: 1, name: 'Return Code', col: '#5e5420' },
+    { k: 'payload', a: 16, n: 9999, name: 'Payload', col: '#2b3245' },
+  ];
+  $('#b-type').innerHTML = Object.entries(MT).map(([v, n]) => `<option value="${v}">${hex(+v, 2)} ${n}</option>`).join('');
+  $('#b-rc').innerHTML = Object.entries(RC).map(([v, n]) => `<option value="${v}">${hex(+v, 2)} ${n}</option>`).join('');
+  $('#b-legend').innerHTML = FIELDS.map(f => `<span><i style="background:${f.col}"></i>${f.name}</span>`).join('');
+  const PRESETS = {
+    req: { service: 0x1234, method: 0x0001, client: 0x0042, session: 0x0001, iface: 1, type: 0x00, rc: 0, pk: 'add', pa: '7', pb: '35' },
+    resp: { service: 0x1234, method: 0x0001, client: 0x0042, session: 0x0001, iface: 1, type: 0x80, rc: 0, pk: 'u32', pa: '42', pb: '' },
+    err: { service: 0x1234, method: 0x0009, client: 0x0042, session: 0x0005, iface: 1, type: 0x81, rc: 0x03, pk: 'none', pa: '', pb: '' },
+    evt: { service: 0x1234, method: 0x8001, client: 0x0000, session: 0x0010, iface: 1, type: 0x02, rc: 0, pk: 'evt', pa: '16', pb: '25300' },
+    ff: { service: 0x1234, method: 0x0003, client: 0x0042, session: 0x0009, iface: 1, type: 0x01, rc: 0, pk: 'none', pa: '', pb: '' },
+  };
+  let selField = null, prevBytes = [];
+  const num = (s, d = 0) => { const v = String(s).trim(); if (!v) return d; const n = /^0x/i.test(v) ? parseInt(v, 16) : parseInt(v, 10); return isNaN(n) ? d : n; };
+  function apply(p) {
+    $('#b-service').value = hex(p.service, 4); $('#b-method').value = hex(p.method, 4);
+    $('#b-client').value = hex(p.client, 4); $('#b-session').value = hex(p.session, 4);
+    $('#b-iface').value = hex(p.iface, 2); $('#b-type').value = p.type; $('#b-rc').value = p.rc;
+    $('#b-pk').value = p.pk; $('#b-pa').value = p.pa; $('#b-pb').value = p.pb;
+    render();
+  }
+  function payload() {
+    const pk = $('#b-pk').value, a = $('#b-pa').value, b = $('#b-pb').value;
+    $('#b-pb-l').style.display = (pk === 'add' || pk === 'evt') ? '' : 'none';
+    $('#b-pa-l').style.display = pk === 'none' ? 'none' : '';
+    if (pk === 'add' || pk === 'evt') return [...u32(num(a) >>> 0), ...u32(num(b) >>> 0)];
+    if (pk === 'u32') return u32(num(a) >>> 0);
+    if (pk === 'text') return [...new TextEncoder().encode(a)];
+    if (pk === 'hex') return parseHexStr(a);
+    return [];
+  }
+  function fieldOf(i) { return FIELDS.find(f => i >= f.a && i < f.a + f.n); }
+  function render() {
+    const v = {
+      service: num($('#b-service').value) & 0xFFFF, method: num($('#b-method').value) & 0xFFFF,
+      client: num($('#b-client').value) & 0xFFFF, session: num($('#b-session').value) & 0xFFFF,
+      iface: num($('#b-iface').value) & 0xFF, type: +$('#b-type').value, rc: +$('#b-rc').value,
+    };
+    const pl = payload();
+    const bytes = someipBytes(v.service, v.method, v.client, v.session, v.iface, v.type, v.rc, pl);
+    $('#b-hex').innerHTML = bytes.map((x, i) => {
+      const f = fieldOf(i), changed = prevBytes.length === bytes.length && prevBytes[i] !== x;
+      return `<span data-i="${i}" class="${i === 16 ? 'gap' : ''}${selField === f.k ? ' sel' : ''}" style="background:${f.col}${changed ? ';color:#ffd27a;font-weight:700' : ''}">${hx2(x)}</span>`;
+    }).join('');
+    prevBytes = bytes;
+    document.querySelectorAll('.fgrid label').forEach(l => l.classList.toggle('sel', l.dataset.f === selField));
+    /* canh bao luat */
+    const H = [];
+    const isEvt = (v.method & 0x8000) !== 0;
+    if (isEvt && (v.type === 0x00 || v.type === 0x01 || v.type === 0x80)) H.push(['e', `ID ${hex(v.method, 4)} có bit 15 = 1 (event) nhưng Message Type là ${MT[v.type]}. Method phải có bit 15 = 0.`]);
+    if (!isEvt && v.type === 0x02) H.push(['e', 'NOTIFICATION phải dùng Event ID (bit 15 = 1), ví dụ 0x8001.']);
+    if ((v.type === 0x00 || v.type === 0x01 || v.type === 0x02) && v.rc !== 0) H.push(['e', `${MT[v.type]} phải có Return Code = 0x00.`]);
+    if (v.type === 0x81 && v.rc === 0) H.push(['w', 'ERROR mà Return Code = E_OK thì không có nghĩa.']);
+    if (v.type === 0x80 && v.rc !== 0) H.push(['w', 'RESPONSE với Return Code khác 0: đặc tả khuyên dùng Message Type ERROR (0x81) cho lỗi.']);
+    if (v.session === 0) H.push(['w', 'Session ID = 0x0000: session handling bị tắt, client không ghép được response theo session.']);
+    if (v.type === 0x02 && v.client !== 0) H.push(['w', 'Event thường có Client ID = 0x0000.']);
+    if (v.service === 0xFFFF) H.push(['w', 'Service ID 0xFFFF dành cho SOME/IP-SD.']);
+    if (v.type === 0x01) H.push(['g', 'REQUEST_NO_RETURN: server sẽ không trả lời, kể cả khi có lỗi.']);
+    H.push(['g', `Length = 8 + ${pl.length} = ${8 + pl.length} (${hex(8 + pl.length, 8)}), tổng gói ${bytes.length} byte.`]);
+    $('#b-hints').innerHTML = H.map(([c, t]) => `<li class="${c}">${t}</li>`).join('');
+    showInfo(bytes);
+  }
+  function showInfo(bytes) {
+    if (!selField) return;
+    const f = FIELDS.find(x => x.k === selField);
+    const seg = bytes.slice(f.a, f.k === 'payload' ? bytes.length : f.a + f.n);
+    let val = '', mean = '';
+    if (f.k === 'payload') { val = seg.length ? seg.map(hx2).join(' ') : '(rỗng)'; mean = `${seg.length} byte. Không có tên trường hay kiểu đi kèm: hai bên phải biết trước định nghĩa interface.`; }
+    else {
+      const n = f.n === 4 ? rd32(seg, 0) : f.n === 2 ? rd16(seg, 0) : seg[0];
+      val = hex(n, f.n * 2);
+      mean = { service: 'Service nào được gọi.', method: (n & 0x8000) ? 'Bit 15 = 1: đây là event/notifier.' : 'Bit 15 = 0: đây là method.', length: `= ${n}: số byte từ Request ID (byte 8) tới hết gói.`,
+        client: 'Ai gọi (Client ID).', session: 'Số thứ tự request; response chép lại nguyên giá trị này.', proto: n === 1 ? 'Luôn là 0x01.' : 'SAI: phải là 0x01, server sẽ trả E_WRONG_PROTOCOL_VERSION.',
+        iface: 'Major version của interface.', type: MT[n] || 'không hợp lệ', rc: RC[n] || 'mã riêng của service hoặc dành riêng' }[f.k];
+    }
+    $('#b-info').innerHTML = `<b>${f.name}</b> · byte ${f.a}${f.k === 'payload' ? '…' : f.n > 1 ? '–' + (f.a + f.n - 1) : ''} · <span class="mono">${val}</span><br>${mean}`;
+  }
+  $('#b-hex').onclick = e => {
+    const s = e.target.closest('span[data-i]'); if (!s) return;
+    selField = fieldOf(+s.dataset.i).k; render();
+  };
+  document.querySelectorAll('.fgrid input, .fgrid select').forEach(el => {
+    el.addEventListener('input', () => { selField = el.closest('label').dataset.f; render(); });
+    el.addEventListener('focus', () => { selField = el.closest('label').dataset.f; render(); });
+  });
+  document.querySelectorAll('[data-bp]').forEach(b => b.onclick = () => { prevBytes = []; apply(PRESETS[b.dataset.bp]); });
+  $('#b-decode').onclick = () => {
+    const b = parseHexStr($('#b-paste').value);
+    if (b.length < 16) { $('#b-info').innerHTML = '<span style="color:var(--red)">Cần ít nhất 16 byte cho header.</span>'; return; }
+    const len = rd32(b, 4);
+    prevBytes = [];
+    apply({ service: rd16(b, 0), method: rd16(b, 2), client: rd16(b, 8), session: rd16(b, 10), iface: b[13], type: b[14] in MT ? b[14] : 0, rc: b[15] in RC ? b[15] : 0,
+      pk: 'hex', pa: b.slice(16).map(hx2).join(' '), pb: '' });
+    const msgs = [];
+    if (len !== b.length - 8) msgs.push(`<span style="color:var(--red)">Length trong gói = ${len}, nhưng gói dài ${b.length} byte (đúng phải là ${b.length - 8}). Server sẽ bỏ gói này.</span>`);
+    if (b[12] !== 1) msgs.push(`<span style="color:var(--red)">Protocol Version = ${hex(b[12], 2)}, phải là 0x01.</span>`);
+    if (!(b[14] in MT)) msgs.push(`<span style="color:var(--red)">Message Type ${hex(b[14], 2)} không hợp lệ.</span>`);
+    if (rd16(b, 0) === 0xFFFF && rd16(b, 2) === 0x8100) msgs.push('Đây là gói SOME/IP-SD: dán vào bộ giải mã SD ở mục 5 để xem entry và option.');
+    if (msgs.length) $('#b-info').innerHTML = msgs.join('<br>');
+  };
+  apply(PRESETS.req);
+})();
+
+/* =========================================================
+   3. So do tuan tu goi method
+   ========================================================= */
+(() => {
+  const svg = $('#q-svg');
+  const XC = 130, XS = 520, ROW = 30, TOP = 60;
+  let rows = [], pend = [], session = 0, busy = false;
+  function frame() {
+    svg.innerHTML = '';
+    svg.appendChild(svgEl('text', { x: XC, y: 22, 'text-anchor': 'middle', fill: '#4fb3ff', 'font-size': 14, 'font-weight': 700 }, 'PC · Client 0x0042'));
+    svg.appendChild(svgEl('text', { x: XS, y: 22, 'text-anchor': 'middle', fill: '#4cd69a', 'font-size': 14, 'font-weight': 700 }, 'Board · service 0x1234'));
+    svg.appendChild(svgEl('text', { x: XS, y: 38, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 11 }, '192.168.0.110:30509'));
+    svg.appendChild(svgEl('line', { x1: XC, y1: 44, x2: XC, y2: 375, stroke: '#2b3750', 'stroke-width': 2 }));
+    svg.appendChild(svgEl('line', { x1: XS, y1: 44, x2: XS, y2: 375, stroke: '#2b3750', 'stroke-width': 2 }));
+    const defs = svgEl('defs');
+    ['#4fb3ff', '#4cd69a', '#ff6b7a', '#ffb84d'].forEach((c, i) => {
+      const m = svgEl('marker', { id: 'qa' + i, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto' });
+      m.appendChild(svgEl('path', { d: 'M0,0 L10,5 L0,10 z', fill: c })); defs.appendChild(m);
+    });
+    svg.appendChild(defs);
+    const vis = rows.slice(-10);
+    vis.forEach((r, i) => drawRow(r, TOP + i * ROW + 10));
+  }
+  const COL = { req: ['#4fb3ff', 0], resp: ['#4cd69a', 1], err: ['#ff6b7a', 2], lost: ['#ffb84d', 3] };
+  function drawRow(r, y) {
+    const [c, mi] = COL[r.kind];
+    const toS = r.dir === 'cs';
+    const x1 = toS ? XC : XS, x2full = toS ? XS : XC;
+    const x2 = r.kind === 'lost' ? (x1 + x2full) / 2 : x2full;
+    const ln = svgEl('line', { x1, y1: y, x2, y2: y + 8, stroke: c, 'stroke-width': 2, 'marker-end': r.kind === 'lost' ? '' : `url(#qa${mi})`, 'stroke-dasharray': r.kind === 'resp' || r.kind === 'err' ? '6 3' : '' });
+    svg.appendChild(ln);
+    if (r.kind === 'lost') svg.appendChild(svgEl('text', { x: x2, y: y + 12, fill: '#ff6b7a', 'font-size': 16, 'text-anchor': 'middle', 'font-weight': 700 }, '✕'));
+    svg.appendChild(svgEl('text', { x: (XC + XS) / 2, y: y - 3, fill: c, 'font-size': 11.5, 'text-anchor': 'middle', 'font-family': 'Consolas, monospace' }, r.label));
+  }
+  function drawPend() {
+    $('#q-pend').innerHTML = pend.slice(-8).map(p => `<tr><td class="mono">${hex(p.s, 4)}</td><td>${p.m}</td><td style="color:${p.st.startsWith('xong') ? 'var(--green)' : p.st.startsWith('chờ') ? 'var(--amber)' : p.st.startsWith('không') ? 'var(--muted)' : 'var(--red)'}">${p.st}</td></tr>`).join('') || '<tr><td colspan="3" style="color:var(--muted)">trống</td></tr>';
+  }
+  const cap = h => $('#q-cap').innerHTML = h;
+  function add(r) { rows.push(r); frame(); }
+  async function request(m, mid, mtype = 'REQUEST') {
+    session = session % 0xFFFF + 1;
+    const s = session;
+    add({ dir: 'cs', kind: 'req', label: `${mtype} ${hex(0x1234, 4)}.${hex(mid, 4)} sess=${hex(s, 4)}` });
+    const p = { s, m, st: mtype === 'REQUEST' ? 'chờ trả lời' : 'không chờ (F&F)' };
+    pend.push(p); drawPend();
+    return p;
+  }
+  function respond(p, kind, text) {
+    add({ dir: 'sc', kind, label: `${text} sess=${hex(p.s, 4)}` });
+    if (kind === 'lost') return;
+    p.st = kind === 'err' ? 'lỗi: ' + text.split(' ').pop() : 'xong: ' + text.split(' · ').pop();
+    drawPend();
+  }
+  const ACT = {
+    add: async () => { const p = await request('Add', 1); cap(`Client tăng Session ID lên ${hex(p.s, 4)} và ghi request vào bảng chờ. Payload: <code>00 00 00 07 00 00 00 23</code>.`); await sleep(900);
+      respond(p, 'resp', 'RESPONSE E_OK · 42'); cap(`Server chép Client ID 0x0042 và Session ID ${hex(p.s, 4)} vào RESPONSE. Client tra bảng thấy session ${hex(p.s, 4)} là Add: kết quả 42.`); },
+    echo: async () => { const p = await request('Echo', 2); await sleep(900); respond(p, 'resp', 'RESPONSE E_OK · "hi"'); cap('Echo trả lại nguyên payload. Session ID vẫn là thứ ghép cặp.'); },
+    ff: async () => { const p = await request('Reset', 3, 'REQUEST_NO_RETURN'); cap(`Fire&amp;forget: Message Type 0x01. Server làm việc (đặt counter về 0) nhưng <b>không gửi gì về</b>, kể cả khi lỗi. Client không giữ request trong bảng chờ. Nếu cần biết kết quả, phải thiết kế thành method có response.`); await sleep(400); drawPend(); return p; },
+    unk: async () => { const p = await request('0x0009', 9); await sleep(900); respond(p, 'err', 'ERROR E_UNKNOWN_METHOD'); cap('Method 0x0009 không có trong service: server trả Message Type 0x81 ERROR, Return Code 0x03 E_UNKNOWN_METHOD, payload rỗng. Request ID vẫn được chép lại.'); },
+    swap: async () => {
+      const p1 = await request('Add', 1); await sleep(350); const p2 = await request('Echo', 2);
+      cap(`Hai request đang chờ: ${hex(p1.s, 4)} (Add) và ${hex(p2.s, 4)} (Echo).`); await sleep(1000);
+      respond(p2, 'resp', 'RESPONSE E_OK · "hi"'); await sleep(700); respond(p1, 'resp', 'RESPONSE E_OK · 42');
+      cap(`Response về <b>đảo thứ tự</b> (Echo trước, Add sau), điều bình thường với UDP hoặc khi server xử lý method nhanh chậm khác nhau. Nhờ Session ID, client vẫn ghép đúng. Nếu ghép theo thứ tự đến, client sẽ hiểu nhầm "hi" là kết quả của Add.`);
+    },
+    lost: async () => {
+      const p = await request('Add', 1); await sleep(900); respond(p, 'lost', 'RESPONSE (mất trên đường)');
+      cap('UDP không đảm bảo tới nơi. SOME/IP không tự gửi lại: client phải có timeout.'); await sleep(1500);
+      p.st = 'timeout'; drawPend(); cap(`Hết thời gian chờ, client xóa session ${hex(p.s, 4)} khỏi bảng và báo lỗi cho ứng dụng (trong ara::com là future trả về lỗi). Nếu response tới muộn sau đó, client bỏ qua vì không còn session đó trong bảng.`);
+    },
+  };
+  document.querySelectorAll('[data-q]').forEach(b => b.onclick = async () => { if (busy) return; busy = true; try { await ACT[b.dataset.q](); } finally { busy = false; } });
+  $('#q-reset').onclick = () => { if (busy) return; rows = []; pend = []; session = 0; frame(); drawPend(); cap('Đã làm lại.'); };
+  frame(); drawPend();
+})();
+
+/* =========================================================
+   5. Bo giai ma goi SD
+   ========================================================= */
+const SD = (() => {
+  const ip4 = s => s.split('.').map(Number);
+  const sdBytes = (sess, flags, entries, options) => {
+    const e = entries.flat(), o = options.flat();
+    return someipBytes(0xFFFF, 0x8100, 0, sess, 1, 0x02, 0, [flags, 0, 0, 0, ...u32(e.length), ...e, ...u32(o.length), ...o]);
+  };
+  const entSvc = (t, i1, n1, i2, n2, svc, inst, maj, ttl, minor) => [t, i1, i2, (n1 << 4) | n2, ...u16(svc), ...u16(inst), maj, ...u24(ttl), ...u32(minor)];
+  const entEg = (t, i1, n1, i2, n2, svc, inst, maj, ttl, cnt, eg) => [t, i1, i2, (n1 << 4) | n2, ...u16(svc), ...u16(inst), maj, ...u24(ttl), 0, cnt & 15, ...u16(eg)];
+  const optEp = (type, ip, proto, port) => [0, 9, type, 0, ...ip4(ip), 0, proto, ...u16(port)];
+  return { sdBytes, entSvc, entEg, optEp };
+})();
+(() => {
+  const { sdBytes, entSvc, entEg, optEp } = SD;
+  const PC = '192.168.0.100', BOARD = '192.168.0.110';
+  const PRE = {
+    offer: [sdBytes(1, 0xC0, [entSvc(1, 0, 1, 0, 0, 0x1234, 1, 1, 5, 0)], [optEp(4, BOARD, 0x11, 30509)]), 'Offer đầu tiên sau khi board khởi động: Session 1, Reboot = 1. Entry 0 trỏ tới option 0 (run 1 = [0, +1]): service đang nghe ở 192.168.0.110:30509/UDP. TTL 5 s.'],
+    find: [sdBytes(1, 0xC0, [entSvc(0, 0, 0, 0, 0, 0x1234, 0xFFFF, 0xFF, 3, 0xFFFFFFFF)], []), 'FindService: Instance 0xFFFF, Major 0xFF, Minor 0xFFFFFFFF nghĩa là "bất kỳ". Không có option. Cờ Unicast = 1: server có thể trả lời thẳng cho PC.'],
+    sub: [sdBytes(2, 0xC0, [entEg(6, 0, 1, 0, 0, 0x1234, 1, 1, 3, 0, 1)], [optEp(4, PC, 0x11, 50000)]), 'SubscribeEventgroup 0x0001 gửi unicast tới board. Option 0 là endpoint của PC (ví dụ 192.168.0.100:50000/UDP): board sẽ gửi event tới đó. TTL 3 s, PC phải gia hạn.'],
+    ack: [sdBytes(1, 0xC0, [entEg(7, 0, 0, 0, 0, 0x1234, 1, 1, 3, 0, 1)], []), 'SubscribeEventgroupAck: TTL = TTL của Subscribe, Counter và Eventgroup chép lại. Không có option vì event gửi unicast. TTL = 0 thì là Nack.'],
+    stop: [sdBytes(9, 0xC0, [entSvc(1, 0, 1, 0, 0, 0x1234, 1, 1, 0, 0)], [optEp(4, BOARD, 0x11, 30509)]), 'Vẫn là entry OfferService (type 0x01), nhưng TTL = 0: đây là StopOfferService. Client phải coi service mất và mọi subscription bị hủy.'],
+    multi: [sdBytes(5, 0x40, [entSvc(1, 0, 2, 0, 0, 0x1234, 1, 1, 5, 0), entSvc(1, 1, 1, 0, 0, 0x5678, 1, 2, 5, 3)], [optEp(4, BOARD, 0x11, 30509), optEp(4, BOARD, 0x06, 30510)]),
+      'Hai entry trong một gói. Service 0x1234 có cả endpoint UDP và TCP (run 1 = [0, +2]). Service 0x5678 chỉ có TCP (run 1 = [1, +1]): option 1 được hai entry dùng chung. Reboot = 0: Session ID đã quay vòng ít nhất một lần.'],
+    bad: [(() => { const b = sdBytes(3, 0xC0, [entSvc(1, 0, 1, 0, 0, 0x1234, 1, 1, 5, 0)], [optEp(4, BOARD, 0x11, 30509)]); b[23] = 17; return b; })(), 'Length of Entries = 17, không phải bội số của 16. Board kiểm tra điều này trong SdRecv() và tăng l14_sd_bad.'],
+  };
+  const ENAME = { 0: 'FindService', 1: 'OfferService', 6: 'SubscribeEventgroup', 7: 'SubscribeEventgroupAck' };
+  const ONAME = { 1: 'Configuration', 2: 'Load Balancing', 4: 'IPv4 Endpoint', 6: 'IPv6 Endpoint', 0x14: 'IPv4 Multicast', 0x16: 'IPv6 Multicast', 0x24: 'IPv4 SD Endpoint', 0x26: 'IPv6 SD Endpoint' };
+  const COLS = { hdr: '#2a3550', flags: '#3b2a5c', len: '#4a3a14', ent: ['#173a5c', '#1d4a6e'], opt: ['#173d2c', '#1f5039'] };
+  let P = null, sel = null;
+  function parse(b) {
+    const r = { reg: new Array(b.length).fill(null), err: [], ents: [], opts: [] };
+    const mark = (a, n, id) => { for (let i = a; i < a + n && i < b.length; i++) r.reg[i] = id; };
+    if (b.length < 16) { r.err.push('Ngắn hơn 16 byte, chưa đủ header SOME/IP.'); return r; }
+    mark(0, 16, 'hdr');
+    r.h = { svc: rd16(b, 0), m: rd16(b, 2), len: rd32(b, 4), cl: rd16(b, 8), ss: rd16(b, 10), pv: b[12], iv: b[13], mt: b[14], rc: b[15] };
+    if (r.h.svc !== 0xFFFF || r.h.m !== 0x8100) r.err.push(`Message ID ${hex(r.h.svc, 4)}${hex(r.h.m, 4).slice(2)} không phải 0xFFFF8100: đây không phải gói SD.`);
+    if (r.h.len !== b.length - 8) r.err.push(`Length = ${r.h.len}, gói dài ${b.length} byte (đúng phải ${b.length - 8}).`);
+    if (r.h.mt !== 0x02) r.err.push('Message Type của SD phải là 0x02 NOTIFICATION.');
+    if (b.length < 28) { r.err.push('Thiếu phần Flags / độ dài.'); return r; }
+    mark(16, 4, 'flags'); r.flags = b[16];
+    mark(20, 4, 'len');
+    const el = rd32(b, 20);
+    if (el % 16) { r.err.push(`Length of Entries = ${el}, không phải bội số của 16.`); return r; }
+    if (24 + el + 4 > b.length) { r.err.push('Length of Entries vượt quá gói.'); return r; }
+    for (let k = 0; k < el / 16; k++) {
+      const o = 24 + k * 16; mark(o, 16, 'e' + k);
+      const e = { t: b[o], i1: b[o + 1], i2: b[o + 2], n1: b[o + 3] >> 4, n2: b[o + 3] & 15, svc: rd16(b, o + 4), inst: rd16(b, o + 6), maj: b[o + 8], ttl: rd24(b, o + 9) };
+      if (e.t <= 1) e.minor = rd32(b, o + 12); else { e.cnt = b[o + 13] & 15; e.eg = rd16(b, o + 14); }
+      e.refs = [];
+      for (let i = 0; i < e.n1; i++) e.refs.push(e.i1 + i);
+      for (let i = 0; i < e.n2; i++) e.refs.push(e.i2 + i);
+      r.ents.push(e);
+    }
+    const ol = rd32(b, 24 + el); mark(24 + el, 4, 'len');
+    if (28 + el + ol > b.length) { r.err.push('Length of Options vượt quá gói.'); return r; }
+    let off = 28 + el, idx = 0;
+    while (off + 3 <= 28 + el + ol) {
+      const L = rd16(b, off), T = b[off + 2];
+      if (off + 3 + L > 28 + el + ol) { r.err.push(`Option ${idx}: Length ${L} vượt quá mảng option.`); break; }
+      mark(off, 3 + L, 'o' + idx);
+      const o = { t: T, L };
+      if ((T === 4 || T === 0x14 || T === 0x24) && L === 9) { o.ip = b.slice(off + 4, off + 8).join('.'); o.proto = b[off + 9]; o.port = rd16(b, off + 10); }
+      r.opts.push(o); off += 3 + L; idx++;
+    }
+    r.ents.forEach((e, k) => e.refs.forEach(i => { if (i >= r.opts.length) r.err.push(`Entry ${k} trỏ tới option ${i} nhưng gói chỉ có ${r.opts.length} option.`); }));
+    return r;
+  }
+  function ename(e) {
+    let n = ENAME[e.t] || hex(e.t, 2);
+    if (e.ttl === 0) n = { 1: 'StopOfferService', 6: 'StopSubscribeEventgroup', 7: 'SubscribeEventgroupNack' }[e.t] || n;
+    return n;
+  }
+  const runTxt = (i, n) => n ? `[${i}, +${n}]` : '(trống)';
+  function render() {
+    const b = parseHexStr($('#d-in').value);
+    P = parse(b);
+    const refOpts = new Set(), refEnts = new Set();
+    if (sel && sel[0] === 'e' && P.ents[sel[1]]) P.ents[sel[1]].refs.forEach(i => refOpts.add(i));
+    if (sel && sel[0] === 'o') P.ents.forEach((e, k) => { if (e.refs.includes(sel[1])) refEnts.add(k); });
+    const selId = sel ? sel[0] + sel[1] : null;
+    $('#d-hex').innerHTML = b.map((x, i) => {
+      const g = P.reg[i] || '';
+      let c = '#1d2638';
+      if (g === 'hdr') c = COLS.hdr; else if (g === 'flags') c = COLS.flags; else if (g === 'len') c = COLS.len;
+      else if (g[0] === 'e') c = COLS.ent[+g.slice(1) % 2]; else if (g[0] === 'o') c = COLS.opt[+g.slice(1) % 2];
+      const lit = selId && (g === selId || (g[0] === 'o' && refOpts.has(+g.slice(1))) || (g[0] === 'e' && refEnts.has(+g.slice(1))));
+      const dim = selId && !lit;
+      return `<span data-i="${i}" class="${(i === 16 || i === 24) ? 'gap' : ''}${dim ? ' dim' : ''}${g === selId ? ' sel' : ''}" style="background:${c}">${hx2(x)}</span>`;
+    }).join('');
+    let head = '';
+    if (P.h) head = `<b>Header:</b> Message ID <span class="mono">${hex(P.h.svc, 4)}.${hex(P.h.m, 4).slice(2)}</span> · Length ${P.h.len} · Client ${hex(P.h.cl, 4)} · <b>Session ${P.h.ss}</b> · PV ${P.h.pv} IV ${P.h.iv} · ${MT[P.h.mt] || hex(P.h.mt, 2)} · ${RC[P.h.rc] || hex(P.h.rc, 2)}`;
+    if (P.flags !== undefined) head += `<br><b>Flags</b> ${hex(P.flags, 2)}: Reboot = ${(P.flags >> 7) & 1}, Unicast = ${(P.flags >> 6) & 1} · ${P.ents.length} entry · ${P.opts.length} option`;
+    if (P.err.length) head += '<br>' + P.err.map(e => `<span style="color:var(--red)">⚠ ${e}</span>`).join('<br>');
+    $('#d-head').innerHTML = head || '—';
+    $('#d-ents').innerHTML = P.ents.map((e, k) => {
+      const ttl = e.ttl === 0xFFFFFF ? 'vô hạn' : e.ttl + ' s';
+      const extra = e.minor !== undefined ? `minor ${e.minor === 0xFFFFFFFF ? 'bất kỳ' : e.minor}` : `eventgroup <b>${hex(e.eg, 4)}</b> · counter ${e.cnt}`;
+      return `<div class="ecard${selId === 'e' + k ? ' sel' : ''}${refEnts.has(k) ? ' ref' : ''}" data-s="e${k}"><b>Entry ${k}</b> · ${ename(e)} (${hex(e.t, 2)})<br>
+        svc <b>${hex(e.svc, 4)}</b> · inst ${e.inst === 0xFFFF ? 'bất kỳ' : hex(e.inst, 4)} · major ${e.maj === 0xFF ? 'bất kỳ' : e.maj} · TTL <b style="color:${e.ttl ? 'var(--text)' : 'var(--red)'}">${ttl}</b> · ${extra}
+        <small>run 1 = ${runTxt(e.i1, e.n1)} · run 2 = ${runTxt(e.i2, e.n2)} → option ${e.refs.length ? e.refs.join(', ') : 'không có'}</small></div>`;
+    }).join('') || '<div style="color:var(--muted);font-size:13px">không có</div>';
+    $('#d-opts').innerHTML = P.opts.map((o, k) => {
+      const body = o.ip ? `<b>${o.ip}</b> : <b>${o.port}</b> / ${o.proto === 0x11 ? 'UDP' : o.proto === 6 ? 'TCP' : hex(o.proto, 2)}` : `Length ${o.L}`;
+      return `<div class="ecard${selId === 'o' + k ? ' sel' : ''}${refOpts.has(k) ? ' ref' : ''}" data-s="o${k}"><b>Option ${k}</b> · ${ONAME[o.t] || hex(o.t, 2)} (${hex(o.t, 2)})<br>${body}<small>Length = ${o.L} (không tính 2 byte Length và 1 byte Type)</small></div>`;
+    }).join('') || '<div style="color:var(--muted);font-size:13px">không có</div>';
+  }
+  const pick = id => { sel = (!id || (sel && sel[0] + sel[1] === id)) ? null : [id[0], +id.slice(1)]; render(); };
+  $('#d-ents').onclick = e => { const c = e.target.closest('[data-s]'); if (c) pick(c.dataset.s); };
+  $('#d-opts').onclick = e => { const c = e.target.closest('[data-s]'); if (c) pick(c.dataset.s); };
+  $('#d-hex').onclick = e => {
+    const s = e.target.closest('span[data-i]'); if (!s || !P) return;
+    const g = P.reg[+s.dataset.i];
+    if (g && (g[0] === 'e' || g[0] === 'o')) pick(g);
+    else { sel = null; render(); $('#d-cap').innerHTML = g === 'hdr' ? 'Byte này thuộc header SOME/IP (16 byte đầu), giống mọi gói SOME/IP khác.' : g === 'flags' ? 'Byte Flags (Reboot, Unicast) và 3 byte Reserved.' : g === 'len' ? 'Trường độ dài 4 byte của mảng entry hoặc mảng option.' : 'Byte nằm ngoài các phần đã giải mã.'; }
+  };
+  $('#d-in').oninput = () => { sel = null; render(); };
+  document.querySelectorAll('[data-d]').forEach(btn => btn.onclick = () => {
+    const [b, c] = PRE[btn.dataset.d];
+    $('#d-in').value = b.map(hx2).join(' ');
+    sel = null; render(); $('#d-cap').innerHTML = c;
+  });
+  $('#d-in').value = PRE.offer[0].map(hx2).join(' ');
+  render();
+})();
+
+/* =========================================================
+   6. Mo phong Service Discovery
+   ========================================================= */
+(() => {
+  const svg = $('#s-svg');
+  const N = {
+    S: { x: 30, y: 120, w: 180, h: 104, title: 'Board · server 0x1234', sub: '192.168.0.110', col: '#4cd69a' },
+    A: { x: 560, y: 24, w: 180, h: 104, title: 'PC · client', sub: 'script Python', col: '#4fb3ff' },
+    B: { x: 560, y: 216, w: 180, h: 104, title: 'ECU B · client', sub: 'khởi động muộn', col: '#b48cff' },
+  };
+  const SW = { x: 385, y: 172 };
+  const port = k => k === 'S' ? { x: N.S.x + N.S.w, y: N.S.y + N.S.h / 2 } : { x: N[k].x, y: N[k].y + N[k].h / 2 };
+  const PCOL = { Offer: '#4cd69a', StopOffer: '#ff6b7a', Find: '#b48cff', Subscribe: '#4fb3ff', Ack: '#ffb84d', Nack: '#ff6b7a', Event: '#ff8fc8' };
+  const PHASE_TXT = { off: 'Tắt', init: 'Initial Wait', rep: 'Repetition', main: 'Main', stopped: 'Đã StopOffer' };
+  const PHASE_IDX = { off: 0, init: 1, rep: 2, main: 3, stopped: 4 };
+  const PHASE_COL = { off: '#2b3750', init: '#6a5326', rep: '#2b7cc0', main: '#2f8a62', stopped: '#7a2f3a' };
+  const WIN = 10000, TL_Y = 345;
+  let st, raf = 0, lastReal = 0, paused = false;
+
+  function reset() {
+    st = {
+      t: 0, phase: 'off', next: 0, rep: 0, offers: 0, nextEvt: 0, evCount: 0,
+      subs: {},                         /* server: client -> expire */
+      cli: { A: { knows: 0, exp: 0, want: false, acked: false, subExp: 0, evts: 0 }, B: { knows: 0, exp: 0, want: false, acked: false, subExp: 0, evts: 0 } },
+      pk: [], hist: [{ t: 0, p: 'off' }], ticks: [], log: [], sess: 0,
+    };
+    $('#s-log').innerHTML = '';
+    draw();
+  }
+  function setPhase(p) { st.phase = p; st.hist.push({ t: st.t, p }); }
+  function log(txt, col) {
+    const d = document.createElement('div');
+    d.innerHTML = `<span class="t">${(st.t / 1000).toFixed(3)}</span> <span style="color:${col || 'var(--text)'}">${txt}</span>`;
+    const L = $('#s-log'); L.appendChild(d); while (L.children.length > 60) L.removeChild(L.firstChild); L.scrollTop = L.scrollHeight;
+  }
+  const cap = h => $('#s-cap').innerHTML = h;
+  function send(from, to, kind, info, onArrive) {
+    const a = port(from), b = port(to);
+    st.pk.push({ path: [a, SW, b], t0: st.t, dur: 360, kind, onArrive, to });
+    st.ticks.push({ t: st.t, kind });
+    if (st.ticks.length > 300) st.ticks.shift();
+    log(`${from}→${to} ${kind}${info ? ' ' + info : ''}`, PCOL[kind]);
+  }
+  function multicast(kind, info, onArrive) {
+    st.sess++;
+    ['A', 'B'].forEach(c => {
+      const a = port('S'), b = port(c);
+      st.pk.push({ path: [a, SW, b], t0: st.t, dur: 360, kind, onArrive: () => onArrive(c), to: c });
+    });
+    st.ticks.push({ t: st.t, kind });
+    log(`S→224.224.224.245 ${kind}${info ? ' ' + info : ''} sess=${st.sess}`, PCOL[kind]);
+  }
+  const offering = () => st.phase === 'rep' || st.phase === 'main';
+  function clientGotOffer(c, ttl) {
+    const k = st.cli[c];
+    if (ttl === 0) {
+      k.knows = 0; k.acked = false; k.ever = false;
+      if (c === 'A') cap('PC nhận <b>StopOffer</b> (Offer với TTL = 0): service không còn, subscription coi như mất. Server cũng đã xóa danh sách subscriber.');
+      return;
+    }
+    const first = !k.knows;
+    k.knows = 1; k.exp = st.t + 5000;
+    if (c === 'A' && first && !k.want) cap('PC thấy Offer: giờ nó biết service 0x1234 ở 192.168.0.110:30509 và còn sống ít nhất 5 s (TTL). Bấm <b>PC Subscribe</b>.');
+    if (c === 'A' && k.want && (!k.ever || $('#s-renew').checked)) subscribe('A');   /* lan dau, hoac gia han */
+  }
+  function subscribe(c) {
+    send(c, 'S', 'Subscribe', 'eg 0x0001 TTL 3', () => serverGotSub(c));
+  }
+  function serverGotSub(c) {
+    if (!offering()) { send('S', c, 'Nack', 'TTL 0', () => { st.cli[c].acked = false; cap('Server không offer nên trả <b>Nack</b> (Ack với TTL = 0).'); }); return; }
+    const isNew = !st.subs[c];
+    st.subs[c] = st.t + 3000;
+    if (isNew && st.nextEvt < st.t) st.nextEvt = st.t + 1000;
+    send('S', c, 'Ack', 'TTL 3', () => {
+      const k = st.cli[c]; const was = k.acked; k.acked = true; k.ever = true; k.subExp = st.t + 3000;
+      if (!was) cap('Server lưu endpoint của PC (lấy từ IPv4 Endpoint Option trong Subscribe) và trả <b>Ack</b>. Từ giờ event Counter (hồng) đi thẳng từ board tới PC mỗi giây, unicast.');
+    });
+  }
+  function serverGotFind(c) {
+    if (!offering()) { log(`S bỏ qua Find (đang ${PHASE_TXT[st.phase]})`, 'var(--muted)'); cap(`Server đang ở <b>${PHASE_TXT[st.phase]}</b>, chưa offer nên không trả lời Find. Khi server bắt đầu offer, B sẽ nhận Offer multicast.`); return; }
+    send('S', c, 'Offer', 'unicast TTL 5', () => { clientGotOffer(c, 5); cap('ECU B gửi <b>Find</b> multicast, server trả lời ngay bằng <b>Offer unicast</b> (vì B đặt cờ Unicast). B không phải chờ tới Offer chu kỳ kế tiếp, có thể tới 2 s sau.'); });
+  }
+  function tick(dt) {
+    st.t += dt;
+    const t = st.t;
+    /* server */
+    if (st.phase === 'init' && t >= st.next) { multicast('Offer', 'TTL 5', c => clientGotOffer(c, 5)); st.offers++; setPhase('rep'); st.rep = 0; st.next = t + 200; cap('Hết Initial Wait (ngẫu nhiên 10–100 ms): Offer đầu tiên. Sang pha <b>Repetition</b>: gửi lại sau 200, 400, 800 ms.'); }
+    else if (st.phase === 'rep' && t >= st.next) {
+      multicast('Offer', 'TTL 5', c => clientGotOffer(c, 5)); st.offers++; st.rep++;
+      if (st.rep >= 3) { setPhase('main'); st.next = t + 2000; cap('Xong 3 lần lặp. Pha <b>Main</b>: Offer chu kỳ mỗi 2000 ms, đủ thưa để không tốn băng thông, đủ dày để TTL 5 s không hết.'); }
+      else st.next = t + (200 << st.rep);
+    } else if (st.phase === 'main' && t >= st.next) { multicast('Offer', 'TTL 5', c => clientGotOffer(c, 5)); st.offers++; st.next += 2000; }
+    /* subscriber het han */
+    for (const c of Object.keys(st.subs)) if (t >= st.subs[c]) { delete st.subs[c]; log(`S: subscription của ${c} hết TTL`, 'var(--red)'); if (c === 'A') cap('PC không gia hạn kịp: sau 3 s (TTL của Subscribe), server <b>tự xóa</b> PC khỏi danh sách. Event ngừng. Đây chính là cách hệ thống dọn client bị tắt đột ngột.'); }
+    /* event */
+    if (Object.keys(st.subs).length && t >= st.nextEvt) {
+      st.evCount++;
+      Object.keys(st.subs).forEach(c => send('S', c, 'Event', `0x8001 counter=${st.evCount}`, () => { st.cli[c].evts++; }));
+      st.nextEvt = t + 1000;
+    }
+    /* client */
+    ['A', 'B'].forEach(c => {
+      const k = st.cli[c];
+      if (k.knows && t > k.exp) { k.knows = 0; log(`${c}: Offer hết TTL, coi service mất`, 'var(--red)'); }
+      if (k.acked && t > k.subExp) k.acked = false;
+    });
+    /* goi tin */
+    /* tach goi da toi ra truoc, roi moi goi onArrive (onArrive co the day goi moi vao st.pk) */
+    const arrived = st.pk.filter(p => t - p.t0 >= p.dur);
+    st.pk = st.pk.filter(p => t - p.t0 < p.dur);
+    arrived.forEach(p => p.onArrive && p.onArrive());
+  }
+  function posOn(path, f) {
+    const L = [], tot = path.slice(1).reduce((s, b, i) => { const a = path[i]; const d = Math.hypot(b.x - a.x, b.y - a.y); L.push(d); return s + d; }, 0);
+    let d = f * tot;
+    for (let i = 0; i < L.length; i++) { if (d <= L[i]) { const a = path[i], b = path[i + 1], g = L[i] ? d / L[i] : 0; return { x: a.x + (b.x - a.x) * g, y: a.y + (b.y - a.y) * g }; } d -= L[i]; }
+    return path[path.length - 1];
+  }
+  function node(k, lines) {
+    const n = N[k];
+    svg.appendChild(svgEl('rect', { x: n.x, y: n.y, width: n.w, height: n.h, rx: 10, fill: '#1d2638', stroke: n.col, 'stroke-width': 2 }));
+    svg.appendChild(svgEl('text', { x: n.x + 10, y: n.y + 20, fill: n.col, 'font-size': 13, 'font-weight': 700 }, n.title));
+    svg.appendChild(svgEl('text', { x: n.x + 10, y: n.y + 36, fill: '#95a1b8', 'font-size': 11 }, n.sub));
+    lines.forEach((l, i) => svg.appendChild(svgEl('text', { x: n.x + 10, y: n.y + 55 + i * 16, fill: l[1] || '#e4e9f3', 'font-size': 11.5 }, l[0])));
+  }
+  function draw() {
+    svg.innerHTML = '';
+    ['S', 'A', 'B'].forEach(k => { const p = port(k); svg.appendChild(svgEl('line', { x1: p.x, y1: p.y, x2: SW.x, y2: SW.y, stroke: '#2b3750', 'stroke-width': 3 })); });
+    svg.appendChild(svgEl('rect', { x: SW.x - 34, y: SW.y - 18, width: 68, height: 36, rx: 6, fill: '#161d2b', stroke: '#95a1b8' }));
+    svg.appendChild(svgEl('text', { x: SW.x, y: SW.y + 4, fill: '#95a1b8', 'font-size': 12, 'text-anchor': 'middle' }, 'switch'));
+    const subA = st.subs.A ? Math.max(0, (st.subs.A - st.t) / 1000).toFixed(1) + ' s' : '—';
+    node('S', [[`pha: ${PHASE_TXT[st.phase]}`, PHASE_COL[st.phase] === '#2b3750' ? '#95a1b8' : '#ffd27a'],
+      [`Offer đã gửi: ${st.offers}`], [`subscriber: ${Object.keys(st.subs).join(', ') || 'không'}`], [`TTL sub của PC: ${subA}`]]);
+    ['A', 'B'].forEach(c => {
+      const k = st.cli[c];
+      node(c, [[k.knows ? `biết service · TTL ${Math.max(0, (k.exp - st.t) / 1000).toFixed(1)} s` : 'chưa biết service', k.knows ? '#4cd69a' : '#95a1b8'],
+        [k.acked ? 'đã subscribe (Ack)' : (k.want ? 'muốn subscribe' : 'chưa subscribe'), k.acked ? '#ffb84d' : '#95a1b8'], [`event nhận: ${k.evts}`]]);
+    });
+    /* goi tin dang bay */
+    st.pk.forEach(p => {
+      const pos = posOn(p.path, Math.min(1, (st.t - p.t0) / p.dur));
+      svg.appendChild(svgEl('circle', { cx: pos.x, cy: pos.y, r: 7, fill: PCOL[p.kind], stroke: '#0e131d', 'stroke-width': 2 }));
+      svg.appendChild(svgEl('text', { x: pos.x, y: pos.y - 11, fill: PCOL[p.kind], 'font-size': 10.5, 'text-anchor': 'middle', 'font-weight': 700 }, p.kind));
+    });
+    /* timeline */
+    const t1 = Math.max(WIN, st.t), t0 = t1 - WIN, X0 = 20, X1 = 740, sx = t => X0 + (t - t0) / WIN * (X1 - X0);
+    svg.appendChild(svgEl('text', { x: X0, y: TL_Y - 10, fill: '#95a1b8', 'font-size': 11 }, 'Dòng thời gian 10 s gần nhất (vạch = gói đã gửi)'));
+    st.hist.forEach((h, i) => {
+      const a = Math.max(t0, h.t), b = i + 1 < st.hist.length ? st.hist[i + 1].t : st.t;
+      if (b <= t0 || b <= a) return;
+      svg.appendChild(svgEl('rect', { x: sx(a), y: TL_Y, width: Math.max(1, sx(b) - sx(a)), height: 14, fill: PHASE_COL[h.p] }));
+      if (sx(b) - sx(a) > 60) svg.appendChild(svgEl('text', { x: sx(a) + 4, y: TL_Y + 11, fill: '#e4e9f3', 'font-size': 10 }, PHASE_TXT[h.p]));
+    });
+    st.ticks.forEach(k => { if (k.t >= t0) svg.appendChild(svgEl('line', { x1: sx(k.t), y1: TL_Y + 16, x2: sx(k.t), y2: TL_Y + 30, stroke: PCOL[k.kind], 'stroke-width': 2 })); });
+    for (let s = Math.ceil(t0 / 1000) * 1000; s <= t1; s += 1000) svg.appendChild(svgEl('text', { x: sx(s), y: TL_Y + 44, fill: '#95a1b8', 'font-size': 9.5, 'text-anchor': 'middle' }, (s / 1000) + 's'));
+    /* bang so */
+    document.querySelectorAll('#s-steps .st').forEach((e, i) => { e.classList.toggle('active', i === PHASE_IDX[st.phase]); e.classList.toggle('done', i < PHASE_IDX[st.phase] && st.phase !== 'stopped'); });
+    $('#s-t').textContent = (st.t / 1000).toFixed(3) + ' s';
+    $('#s-offers').textContent = st.offers;
+    $('#s-subst').textContent = st.subs.A ? `còn ${((st.subs.A - st.t) / 1000).toFixed(1)} s` : 'không';
+    $('#s-evts').textContent = st.cli.A.evts;
+  }
+  function loop(now) {
+    const dt = Math.min(100, now - lastReal); lastReal = now;
+    if (!paused) {
+      let rem = dt * +$('#s-speed').value;
+      while (rem > 0) { const step = Math.min(10, rem); tick(step); rem -= step; }
+      draw();
+    }
+    raf = requestAnimationFrame(loop);
+  }
+  function ensureLoop() { if (!raf) { lastReal = performance.now(); raf = requestAnimationFrame(loop); } }
+  $('#s-start').onclick = () => {
+    ensureLoop();
+    if (st.phase !== 'off' && st.phase !== 'stopped') return;
+    const d = 10 + Math.floor(Math.random() * 91);
+    setPhase('init'); st.next = st.t + d;
+    log(`S: bật, Initial Wait ${d} ms`, '#ffd27a');
+    cap(`Server có IP và bắt đầu <b>Initial Wait</b> ${d} ms (ngẫu nhiên trong 10–100 ms). Mọi ECU trong xe bật cùng lúc; nhờ độ trễ ngẫu nhiên, Offer của chúng không dồn vào cùng một thời điểm.`);
+  };
+  $('#s-sub').onclick = () => {
+    ensureLoop();
+    const k = st.cli.A; k.want = true;
+    if (!k.knows) { log('A: chưa biết service, chờ Offer', 'var(--muted)'); cap('PC chưa biết service ở đâu (chưa nhận Offer nào còn hạn) nên chưa thể subscribe. Nó sẽ subscribe ngay khi thấy Offer.'); return; }
+    subscribe('A');
+  };
+  $('#s-find').onclick = () => {
+    ensureLoop();
+    st.sess++;
+    const a = port('B'), b = port('S');
+    st.pk.push({ path: [a, SW, b], t0: st.t, dur: 360, kind: 'Find', onArrive: () => serverGotFind('B'), to: 'S' });
+    st.ticks.push({ t: st.t, kind: 'Find' });
+    log('B→224.224.224.245 Find svc 0x1234', PCOL.Find);
+  };
+  $('#s-stop').onclick = () => {
+    ensureLoop();
+    if (!offering()) return;
+    multicast('StopOffer', 'TTL 0', c => clientGotOffer(c, 0));
+    st.subs = {}; setPhase('stopped');
+    cap('Server gửi <b>StopOffer</b> (OfferService với TTL = 0) và xóa mọi subscriber. Bấm <b>Bật server</b> để offer lại từ đầu.');
+  };
+  $('#s-pause').onclick = () => { paused = !paused; $('#s-pause').textContent = paused ? '▶ Tiếp tục' : '⏸ Tạm dừng'; };
+  $('#s-reset').onclick = () => { reset(); cap('Đã làm lại. Bấm <b>Bật server</b>.'); };
+  $('#s-renew').onchange = () => cap($('#s-renew').checked ? 'PC lại gia hạn: mỗi lần thấy Offer chu kỳ, nó gửi lại Subscribe. Nếu subscription đã bị xóa, server coi đó là đăng ký mới.' : 'PC <b>không gia hạn</b> nữa. Theo dõi "TTL sub của PC" trong ô board đếm về 0.');
+  reset();
+})();
+
+/* =========================================================
+   10. Trac nghiem
+   ========================================================= */
+initQuiz('#quiz', [
+  ['Request có payload 8 byte. Trường Length trong header bằng bao nhiêu?', ['8', '16', '24'], 1,
+    'Length tính từ Request ID (byte 8) tới hết payload: 8 byte header còn lại + 8 byte payload = 16.'],
+  ['Method/Event ID 0x8001 cho biết điều gì?', ['Đây là method số 0x8001', 'Bit 15 = 1: đây là event (hoặc notifier của field)', 'Đây là gói lỗi'], 1,
+    'Method dùng ID 0x0000–0x7FFF, event dùng 0x8000–0xFFFF.'],
+  ['Client gửi 2 request liền nhau, response về đảo thứ tự. Client ghép đúng nhờ trường nào?', ['Return Code', 'Session ID (trong Request ID), server chép lại nguyên giá trị', 'Interface Version'], 1,
+    'Client ID + Session ID của request được chép vào response/error.'],
+  ['StopOfferService được mã hóa thế nào trong SOME/IP-SD?', ['Entry type riêng 0x02', 'Entry OfferService (0x01) với TTL = 0', 'Gói SD có cờ Reboot = 0'], 1,
+    'Tương tự: Subscribe TTL 0 là StopSubscribe, Ack TTL 0 là Nack.'],
+  ['Board gửi Offer bình thường, PC thấy Offer, nhưng l14_find_rx luôn bằng 0. Nguyên nhân hợp lý nhất?', ['Sai port 30509', 'Board không nhận được multicast: thiếu PassAllMulticast/hash filter trong MAC hoặc chưa join nhóm IGMP trong lwIP', 'PC chưa subscribe'], 1,
+    'Gửi multicast không cần join; nhận multicast cần cả bộ lọc MAC lẫn IGMP. Find thường gửi multicast.'],
+  ['Trong gói Subscribe, server biết gửi event tới đâu nhờ đâu?', ['IP và port nguồn của gói Subscribe', 'IPv4 Endpoint Option mà entry Subscribe trỏ tới bằng chỉ số option', 'Cấu hình cố định trong server'], 1,
+    'Endpoint nhận event có thể khác hẳn socket SD của client. Code board đọc option qua FindUdpEndpoint().'],
+  ['Trong AUTOSAR Classic, module nào xử lý Offer/Find/Subscribe?', ['SoAd', 'Sd (Service Discovery), dùng SoAd để gửi/nhận và bật routing cho subscriber', 'EthIf'], 1,
+    'BswM điều khiển Sd qua Sd_ServerServiceSetState, Sd_ClientServiceSetState, Sd_ConsumedEventGroupSetState.'],
+]);
+
+initTocSpy();
+initProgress(14);
+</script>
+</body>
+</html>

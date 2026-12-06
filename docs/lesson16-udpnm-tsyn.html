@@ -1,0 +1,1158 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bài 16 · UdpNm và EthTSyn (gPTP)</title>
+<link rel="stylesheet" href="assets/style.css?v=3">
+<style>
+  .grid2 > * { min-width: 0; }
+  .partbar { margin: 40px 0 0; padding: 10px 16px; border-radius: 10px; background: linear-gradient(90deg, #1b2a44, transparent); border-left: 4px solid var(--accent); font-weight: 700; letter-spacing: .02em; }
+  .partbar small { display: block; font-weight: 400; color: var(--muted); }
+  /* --- NM PDU builder --- */
+  .pdu { display: flex; gap: 4px; flex-wrap: wrap; margin: 10px 0; }
+  .pdu span { font-family: var(--mono); font-size: 13px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel2); text-align: center; min-width: 54px; }
+  .pdu span small { display: block; font-size: 10px; color: var(--muted); font-family: "Segoe UI", sans-serif; }
+  .pdu .nid { border-color: #2f8a62; color: var(--green); }
+  .pdu .cbv { border-color: #2b7cc0; color: var(--accent); }
+  .pdu .ud { border-color: #6a5326; color: var(--amber); }
+  .cbvbits { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
+  .cbvbits button { padding: 6px 2px; font-size: 11.5px; line-height: 1.25; min-width: 0; }
+  .cbvbits button b { display: block; font-family: var(--mono); font-size: 14px; }
+  .cbvbits button.on { background: #173a2c; border-color: var(--green); color: var(--green); }
+  .cbvbits button.rsv { opacity: .55; }
+  /* --- state colors --- */
+  .s1 { --c: #6f7fa3; } .s2 { --c: #ffb84d; } .s3 { --c: #b48cff; } .s4 { --c: #4cd69a; } .s5 { --c: #4fb3ff; }
+  .spill { display: inline-block; padding: 2px 10px; border-radius: 99px; font-size: 12.5px; border: 1px solid var(--c); color: var(--c); background: rgba(255,255,255,.03); white-space: nowrap; }
+  /* --- simulator --- */
+  .nodes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  @media (max-width: 860px) { .nodes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .node { background: var(--panel2); border: 2px solid var(--line); border-radius: 10px; padding: 10px; font-size: 12.5px; cursor: pointer; transition: border-color .3s; min-width: 0; }
+  .node.sel { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(79,179,255,.15); }
+  .node.off { opacity: .55; }
+  .node h4 { margin: 0 0 4px; font-size: 14px; display: flex; justify-content: space-between; gap: 6px; }
+  .node h4 small { color: var(--muted); font-family: var(--mono); font-weight: 400; }
+  .tbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "lb tv" "tr tr"; gap: 1px 6px; align-items: center; margin: 3px 0; font-size: 11.5px; color: var(--muted); }
+  .tbar .lb { grid-area: lb; } .tbar .tr { grid-area: tr; } .tbar .tv { grid-area: tv; }
+  .tbar .tr { height: 7px; background: #0b101a; border-radius: 9px; overflow: hidden; }
+  .tbar .tr div { height: 100%; width: 0; background: var(--c, var(--accent)); }
+  .tbar .tv { font-family: var(--mono); text-align: right; }
+  .node .btns { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
+  .node .btns button { padding: 4px 8px; font-size: 12px; }
+  .node .btns button.on { background: #173a2c; border-color: var(--green); color: var(--green); }
+  .node .btns button.unplug.on { background: #3a1d24; border-color: var(--red); color: var(--red); }
+  .node .ind { color: var(--amber); font-size: 11.5px; min-height: 16px; }
+  .simlog { height: 150px; overflow-y: auto; background: #080c14; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-family: var(--mono); font-size: 12px; color: #b9c6dc; }
+  .simlog div { white-space: nowrap; }
+  canvas { display: block; width: 100%; }
+  .cluster { margin-top: 8px; font-size: 13.5px; }
+  #sd svg .st rect { fill: #121a29; stroke: var(--line); stroke-width: 1.5; transition: all .3s; }
+  #sd svg .st.cur rect { fill: #1c2c46; stroke: var(--amber); stroke-width: 3; }
+  #sd svg .ar { stroke: #4b5a78; stroke-width: 1.6; fill: none; transition: stroke .3s; }
+  #sd svg .ar.fire { stroke: var(--amber); stroke-width: 3; }
+  #sd svg text { fill: var(--text); }
+  #sd svg text.lb { fill: var(--muted); font-size: 10px; }
+  /* --- frame decoder --- */
+  .bytes { display: grid; grid-template-columns: 34px repeat(16, minmax(0, 1fr)); gap: 2px; font-family: var(--mono); font-size: 12px; margin: 10px 0; }
+  .bytes .off { color: var(--muted); font-size: 11px; display: flex; align-items: center; }
+  .bytes .b { text-align: center; padding: 4px 0; border-radius: 4px; background: #121a29; border: 1px solid transparent; cursor: pointer; }
+  .bytes .b.sel { outline: 2px solid var(--amber); }
+  .f-eth { background: #1d2433 !important; color: #a9b4c8; }
+  .f-hdr { background: #13283d !important; color: #8fcaff; }
+  .f-ts { background: #2a2110 !important; color: #ffd08a; }
+  .f-pid { background: #13301f !important; color: #8ce3b7; }
+  .f-tlv { background: #241a3b !important; color: #d0b8ff; }
+  .f-rsv { background: #141821 !important; color: #5d6880; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: -1px; margin-right: 5px; }
+  #fr-info { min-height: 44px; }
+  #fr-table td { overflow-wrap: anywhere; } #fr-table td:first-child { white-space: nowrap; }
+  /* --- pdelay --- */
+  #pd svg text { fill: var(--text); }
+  #pd svg .msg { stroke-width: 2.2; fill: none; }
+  #pd svg .lbl { font-size: 12px; }
+  #pd svg .ts { font-family: var(--mono); font-size: 11.5px; }
+  .nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin-top: 10px; }
+  .nums div { background: var(--panel2); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; color: var(--muted); }
+  .nums b { display: block; color: var(--text); font-family: var(--mono); font-size: 14px; }
+  .formula { font-family: var(--mono); font-size: 13px; background: #0a0f18; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-top: 10px; white-space: pre-wrap; overflow-x: auto; }
+  .controls input[type=range] { width: 130px; }
+  /* --- addend --- */
+  .accbar { height: 26px; background: #0b101a; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; position: relative; }
+  .accbar div { height: 100%; width: 0; background: linear-gradient(90deg, #1f5f94, #4fb3ff); }
+  .accbar span { position: absolute; left: 8px; top: 3px; font-family: var(--mono); font-size: 12.5px; }
+  .accbar.flash { box-shadow: 0 0 0 3px rgba(76,214,154,.5); }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 10px; }
+  .stats div { background: var(--panel2); border-radius: 8px; padding: 6px 10px; font-size: 12.5px; color: var(--muted); }
+  .stats b { display: block; color: var(--text); font-family: var(--mono); font-size: 15px; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">Bài 16 · UdpNm và EthTSyn<small>Ethernet trong AUTOSAR</small></div>
+    <div class="progress"><div id="progress-bar"></div></div>
+    <small id="progress-label" style="color:var(--muted);font-size:12px"></small>
+    <nav>
+      <a href="#muc-tieu">Mục tiêu</a>
+      <a href="#vi-sao-nm">1. Vì sao cần quản lý mạng</a>
+      <a href="#nm-pdu">2. NM PDU</a>
+      <a href="#nm-state">3. Máy trạng thái UdpNm</a>
+      <a href="#nm-sim">4. Mô phỏng cụm 4 node</a>
+      <a href="#nm-autosar">5. UdpNm trong AUTOSAR</a>
+      <a href="#vi-sao-tsyn">6. Vì sao cần đồng bộ thời gian</a>
+      <a href="#gptp-msg">7. Thông điệp gPTP</a>
+      <a href="#pdelay">8. Đo trễ và offset</a>
+      <a href="#servo">9. Chỉnh đồng hồ</a>
+      <a href="#ptp-hw">10. Đồng hồ PTP của STM32F407</a>
+      <a href="#tsyn-autosar">11. Liên hệ AUTOSAR: EthTSyn</a>
+      <a href="#bai-tap">12. Bài tập trên mạch</a>
+      <a href="#trac-nghiem">13. Tự kiểm tra</a>
+    </nav>
+    <a class="back" href="index.html">← Về lộ trình</a>
+  </aside>
+
+<main>
+  <span class="tag">Phần C · Giao thức ô tô</span><span class="tag">~4 giờ</span><span class="tag">cần bài 6, 11, 12</span>
+  <h1>Bài 16: UdpNm và EthTSyn (gPTP)</h1>
+  <p class="lead">Bài cuối gồm hai dịch vụ chạy ngầm trong mọi ECU Ethernet: <b>UdpNm</b> quyết định khi nào cả cụm ECU được đi ngủ, còn <b>EthTSyn</b> giữ cho đồng hồ của các ECU chạy khớp nhau tới cỡ micro giây. Phần thực hành dùng một UdpNm thu nhỏ và bộ đếm thời gian IEEE 1588 có sẵn trong MAC của STM32F407.</p>
+
+  <section id="muc-tieu" class="card note">
+    <b>Sau bài này bạn sẽ:</b>
+    <ul style="margin:6px 0 0">
+      <li>Giải thích được vì sao cụm ECU chỉ được ngủ khi <b>mọi</b> node đã thả mạng, và UdpNm làm điều đó chỉ bằng một gói UDP định kỳ.</li>
+      <li>Đọc được NM PDU: Source Node Identifier, Control Bit Vector, user data.</li>
+      <li>Theo dõi được các trạng thái Bus-Sleep, Repeat Message, Normal Operation, Ready Sleep, Prepare Bus-Sleep và 4 timer điều khiển chúng.</li>
+      <li>Hiểu gPTP (IEEE 802.1AS): Sync/Follow_Up, Pdelay, công thức tính trễ đường truyền, offset và rate ratio.</li>
+      <li>Khởi động đồng hồ PTP phần cứng của STM32F407, tính <b>addend</b> để chỉnh tốc độ theo ppm, và đo offset với PC qua UDP.</li>
+      <li>Biết vị trí của UdpNm, Nm, ComM, EthSM, EthTSyn, StbM, EthIf trong stack AUTOSAR.</li>
+    </ul>
+  </section>
+
+  <div class="partbar">PHẦN 1 · UdpNm: quản lý mạng<small>AUTOSAR UDP Network Management</small></div>
+
+  <!-- ============ 1 ============ -->
+  <h2 id="vi-sao-nm">1. Vì sao cần quản lý mạng</h2>
+  <p>Khi xe tắt máy, các ECU phải ngủ để không làm cạn ắc quy. Dòng chờ của cả xe thường chỉ được phép vài chục mA. Nhưng không ECU nào được tự ý ngủ: nếu cổng sạc đang làm việc với bộ quản lý pin, hai ECU đó vẫn cần mạng, và một ECU khác ngủ đúng lúc này có thể làm mất dữ liệu mà chúng cần.</p>
+  <p>Network Management (NM) giải quyết bằng một luật rất đơn giản:</p>
+  <div class="card ok"><b>Luật NM.</b> Node nào còn cần mạng thì <b>gửi NM PDU định kỳ</b>. Node nào không cần nữa thì <b>ngừng gửi</b> nhưng vẫn nghe. Khi trong một khoảng thời gian không còn ai gửi NM PDU, tất cả cùng biết là không ai cần mạng, và cả cụm cùng đi ngủ.</div>
+  <p>Không có node chủ, không có bỏ phiếu. Mỗi NM PDU giống như một câu "tôi vẫn cần mạng". Cách làm phân tán này giống hệt CanNm trên CAN. UdpNm chỉ đổi phương tiện: NM PDU đi trong một gói <b>UDP</b>, thường là broadcast hoặc multicast tới mọi ECU cùng cụm (cluster).</p>
+  <div class="card note tight">Trên Ethernet, "ngủ" có nghĩa là ECU tắt giao tiếp và có thể tắt PHY. Đánh thức lại qua Ethernet là chuyện của phần cứng: PHY ô tô 100BASE-T1 hỗ trợ sleep/wake-up theo OPEN Alliance TC10, hoặc ECU được đánh thức bằng một đường dây wake riêng. LAN8720A trên mạch là PHY 100BASE-TX văn phòng, không có TC10, nên trong bài này "ngủ" chỉ là ngừng gửi NM PDU, còn Ethernet vẫn chạy.</div>
+
+  <!-- ============ 2 ============ -->
+  <h2 id="nm-pdu">2. NM PDU</h2>
+  <p>NM PDU là phần dữ liệu (payload) của gói UDP. Bố cục mặc định:</p>
+  <table>
+    <tr><th>Byte</th><th>Tên</th><th>Ý nghĩa</th></tr>
+    <tr><td class="mono">0</td><td>Source Node Identifier</td><td>ID của node gửi, duy nhất trong cụm. Cấu hình bằng <code>UdpNmNodeId</code>.</td></tr>
+    <tr><td class="mono">1</td><td>Control Bit Vector (CBV)</td><td>Các cờ điều khiển, xem bộ giải mã bên dưới.</td></tr>
+    <tr><td class="mono">2 … n</td><td>User data</td><td>Dữ liệu ứng dụng gửi kèm. Khi dùng partial networking, một phần user data chứa vector yêu cầu PNC.</td></tr>
+  </table>
+  <p>Vị trí NID và CBV cấu hình được (<code>UdpNmPduNidPosition</code>, <code>UdpNmPduCbvPosition</code>: byte 0, byte 1 hoặc tắt). Độ dài PDU cũng do cấu hình quyết định. Bài này dùng 8 byte như CanNm cổ điển.</p>
+
+  <div class="demo">
+    <div class="demo-title">Bộ dựng NM PDU: bấm vào từng bit của CBV</div>
+    <div class="controls">
+      <label>Source Node ID <input class="mono" id="cbv-nid" value="0x10" size="5"></label>
+      <label>User data (6 byte) <input class="mono" id="cbv-ud" value="05 01 00 2A 00 00" size="20"></label>
+      <button data-cbvp="0x10|0x10|05 01 00 00 00 00">Board vừa tự thức dậy</button>
+      <button data-cbvp="0x20|0x01|04 01 00 07 00 00">PC yêu cầu Repeat Message</button>
+      <button data-cbvp="0x30|0x40|81 00 00 00 00 00">ECU C có thông tin PN</button>
+    </div>
+    <div class="cbvbits" id="cbv-bits"></div>
+    <div class="pdu" id="cbv-pdu"></div>
+    <div class="caption" id="cbv-cap"></div>
+  </div>
+  <div class="card warn tight"><b>Về các bit CBV.</b> Bit 0 (Repeat Message Request), bit 3 (NM Coordinator Sleep Ready), bit 4 (Active Wakeup) và bit 6 (Partial Network Information) có trong UdpNm từ các bản AUTOSAR 4.x. Bit 1 (PN Shutdown Request) và bit 5 (PN Learning) chỉ có trong các bản mới hơn; ở bản cũ chúng là bit dành riêng. Khi làm dự án thật, kiểm lại theo đúng bản SWS mà OEM yêu cầu.</div>
+  <p>Board của bài này gửi PDU 8 byte, broadcast tới cổng <b>UDP 30016</b>. Chuẩn không quy định cổng cho UdpNm; cổng do cấu hình SoAd của từng dự án quyết định. User data của board theo quy ước <b>riêng của bài</b> để tool PC in được trạng thái của board: byte 2 là trạng thái NM, byte 3 là cờ request, byte 4–5 là số thứ tự.</p>
+
+  <!-- ============ 3 ============ -->
+  <h2 id="nm-state">3. Máy trạng thái UdpNm</h2>
+  <p>UdpNm có ba <b>mode</b>. Network Mode chia tiếp thành ba <b>state</b>:</p>
+  <table>
+    <tr><th>Mode / State</th><th>Gửi NM PDU?</th><th>Làm gì</th></tr>
+    <tr><td><span class="spill s1">Bus-Sleep</span></td><td>Không</td><td>Ngủ. Nếu nhận được NM PDU của node khác, UdpNm chỉ báo lên (<code>Nm_NetworkStartIndication</code>); ComM quyết định có thức dậy hay không.</td></tr>
+    <tr><td><span class="spill s5">Repeat Message</span></td><td>Có, mỗi <code>UdpNmMsgCycleTime</code></td><td>Trạng thái đầu tiên khi vào Network Mode. Ở lại ít nhất <code>UdpNmRepeatMessageTime</code> để mọi node kịp thấy mình.</td></tr>
+    <tr><td><span class="spill s4">Normal Operation</span></td><td>Có, định kỳ</td><td>Node đang cần mạng (đã gọi NetworkRequest).</td></tr>
+    <tr><td><span class="spill s3">Ready Sleep</span></td><td><b>Không</b></td><td>Node không cần mạng nữa nhưng vẫn nghe. Mỗi NM PDU nhận được khởi động lại NM-Timeout. Hết NM-Timeout nghĩa là không còn ai cần mạng.</td></tr>
+    <tr><td><span class="spill s2">Prepare Bus-Sleep</span></td><td>Không</td><td>Chờ <code>UdpNmWaitBusSleepTime</code> cho các tầng trên dừng gửi dữ liệu, rồi vào Bus-Sleep. Nhận được NM PDU thì quay lại Network Mode.</td></tr>
+  </table>
+  <table>
+    <tr><th>Timer (tham số cấu hình)</th><th>Giá trị trong bài</th><th>Vai trò</th></tr>
+    <tr><td><code>UdpNmMsgCycleTime</code></td><td>1000 ms</td><td>Chu kỳ gửi NM PDU trong Repeat Message và Normal Operation.</td></tr>
+    <tr><td><code>UdpNmTimeoutTime</code> (NM-Timeout)</td><td>3000 ms</td><td>Khởi động lại mỗi khi gửi hoặc nhận một NM PDU. Hết hạn trong Ready Sleep thì sang Prepare Bus-Sleep. Phải lớn hơn chu kỳ gửi vài lần để chịu được mất gói.</td></tr>
+    <tr><td><code>UdpNmRepeatMessageTime</code></td><td>3000 ms</td><td>Thời gian tối thiểu ở Repeat Message.</td></tr>
+    <tr><td><code>UdpNmWaitBusSleepTime</code></td><td>2000 ms</td><td>Thời gian ở Prepare Bus-Sleep.</td></tr>
+  </table>
+  <p>Các giá trị trên chọn cho dễ quan sát. Dự án thật do OEM quy định. Ngoài ra còn các tham số như <code>UdpNmImmediateNmTransmissions</code> (gửi dồn vài PDU ngay khi thức để đánh thức nhanh) và <code>UdpNmRemoteSleepIndTime</code> (phát hiện mọi node khác đã sẵn sàng ngủ); code của bài lược bỏ.</p>
+  <div class="demo" id="sd">
+    <div class="demo-title">Sơ đồ trạng thái (sáng theo node đang chọn trong mô phỏng ở mục 4)</div>
+    <div class="svg-scroll"><svg viewBox="0 0 760 296" style="min-width:700px;width:100%">
+      <defs><marker id="sd-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8a97b2"/></marker></defs>
+      <rect x="262" y="6" width="492" height="284" rx="14" fill="none" stroke="#2b3750" stroke-dasharray="6 4"/>
+      <text x="276" y="282" font-size="12" fill="#95a1b8">Network Mode</text>
+      <g class="st" id="sd-1"><rect x="20" y="30" width="170" height="56" rx="10"/><text x="105" y="63" text-anchor="middle" font-size="14">Bus-Sleep</text></g>
+      <g class="st" id="sd-2"><rect x="20" y="214" width="170" height="56" rx="10"/><text x="105" y="247" text-anchor="middle" font-size="14">Prepare Bus-Sleep</text></g>
+      <g class="st" id="sd-5"><rect x="290" y="30" width="170" height="56" rx="10"/><text x="375" y="63" text-anchor="middle" font-size="14">Repeat Message</text></g>
+      <g class="st" id="sd-4"><rect x="570" y="30" width="170" height="56" rx="10"/><text x="655" y="63" text-anchor="middle" font-size="14">Normal Operation</text></g>
+      <g class="st" id="sd-3"><rect x="430" y="214" width="170" height="56" rx="10"/><text x="515" y="247" text-anchor="middle" font-size="14">Ready Sleep</text></g>
+      <path class="ar" id="sd-a-1-5" d="M190,58 L288,58" marker-end="url(#sd-arr)"/>
+      <text class="lb" x="240" y="50" text-anchor="middle">NetworkRequest</text>
+      <text class="lb" x="240" y="74" text-anchor="middle">PassiveStartUp</text>
+      <path class="ar" id="sd-a-5-4" d="M460,46 L568,46" marker-end="url(#sd-arr)"/>
+      <text class="lb" x="515" y="40" text-anchor="middle">hết Repeat + request</text>
+      <path class="ar" id="sd-a-4-5" d="M570,70 L462,70" marker-end="url(#sd-arr)"/>
+      <text class="lb" x="515" y="83" text-anchor="middle">RMR (nhận / tự đặt)</text>
+      <path class="ar" id="sd-a-5-3" d="M392,86 L462,212" marker-end="url(#sd-arr)"/>
+      <text class="lb" x="420" y="150" text-anchor="end">hết Repeat, không request</text>
+      <path class="ar" id="sd-a-3-5" d="M484,214 L412,88" marker-end="url(#sd-arr)"/>
+      <text class="lb" x="454" y="150">RMR</text>
+      <path class="ar" id="sd-a-4-3" d="M640,86 L572,212" marker-end="url(#sd-arr)"/>
+      <text class="lb" x="614" y="150">NetworkRelease</text>
+      <path class="ar" id="sd-a-3-4" d="M600,230 Q722,190 690,88" marker-end="url(#sd-arr)"/>
+      <text class="lb" x="712" y="185">Request</text>
+      <path class="ar" id="sd-a-3-2" d="M430,242 L192,242" marker-end="url(#sd-arr)"/>
+      <text class="lb" x="310" y="234" text-anchor="middle">hết NM-Timeout</text>
+      <path class="ar" id="sd-a-2-5" d="M170,214 L318,88" marker-end="url(#sd-arr)"/>
+      <text class="lb" x="232" y="128" text-anchor="end">nhận PDU / Request</text>
+      <path class="ar" id="sd-a-2-1" d="M105,214 L105,88" marker-end="url(#sd-arr)"/>
+      <text class="lb" x="98" y="150" text-anchor="end">hết WaitBusSleep</text>
+    </svg></div>
+    <div class="caption" id="sd-cap">Chọn một node trong mô phỏng bên dưới (bấm vào thẻ của node). Trạng thái hiện tại có viền cam, chuyển trạng thái vừa xảy ra sáng lên.</div>
+  </div>
+  <div class="card note tight"><b>Repeat Message Request (RMR).</b> Một node trong Normal Operation hoặc Ready Sleep có thể gọi <code>UdpNm_RepeatMessageRequest()</code>: nó quay về Repeat Message và đặt bit 0 của CBV. Node nào nhận PDU có bit này (và được cấu hình cho phép) cũng vào Repeat Message. Công dụng điển hình: một ECU vừa khởi động lại muốn mọi node "điểm danh" để biết ai đang có mặt.</div>
+
+  <!-- ============ 4 ============ -->
+  <h2 id="nm-sim">4. Mô phỏng cụm 4 node</h2>
+  <p>Bốn node cùng một cụm UdpNm. Bật/tắt <b>Cần mạng</b> cho từng node (tương ứng <code>NetworkRequest</code> / <code>NetworkRelease</code>) và xem PDU chạy trên bus, các timer đếm ngược, trạng thái đổi màu. Thử: bật cho Board, chờ cả cụm thức; tắt Board nhưng giữ PC; cuối cùng tắt PC.</p>
+  <div class="demo">
+    <div class="demo-title">Mô phỏng UdpNm (thời gian giống code trên board)</div>
+    <div class="controls">
+      <label>Tốc độ <select id="sim-speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+      <label><input type="checkbox" id="sim-auto" checked> ComM tự gọi PassiveStartUp khi có StartIndication</label>
+      <button id="sim-allreq">Tất cả cần mạng</button>
+      <button id="sim-allrel">Tất cả thả mạng</button>
+      <button id="sim-pause">⏸ Tạm dừng</button>
+      <button id="sim-reset">↺ Làm lại</button>
+    </div>
+    <div class="nodes" id="sim-nodes"></div>
+    <div class="svg-scroll"><svg id="sim-bus" viewBox="0 0 800 54" style="min-width:600px;width:100%;margin-top:4px"></svg></div>
+    <canvas id="sim-tl" height="150"></canvas>
+    <div class="legend" style="margin-top:6px">
+      <span><i style="background:#6f7fa3"></i>Bus-Sleep</span><span><i style="background:#4fb3ff"></i>Repeat Message</span><span><i style="background:#4cd69a"></i>Normal Operation</span><span><i style="background:#b48cff"></i>Ready Sleep</span><span><i style="background:#ffb84d"></i>Prepare Bus-Sleep</span><span>│ vạch trắng = gửi NM PDU</span>
+    </div>
+    <div class="cluster" id="sim-cluster"></div>
+    <div class="simlog" id="sim-log"></div>
+    <div class="caption" id="sim-cap">Lúc đầu cả 4 node ở Bus-Sleep, không ai gửi gì. Bật <b>Cần mạng</b> cho một node bất kỳ.</div>
+  </div>
+  <div class="grid2">
+    <div class="card tight ok"><b>Điều cần thấy.</b> Chừng nào còn <b>một</b> node ở Normal Operation, các node khác dù ở Ready Sleep vẫn nhận PDU và NM-Timeout của chúng liên tục bị nạp lại. Cả cụm chỉ sang Prepare Bus-Sleep gần như <b>cùng lúc</b>, sau khi PDU cuối cùng biến mất được 3 giây.</div>
+    <div class="card tight warn"><b>Thử "Rút cáp".</b> Node bị rút cáp không nghe được ai. Nếu nó không cần mạng, nó tự ngủ trong khi cụm vẫn thức. Nếu nó cần mạng, nó ở Normal Operation một mình và NM-Timeout cứ hết hạn (code trên board đếm vào <code>l16_timeout_err</code>).</div>
+  </div>
+
+  <!-- ============ 5 ============ -->
+  <h2 id="nm-autosar">5. UdpNm trong AUTOSAR</h2>
+  <p>UdpNm không tự quyết định khi nào cần mạng. Chuỗi gọi điển hình:</p>
+<pre><code>Ung dung / SWC  --ComM_RequestComMode(user, FULL)--&gt;  <b>ComM</b>
+ComM  --Nm_NetworkRequest(ch)--&gt;  <b>Nm</b> (NM Interface)  --UdpNm_NetworkRequest(ch)--&gt;  <b>UdpNm</b>
+ComM  --EthSM_RequestComMode(net, FULL)--&gt;  <b>EthSM</b>  --&gt;  EthIf / Eth / EthTrcv   <span style="color:#7f8ea8">(bai 11)</span>
+UdpNm --SoAd_IfTransmit(NM PDU)--&gt;  <b>SoAd</b>  --&gt;  TcpIp (UDP)               <span style="color:#7f8ea8">(bai 12)</span>
+SoAd  --UdpNm_SoAdIfRxIndication()--&gt;  UdpNm      <span style="color:#7f8ea8">(NM PDU cua node khac)</span>
+
+UdpNm --Nm_NetworkStartIndication / Nm_NetworkMode / Nm_PrepareBusSleepMode / Nm_BusSleepMode--&gt; Nm --&gt; ComM
+                                     <span style="color:#7f8ea8">ComM vao Bus-Sleep -&gt; yeu cau EthSM NO_COMMUNICATION</span></code></pre>
+  <table>
+    <tr><th>API UdpNm</th><th>Ý nghĩa</th><th>Trong code của bài</th></tr>
+    <tr><td><code>UdpNm_NetworkRequest(ch)</code></td><td>Node cần mạng: thức dậy (nếu đang ngủ) hoặc từ Ready Sleep sang Normal Operation</td><td><code>l16_cmd = 1</code></td></tr>
+    <tr><td><code>UdpNm_NetworkRelease(ch)</code></td><td>Không cần mạng nữa: Normal Operation → Ready Sleep</td><td><code>l16_cmd = 2</code></td></tr>
+    <tr><td><code>UdpNm_PassiveStartUp(ch)</code></td><td>Thức dậy nhưng <b>không</b> yêu cầu mạng (do node khác đánh thức)</td><td><code>l16_cmd = 3</code>, hoặc tự gọi khi <code>l16_auto_passive = 1</code></td></tr>
+    <tr><td><code>UdpNm_RepeatMessageRequest(ch)</code></td><td>Về Repeat Message, đặt bit RMR</td><td><code>l16_cmd = 4</code></td></tr>
+    <tr><td><code>UdpNm_GetState(ch, &amp;state, &amp;mode)</code></td><td>Đọc state/mode hiện tại</td><td>biến <code>l16_nm_state</code></td></tr>
+    <tr><td><code>UdpNm_SetUserData</code> / <code>UdpNm_GetUserData</code></td><td>Ghi/đọc user data trong NM PDU</td><td>byte 2..7 cố định trong <code>Nm_Transmit()</code></td></tr>
+  </table>
+  <p>Hàm chu kỳ <code>UdpNm_MainFunction</code> (mỗi kênh một hàm, tên có hậu tố kênh) đếm timer; trong code của bài đó là <code>Nm_Tick()</code> gọi từ <code>L16_MainFunction()</code>. Giá trị <code>l16_nm_state</code> dùng đúng bảng mã của <code>Nm_StateType</code>: 1 = Bus-Sleep, 2 = Prepare Bus-Sleep, 3 = Ready Sleep, 4 = Normal Operation, 5 = Repeat Message.</p>
+  <div class="card note"><b>Partial Networking (PN).</b> Với Ethernet, một xe có thể có nhiều nhóm chức năng (PNC, Partial Network Cluster): ví dụ nhóm "sạc" và nhóm "giải trí". Mỗi node đặt các bit PNC nó cần vào một vùng của user data và bật bit PNI trong CBV. Các node (và switch) gom các yêu cầu này lại (ComM gọi là EIRA/ERA) để chỉ giữ thức những ECU và cổng switch thuộc PNC đang được yêu cầu. Nhờ vậy khi chỉ sạc pin, hệ thống giải trí vẫn ngủ dù cùng nằm trên mạng.</div>
+
+  <div class="partbar">PHẦN 2 · EthTSyn: đồng bộ thời gian<small>gPTP, IEEE 802.1AS</small></div>
+
+  <!-- ============ 6 ============ -->
+  <h2 id="vi-sao-tsyn">6. Vì sao cần đồng bộ thời gian</h2>
+  <table>
+    <tr><th>Ứng dụng</th><th>Cần đồng bộ cỡ</th><th>Vì sao</th></tr>
+    <tr><td>Hợp nhất cảm biến (camera + radar + lidar)</td><td>~1 µs</td><td>Ở 100 km/h, xe đi 28 mm mỗi ms. Ghép hai khung hình lệch 1 ms là đặt vật cản sai vài cm.</td></tr>
+    <tr><td>Ghi log, chẩn đoán</td><td>~1 ms</td><td>Sắp xếp đúng thứ tự sự kiện từ nhiều ECU khi phân tích lỗi.</td></tr>
+    <tr><td>TSN (Time-Sensitive Networking)</td><td>&lt; 1 µs</td><td>Các cơ chế như 802.1Qbv mở/đóng hàng đợi theo lịch thời gian, mọi switch phải chung một đồng hồ.</td></tr>
+  </table>
+  <p>Mỗi ECU có thạch anh riêng, sai số thường vài chục ppm (phần triệu). 50 ppm nghĩa là lệch 50 µs mỗi giây, 3 giây mỗi ngày. Không đồng bộ liên tục thì sau vài giây đồng hồ các ECU đã lệch quá mức cho phép.</p>
+  <p><b>gPTP</b> (generalized PTP, IEEE 802.1AS) là một profile của PTP (IEEE 1588) dành cho mạng ô tô và AVB/TSN. Điểm chính:</p>
+  <ul>
+    <li>Chạy trực tiếp trên <b>Layer 2</b>: EtherType <code>0x88F7</code>, MAC đích multicast <code>01:80:C2:00:00:0E</code>. Không cần IP. Địa chỉ này thuộc dải switch không chuyển tiếp: gPTP đi từng chặng một (link-by-link), mỗi switch trên đường là một "time-aware bridge" tự đo và tự cộng thời gian lưu lại của gói.</li>
+    <li>Một node là <b>Grandmaster</b> (đồng hồ gốc). Các node khác là slave, đồng bộ theo nó.</li>
+    <li>Bắt buộc <b>timestamp phần cứng</b>: thời điểm gói đi qua MAC/PHY phải được chụp bằng phần cứng. Timestamp bằng phần mềm có sai số cỡ chục µs, phần cứng cỡ chục ns.</li>
+  </ul>
+
+  <!-- ============ 7 ============ -->
+  <h2 id="gptp-msg">7. Thông điệp gPTP</h2>
+  <table>
+    <tr><th>messageType</th><th>Tên</th><th>Loại</th><th>Độ dài (byte)</th><th>Mang gì</th></tr>
+    <tr><td class="mono">0x0</td><td>Sync</td><td>event</td><td>44</td><td>Grandmaster gửi định kỳ (mặc định 125 ms). Thời điểm gửi được chụp bằng phần cứng.</td></tr>
+    <tr><td class="mono">0x8</td><td>Follow_Up</td><td>general</td><td>76</td><td><code>preciseOriginTimestamp</code>: thời điểm Sync thực sự rời đi, cộng TLV có rate ratio tích lũy.</td></tr>
+    <tr><td class="mono">0x2</td><td>Pdelay_Req</td><td>event</td><td>54</td><td>Hai node kề nhau đo trễ dây (mặc định 1 s một lần).</td></tr>
+    <tr><td class="mono">0x3</td><td>Pdelay_Resp</td><td>event</td><td>54</td><td><code>requestReceiptTimestamp</code> = t2.</td></tr>
+    <tr><td class="mono">0xA</td><td>Pdelay_Resp_Follow_Up</td><td>general</td><td>54</td><td><code>responseOriginTimestamp</code> = t3.</td></tr>
+    <tr><td class="mono">0xB</td><td>Announce</td><td>general</td><td>thay đổi</td><td>Chất lượng đồng hồ, dùng cho BMCA (chọn Grandmaster tự động).</td></tr>
+  </table>
+  <p><b>Event</b> message là loại cần timestamp phần cứng khi gửi và nhận. <b>Two-step</b>: phần cứng chỉ chụp được thời điểm gửi <i>sau khi</i> gói đã đi, nên giá trị đó được gửi trong một gói thứ hai (Follow_Up, Pdelay_Resp_Follow_Up). gPTP luôn dùng two-step trên mạng ô tô.</p>
+  <div class="card note tight"><b>BMCA và AUTOSAR.</b> Trong IEEE 802.1AS, các node tự chọn Grandmaster bằng thuật toán BMCA dựa trên Announce. Trong xe, Grandmaster thường được <b>cấu hình tĩnh</b>, và EthTSyn của AUTOSAR theo cách này: vai trò master/slave của mỗi cổng do cấu hình quyết định, nên thường không cần BMCA hay Announce. Kiểm lại trong đặc tả của OEM.</div>
+
+  <div class="demo">
+    <div class="demo-title">Bộ giải mã frame gPTP (bấm vào từng byte)</div>
+    <div class="controls">
+      <label>Thông điệp <select id="fr-type">
+        <option value="sync">Sync</option><option value="fup">Follow_Up</option>
+        <option value="preq">Pdelay_Req</option><option value="presp">Pdelay_Resp</option><option value="pfup">Pdelay_Resp_Follow_Up</option>
+      </select></label>
+      <label>sequenceId <input class="mono" id="fr-seq" value="1234" size="6"></label>
+      <label>Timestamp (s) <input class="mono" id="fr-sec" value="1700000000" size="11"></label>
+      <label>(ns) <input class="mono" id="fr-ns" value="123456789" size="10"></label>
+    </div>
+    <div class="bytes" id="fr-bytes"></div>
+    <div class="legend">
+      <span><i class="f-eth"></i>Ethernet header</span><span><i class="f-hdr"></i>PTP header (34 byte)</span><span><i class="f-ts"></i>Timestamp (6 byte giây + 4 byte ns)</span><span><i class="f-pid"></i>Port identity</span><span><i class="f-tlv"></i>TLV</span><span><i class="f-rsv"></i>Dành riêng / 0</span>
+    </div>
+    <div class="caption" id="fr-info">Bấm vào một byte để xem nó thuộc trường nào.</div>
+    <div style="overflow-x:auto"><table id="fr-table"><thead><tr><th>Offset</th><th>Trường</th><th>Giá trị</th><th>Ý nghĩa</th></tr></thead><tbody></tbody></table></div>
+  </div>
+  <div class="card warn tight">Giá trị của <code>flags</code>, <code>controlField</code> và <code>logMessageInterval</code> trong bộ giải mã là giá trị điển hình theo 802.1AS-2011 (bản 2020 coi <code>controlField</code> là trường cũ). <code>clockIdentity</code> ở đây được tạo từ MAC <code>00:80:E1:00:00:00</code> của board bằng cách chèn <code>FF:FE</code> vào giữa, cách làm phổ biến. Frame thật trên dây còn được đệm tới 60 byte và có 4 byte FCS.</div>
+
+  <!-- ============ 8 ============ -->
+  <h2 id="pdelay">8. Đo trễ đường truyền và offset</h2>
+  <p>Hai bước, chạy song song và độc lập:</p>
+  <ol>
+    <li><b>Pdelay</b>: mỗi node đo trễ dây tới hàng xóm của nó bằng 4 timestamp t1..t4.</li>
+    <li><b>Sync + Follow_Up</b>: master báo "Sync này rời tôi lúc <i>T</i>". Slave biết Sync tới lúc nào theo đồng hồ của mình, biết trễ dây, nên tính được mình lệch bao nhiêu.</li>
+  </ol>
+<pre><code>Pdelay:   meanLinkDelay = ( r·(t4 − t1) − (t3 − t2) ) / 2         r = neighborRateRatio
+          t1, t4: dong ho cua ben hoi (requester)    t2, t3: dong ho cua ben tra loi (responder)
+
+Sync:     gio master luc Sync toi slave  =  preciseOriginTimestamp + correctionField + meanLinkDelay
+          offset  =  t_nhan_Sync (dong ho slave)  −  gio master o tren</code></pre>
+  <p><b>Rate ratio</b> <code>r</code> là tỉ số tần số đồng hồ hai bên. (t4 − t1) đo bằng đồng hồ requester, còn (t3 − t2) đo bằng đồng hồ responder, phải quy về một thước trước khi trừ. gPTP ước lượng <code>r</code> từ các cặp (t3, t4) liên tiếp: <code>r = (t3[n] − t3[0]) / (t4[n] − t4[0])</code>.</p>
+  <div class="demo" id="pd">
+    <div class="demo-title">Pdelay và Sync/Follow_Up từng bước</div>
+    <div class="controls">
+      <label>Trễ dây d <input type="range" id="pd-d" min="20" max="2000" step="10" value="500"><span class="mono" id="pd-dv"></span></label>
+      <label>Bất đối xứng <input type="range" id="pd-a" min="0" max="400" step="10" value="0"><span class="mono" id="pd-av"></span></label>
+      <label>Slave lệch <input type="range" id="pd-o" min="-500" max="500" step="10" value="120"><span class="mono" id="pd-ov"></span></label>
+      <label>Slave trôi <input type="range" id="pd-r" min="-100" max="100" step="5" value="40"><span class="mono" id="pd-rv"></span></label>
+      <label>Thời gian trả lời <input type="range" id="pd-t" min="0" max="10000" step="100" value="5000"><span class="mono" id="pd-tv"></span></label>
+      <label><input type="checkbox" id="pd-rr" checked> dùng rate ratio</label>
+    </div>
+    <div class="controls">
+      <button id="pd-reset">↺ Đầu</button><button id="pd-next">Bước tiếp ›</button><button class="primary" id="pd-play">▶ Chạy hết</button>
+    </div>
+    <div class="svg-scroll"><svg id="pd-svg" viewBox="0 0 760 410" style="min-width:680px;width:100%"></svg></div>
+    <div class="nums" id="pd-nums"></div>
+    <div class="formula" id="pd-formula"></div>
+    <div class="caption" id="pd-cap">Bấm <b>Bước tiếp</b>. Hình không theo tỉ lệ: trễ dây thật chỉ vài trăm ns.</div>
+  </div>
+  <div class="grid2">
+    <div class="card tight warn"><b>Bất đối xứng không đo được.</b> Công thức giả định trễ chiều đi bằng chiều về. Nếu chiều đi dài hơn chiều về một lượng <i>a</i>, offset tính ra sai đúng <i>a</i>/2, và không có cách nào phát hiện từ các timestamp. Phải hiệu chỉnh bằng cấu hình (ví dụ bù độ trễ riêng của PHY theo datasheet).</div>
+    <div class="card tight note"><b>Vì sao cần rate ratio.</b> Thử tắt ô "dùng rate ratio" với thời gian trả lời 10 ms và trôi 100 ppm: trễ dây tính sai cỡ 0.5 µs, lớn hơn chính trễ dây. 802.1AS cho phép responder trả lời chậm tới 10 ms, nên rate ratio là bắt buộc.</div>
+  </div>
+
+  <!-- ============ 9 ============ -->
+  <h2 id="servo">9. Chỉnh đồng hồ: nhảy hay chỉnh tốc độ</h2>
+  <p>Biết offset rồi, slave có hai cách sửa đồng hồ:</p>
+  <ul>
+    <li><b>Nhảy (step, coarse correction)</b>: cộng/trừ thẳng offset vào đồng hồ. Nhanh, nhưng thời gian bị nhảy cóc (có thể chạy lùi), và sau đó đồng hồ lại trôi tiếp vì tần số vẫn sai.</li>
+    <li><b>Chỉnh tốc độ (fine correction)</b>: cho đồng hồ chạy nhanh hơn hoặc chậm hơn một chút cho tới khi offset về 0, và giữ luôn tần số đã bù. Thời gian liên tục, không nhảy. Thường dùng bộ điều khiển PI: phần P kéo offset về 0, phần I học ra độ trôi của thạch anh.</li>
+  </ul>
+  <p>Hệ thống thực tế dùng cả hai: nhảy một lần lúc mới khởi động (lệch hàng giây), sau đó chỉ chỉnh tốc độ.</p>
+  <div class="demo">
+    <div class="demo-title">Mô phỏng bộ chỉnh đồng hồ của slave (Sync mỗi 125 ms, 20 giây)</div>
+    <div class="controls">
+      <label>Cách chỉnh <select id="sv-mode"><option value="none">Không chỉnh</option><option value="step">Chỉ nhảy mỗi lần Sync</option><option value="pi" selected>Nhảy 1 lần + chỉnh tốc độ (PI)</option></select></label>
+      <label>Trôi thạch anh <input type="range" id="sv-drift" min="-100" max="100" step="5" value="50"><span class="mono" id="sv-driftv"></span></label>
+      <label>Lệch ban đầu <input type="range" id="sv-off" min="-2000" max="2000" step="50" value="800"><span class="mono" id="sv-offv"></span></label>
+      <label>Timestamp <select id="sv-noise"><option value="20">phần cứng (±20 ns)</option><option value="20000">phần mềm (±20 µs)</option></select></label>
+      <label>Kp <input type="range" id="sv-kp" min="0.02" max="1" step="0.02" value="0.3"><span class="mono" id="sv-kpv"></span></label>
+      <label>Ki <input type="range" id="sv-ki" min="0" max="0.5" step="0.01" value="0.05"><span class="mono" id="sv-kiv"></span></label>
+      <button class="primary" id="sv-run">▶ Chạy</button>
+    </div>
+    <canvas id="sv-cv" height="300"></canvas>
+    <div class="caption" id="sv-cap">Bấm <b>Chạy</b>.</div>
+  </div>
+
+  <!-- ============ 10 ============ -->
+  <h2 id="ptp-hw">10. Đồng hồ PTP của STM32F407</h2>
+  <p>MAC của STM32F407 có sẵn một khối IEEE 1588: một đồng hồ 64 bit (32 bit giây + 31 bit phần dưới giây) chạy bằng <b>HCLK</b>, chụp timestamp của frame gửi/nhận, và so sánh với một thời điểm đích (target time). Các thanh ghi (tên theo <code>stm32f407xx.h</code>):</p>
+  <table>
+    <tr><th>Thanh ghi</th><th>Vai trò</th></tr>
+    <tr><td><code>PTPTSCR</code></td><td>Điều khiển: <code>TSE</code> (bit 0) bật, <code>TSFCU</code> (1) fine/coarse, <code>TSSTI</code> (2) khởi tạo, <code>TSSTU</code> (3) cộng/trừ thời gian, <code>TSITE</code> (4) ngắt target time, <code>TSARU</code> (5) nạp addend, <code>TSSARFE</code> (8) chụp mọi frame nhận, <code>TSSSR</code> (9) phần dưới giây đếm theo ns, <code>TSPTPPSV2E</code> (10) PTP v2, <code>TSSPTPOEFE</code> (11) PTP trên Ethernet, <code>TSSIPV4FE</code>/<code>TSSIPV6FE</code> (13/12) PTP trên UDP, <code>TSSEME</code> (14), <code>TSSMRME</code> (15), <code>TSCNT</code> [17:16] chọn loại thông điệp được chụp.</td></tr>
+    <tr><td><code>PTPSSIR</code></td><td>Lượng cộng vào phần dưới giây mỗi lần cập nhật (8 bit).</td></tr>
+    <tr><td><code>PTPTSHR</code> / <code>PTPTSLR</code></td><td>Đọc thời gian hiện tại: giây / phần dưới giây (bit 31 là dấu).</td></tr>
+    <tr><td><code>PTPTSHUR</code> / <code>PTPTSLUR</code></td><td>Giá trị để khởi tạo (TSSTI) hoặc cộng/trừ (TSSTU, bit 31 của TSLUR là dấu).</td></tr>
+    <tr><td><code>PTPTSAR</code></td><td><b>Addend</b> cho fine update.</td></tr>
+    <tr><td><code>PTPTTHR</code> / <code>PTPTTLR</code></td><td>Target time: tới thời điểm này thì đặt cờ <code>TSTTR</code> trong <code>PTPTSSR</code> (và ngắt nếu bật).</td></tr>
+    <tr><td><code>PTPTSSR</code></td><td>Trạng thái: <code>TSSO</code> tràn giây, <code>TSTTR</code> tới target time.</td></tr>
+  </table>
+  <h3>Fine update và addend</h3>
+  <p>Mỗi chu kỳ HCLK, phần cứng cộng <code>PTPTSAR</code> vào một accumulator 32 bit. Mỗi lần accumulator <b>tràn</b>, phần dưới giây tăng thêm <code>PTPSSIR</code>. Vậy:</p>
+<pre><code>tan so tran       f_upd  = HCLK × addend / 2^32
+dong ho tang      f_upd × SSIR  (ns moi giay)  -&gt; muon dung 1e9 ns/s:  f_upd = 1e9 / SSIR
+
+Bai nay: SSIR = 20 ns  -&gt;  f_upd = 50 MHz
+         addend = 2^32 × 50 MHz / 168 MHz = 1 278 264 076 = 0x4C30C30C
+Chinh +x ppb:  addend_moi = addend × (1 + x / 1e9)     (1 don vi addend ~ 0.78 ppb)</code></pre>
+  <div class="demo">
+    <div class="demo-title">Máy tính addend và accumulator</div>
+    <div class="controls">
+      <label>HCLK (MHz) <input class="mono" id="ad-hclk" value="168" size="5"></label>
+      <label>SSIR (ns) <input class="mono" id="ad-ssir" value="20" size="4"></label>
+      <label>Chỉnh (ppm) <input class="mono" id="ad-ppm" value="0" size="6"></label>
+    </div>
+    <div class="stats" id="ad-out"></div>
+    <div class="controls" style="margin-top:12px">
+      <button id="ad-1">+1 chu kỳ HCLK</button><button id="ad-10">+10 chu kỳ</button><button id="ad-168">+168 chu kỳ (1 µs)</button><button id="ad-r">↺</button>
+    </div>
+    <div class="accbar" id="ad-bar"><div></div><span></span></div>
+    <div class="stats" id="ad-cnt"></div>
+    <div class="caption" id="ad-cap">Mỗi chu kỳ HCLK, accumulator cộng thêm addend. Tràn qua 2<sup>32</sup> thì phần dưới giây tăng SSIR ns. Addend lớn hơn một chút thì tràn thường xuyên hơn một chút: đồng hồ chạy nhanh hơn.</div>
+  </div>
+  <div class="card note"><b>Coarse correction.</b> Ngoài chỉnh tốc độ, có hai cách nhảy thời gian: ghi giá trị tuyệt đối vào <code>PTPTSHUR</code>/<code>PTPTSLUR</code> rồi đặt <code>TSSTI</code> (khởi tạo lại), hoặc ghi một lượng có dấu rồi đặt <code>TSSTU</code> (cộng/trừ chính xác). Code của bài dùng cách thứ nhất cho đơn giản (đọc, cộng offset, ghi lại), nên mất vài µs giữa lúc đọc và lúc ghi.</div>
+
+  <h3>Code trên board</h3>
+<pre><code>static void Ptp_Init(void)          <span style="color:#7f8ea8">/* l16_nmtsyn.c, theo trinh tu trong RM0090 */</span>
+{
+  __HAL_RCC_ETHMACPTP_CLK_ENABLE();
+  ETH-&gt;MACIMR  |= ETH_MACIMR_TSTIM;                       <span style="color:#7f8ea8">/* che ngat timestamp trigger */</span>
+  ETH-&gt;PTPTSCR |= ETH_PTPTSCR_TSE | ETH_PTPTSCR_TSSSR;    <span style="color:#7f8ea8">/* bat, phan duoi giay tinh bang ns */</span>
+  ETH-&gt;PTPSSIR  = 20;
+  l16_ptp_addend_base = (uint32_t)((50000000ULL &lt;&lt; 32) / HAL_RCC_GetHCLKFreq());
+  ETH-&gt;PTPTSAR  = l16_ptp_addend_base;
+  ETH-&gt;PTPTSCR |= ETH_PTPTSCR_TSARU;  <span style="color:#7f8ea8">/* cho bit tu xoa */</span>
+  ETH-&gt;PTPTSCR |= ETH_PTPTSCR_TSFCU;                      <span style="color:#7f8ea8">/* fine update */</span>
+  ETH-&gt;PTPTSHUR = 0;  ETH-&gt;PTPTSLUR = 0;
+  ETH-&gt;PTPTSCR |= ETH_PTPTSCR_TSSTI;  <span style="color:#7f8ea8">/* cho bit tu xoa */</span>
+}</code></pre>
+  <p>Để kiểm tra tốc độ, code so thời gian PTP với bộ đếm chu kỳ CPU <code>DWT-&gt;CYCCNT</code> mỗi giây và ghi kết quả vào <code>l16_rate_meas_ppb</code>. Cả hai chạy từ cùng một thạch anh, nên phép đo này chỉ thấy phần chênh do addend tạo ra (đúng cái cần kiểm). Muốn thấy độ trôi thật của thạch anh, phải so với một đồng hồ khác: đó là việc của tool <code>lesson16_timesync.py</code> ở bài tập 16.6.</p>
+
+  <h3>Timestamp của frame: dự án này làm được tới đâu</h3>
+  <div class="grid2">
+    <div class="card tight ok"><b>Nhận (Rx): có.</b> HAL của dự án bật <b>enhanced descriptor</b> (<code>EnhancedDescriptorFormat = ENABLE</code> trong <code>ETH_MACDMAConfig()</code>, bit <code>EDE</code> của <code>DMABMR</code>), và <code>ETH_DMADescTypeDef</code> có đủ 8 word. Khi PTP bật, MAC ghi timestamp của frame nhận vào DESC6 (ns) / DESC7 (giây). <code>HAL_ETH_ReadData()</code> luôn chép hai word này vào <code>heth.RxDescList.TimeStamp</code>, kể cả khi không định nghĩa <code>HAL_ETH_USE_PTP</code>. Code của bài đọc nó trong callback UDP (bật bằng <code>l16_cmd = 13</code>).</div>
+    <div class="card tight warn"><b>Gửi (Tx): chưa.</b> MAC chỉ chụp timestamp gửi khi descriptor Tx có bit <code>TTSE</code>. HAL chỉ đặt bit này trong các hàm PTP, mà các hàm đó chỉ được biên dịch khi định nghĩa <code>HAL_ETH_USE_PTP</code> (dự án không định nghĩa). Vì vậy t3 của board là timestamp <b>phần mềm</b>, đọc ngay trước <code>udp_sendto()</code>.</div>
+  </div>
+  <div class="card warn"><b>gPTP đầy đủ nằm ngoài phạm vi cấu hình hiện tại.</b> Muốn chạy gPTP thật cần thêm:
+    <ol style="margin:6px 0 0">
+      <li>Định nghĩa <code>HAL_ETH_USE_PTP</code> trong <code>stm32f4xx_hal_conf.h</code> để có <code>HAL_ETH_PTP_InsertTxTimestamp()</code>, <code>HAL_ETH_PTP_GetTxTimestamp()</code> và callback <code>HAL_ETH_TxPtpCallback()</code> (hoặc tự đặt TTSE và đọc DESC6/DESC7 của descriptor Tx).</li>
+      <li>Cấu hình <code>PTPTSCR</code> cho PTP v2 trên Ethernet (<code>TSPTPPSV2E</code>, <code>TSSPTPOEFE</code>) và chọn đúng các thông điệp event được chụp bằng <code>TSSEME</code>/<code>TSSMRME</code>/<code>TSCNT</code> (bảng trong RM0090; với Pdelay thường phải chọn kiểu nút peer-to-peer).</li>
+      <li>Cho bộ lọc MAC nhận multicast <code>01:80:C2:00:00:0E</code> (bài 4).</li>
+      <li>Tách frame EtherType <code>0x88F7</code> ra khỏi lwIP (hook <code>gnetif.input</code>) và gửi frame Layer 2 thô qua <code>netif-&gt;linkoutput</code>.</li>
+      <li>Viết máy trạng thái Pdelay requester/responder, xử lý Sync/Follow_Up, và bộ chỉnh PI.</li>
+      <li>Một đối tác gPTP có timestamp phần cứng, ví dụ PC Linux với card mạng hỗ trợ PTP và <code>ptp4l</code> của linuxptp chạy cấu hình gPTP.</li>
+    </ol>
+  </div>
+  <div class="card note tight"><b>Xung PPS.</b> Khối PTP còn có chân xuất xung theo giây <code>ETH_PPS_OUT</code> (PB5 hoặc PG8, chức năng thay thế AF11) để đo bằng dao động ký. Header <code>stm32f407xx.h</code> không định nghĩa thanh ghi chỉnh tần số PPS; theo RM0090 xung mặc định là 1 Hz. Code của bài không cấu hình chân này.</div>
+
+  <!-- ============ 11 ============ -->
+  <h2 id="tsyn-autosar">11. Liên hệ AUTOSAR: EthTSyn, StbM, EthIf</h2>
+<pre><code>SWC  --StbM_GetCurrentTime(timeBaseId, ...)--&gt;  <b>StbM</b>  (Synchronized Time-Base Manager)
+                                                   ^  slave: StbM_BusSetGlobalTime()
+<b>EthTSyn</b>  (gPTP: Sync/Follow_Up, Pdelay, tinh offset, rate) ----+
+   |  EthIf_GetCurrentTime / EthIf_EnableEgressTimeStamp
+   |  EthIf_GetEgressTimeStamp / EthIf_GetIngressTimeStamp / EthIf_SetCorrectionTime
+<b>EthIf</b>  --&gt;  <b>Eth Driver</b>: Eth_GetCurrentTime, Eth_EnableEgressTimeStamp, Eth_GetEgressTimeStamp,
+                         Eth_GetIngressTimeStamp, Eth_SetCorrectionTime, Eth_SetGlobalTime
+                  --&gt;  thanh ghi PTPTSHR/PTPTSLR, PTPTSAR, DESC6/DESC7</code></pre>
+  <table>
+    <tr><th>Module / API</th><th>Vai trò</th><th>Tương ứng trong bài</th></tr>
+    <tr><td><b>EthTSyn</b></td><td>Cài đặt gPTP: gửi/nhận Sync, Follow_Up, Pdelay; tính trễ dây, offset, rate ratio; vai trò Time Master / Time Slave cấu hình tĩnh. Có thể thêm các sub-TLV riêng của AUTOSAR trong Follow_Up (trạng thái, dữ liệu người dùng, bảo vệ CRC).</td><td>Không có (ngoài phạm vi)</td></tr>
+    <tr><td><b>StbM</b></td><td>Giữ các time base cho ứng dụng; nhận thời gian toàn cục từ bus (<code>StbM_BusSetGlobalTime</code>), cung cấp <code>StbM_GetCurrentTime</code>, có thể chỉnh rate/offset.</td><td>biến <code>l16_ptp_sec</code>, <code>l16_ptp_ns</code></td></tr>
+    <tr><td><code>Eth_GetCurrentTime</code></td><td>Đọc đồng hồ phần cứng của controller</td><td><code>Ptp_NowNs()</code></td></tr>
+    <tr><td><code>Eth_EnableEgressTimeStamp</code> / <code>Eth_GetEgressTimeStamp</code></td><td>Yêu cầu chụp timestamp cho một buffer gửi / đọc lại sau khi gửi</td><td>Chưa có (cần TTSE, xem mục 10)</td></tr>
+    <tr><td><code>Eth_GetIngressTimeStamp</code></td><td>Lấy timestamp của frame đang nhận (gọi trong lúc xử lý RxIndication)</td><td>đọc <code>heth.RxDescList.TimeStamp</code> trong <code>Ts_Recv()</code></td></tr>
+    <tr><td><code>Eth_SetCorrectionTime</code></td><td>Chỉnh đồng hồ phần cứng theo offset và rate ratio</td><td><code>Ptp_StepNs()</code> + <code>Ptp_SetPpb()</code></td></tr>
+    <tr><td><code>Eth_SetGlobalTime</code></td><td>Ghi thời gian tuyệt đối (thường ở Time Master)</td><td><code>Ptp_SetTimeNs()</code></td></tr>
+  </table>
+  <div class="card warn tight">Tên và tham số các API timestamp trên đây theo các bản AUTOSAR 4.x (kiểu <code>Eth_TimeStampType</code> gồm <code>nanoseconds</code>, <code>seconds</code>, <code>secondsHi</code>, và <code>Eth_TimeStampQualType</code> báo timestamp hợp lệ hay không). Các bản mới hơn đã đổi một phần cơ chế lấy timestamp gửi. Khi làm dự án, kiểm theo đúng bản SWS đang dùng.</div>
+
+  <!-- ============ 12 ============ -->
+  <h2 id="bai-tap">12. Bài tập trên mạch</h2>
+  <p>Đánh dấu các mục khi làm xong. Tiến độ được lưu trong trình duyệt và hiện trên trang lộ trình.</p>
+  <div class="card note tight">Đặt <code>LESSON_ID 16</code> trong <code>App/lesson_select.h</code>. Code nằm ở <code>App/Lessons/L16_NmTsyn/l16_nmtsyn.c</code>. Ra lệnh bằng <code>l16_cmd</code>. Tool PC: <code>tools/lesson16_udpnm_node.py</code> (node NM thứ hai, cổng UDP 30016) và <code>tools/lesson16_timesync.py</code> (đo thời gian, cổng UDP 30017). Nếu PC không nhận được gói của board, cho phép <code>python.exe</code> qua Windows Firewall trên mạng Private.</div>
+
+  <div class="card exercise">
+    <h3 data-num="16.1">Một node thức dậy rồi ngủ</h3>
+    <p>Thêm vào Live Expressions: <code>l16_nm_state</code>, <code>l16_t_timeout</code>, <code>l16_t_repeat</code>, <code>l16_t_wait</code>, <code>l16_nm_tx</code>. Ghi <code>l16_cmd = 1</code> (NetworkRequest), chờ 10 giây, rồi ghi <code>l16_cmd = 2</code> (NetworkRelease).</p>
+    <label class="check"><input type="checkbox" id="e161a"><span>Sau lệnh 1: trạng thái 1 → 5 (Repeat Message), 3 giây sau → 4 (Normal Operation); <code>l16_nm_tx</code> tăng 1 mỗi giây</span></label>
+    <label class="check"><input type="checkbox" id="e161b"><span>Sau lệnh 2: 4 → 3 (Ready Sleep, <code>l16_nm_tx</code> đứng yên) → 2–3 giây sau 2 (Prepare Bus-Sleep, NM-Timeout tính từ PDU cuối board gửi) → 2 giây sau 1 (Bus-Sleep)</span></label>
+    <details><summary>Câu hỏi: vì sao ở Ready Sleep, <code>l16_t_timeout</code> không bị nạp lại dù board chính là node vừa gửi PDU cuối?</summary><p>Ở Ready Sleep board không gửi nữa, và không có node nào khác gửi. Không có PDU gửi hay nhận thì không ai khởi động lại NM-Timeout. Đó chính là cách node biết "không còn ai cần mạng".</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="16.2">Hai node: PC giữ mạng thức</h3>
+    <p>Chạy <code>python tools/lesson16_udpnm_node.py</code>. Board đang ở Bus-Sleep. Bấm <code>r</code> trên PC.</p>
+    <label class="check"><input type="checkbox" id="e162a"><span>Board: <code>l16_start_ind</code> tăng, trạng thái 1 → 5 → 3. Board ở <b>Ready Sleep</b> mãi (không tự đòi mạng) và <code>l16_t_timeout</code> cứ về lại 3000 mỗi khi PDU của PC tới</span></label>
+    <label class="check"><input type="checkbox" id="e162b"><span>Tool PC in được PDU của board lúc board ở Repeat Message (NID 0x10, CBV 0x00, user data state=REPEAT_MESSAGE)</span></label>
+    <label class="check"><input type="checkbox" id="e162c"><span>Ghi <code>l16_cmd = 1</code> cho board, rồi bấm <code>l</code> trên PC: cụm vẫn thức vì board còn cần. Ghi <code>l16_cmd = 2</code>: khoảng 3 + 2 giây sau, <b>cả hai</b> cùng về Bus-Sleep</span></label>
+    <details><summary>Thử thêm: ghi <code>l16_auto_passive = 0</code> rồi lặp lại</summary><p>Board vẫn đếm <code>l16_start_ind</code> nhưng ở nguyên Bus-Sleep. Đó là hành vi đúng của UdpNm: nó chỉ báo <code>Nm_NetworkStartIndication</code>, còn việc thức dậy do ComM quyết định bằng <code>Nm_PassiveStartUp()</code> hoặc <code>Nm_NetworkRequest()</code>.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="16.3">Repeat Message Request</h3>
+    <p>Board và PC đều ở Normal Operation hoặc Ready Sleep. Bấm <code>m</code> trên PC.</p>
+    <label class="check"><input type="checkbox" id="e163a"><span>Tool in <code>CBV=0x01</code> trong PDU của PC; board chuyển sang 5 (Repeat Message), gửi PDU 3 giây rồi quay về trạng thái phù hợp</span></label>
+    <label class="check"><input type="checkbox" id="e163b"><span>Ngược lại: ghi <code>l16_cmd = 4</code> trên board, thấy PC báo "NID 0x10 đặt Repeat Message Request"</span></label>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="16.4">Đồng hồ PTP đang chạy</h3>
+    <p>Xem <code>l16_ptp_ok</code>, <code>l16_ptp_sec</code>, <code>l16_ptp_ns</code>, <code>l16_ptp_addend_base</code> (dạng Hex), <code>l16_ptp_tscr</code>, <code>l16_rate_meas_ppb</code>.</p>
+    <label class="check"><input type="checkbox" id="e164a"><span><code>l16_ptp_ok = 1</code>, <code>l16_ptp_sec</code> tăng 1 mỗi giây, <code>l16_ptp_addend_base = 0x4C30C30C</code></span></label>
+    <label class="check"><input type="checkbox" id="e164b"><span>Sau 10 giây <code>l16_rate_meas_ppb</code> gần 0 (vài chục ppb trở xuống). Giải thích vì sao không phải là độ trôi của thạch anh</span></label>
+    <details><summary>Đáp án</summary><p>Đồng hồ PTP và <code>DWT-&gt;CYCCNT</code> cùng chạy từ HCLK, tức cùng một thạch anh 8 MHz. Thạch anh sai bao nhiêu thì cả hai cùng sai bấy nhiêu, tỉ số giữa chúng chỉ phụ thuộc addend. Lưu ý: nếu dừng CPU bằng breakpoint, CYCCNT dừng còn đồng hồ PTP vẫn chạy, kết quả sẽ sai; ghi <code>l16_cmd = 15</code> để đo lại.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="16.5">Fine correction: tự tính addend</h3>
+    <p>Hàm <code>L16_AddendForPpb()</code> đang là <code>TODO</code>: nó trả về addend gốc nên lệnh chỉnh tốc độ không có tác dụng. Thử trước: ghi <code>l16_ppb_set = 50000</code> (50 ppm), <code>l16_cmd = 11</code>, chờ 10 giây và xem <code>l16_rate_meas_ppb</code>. Sau đó viết hàm, build, nạp lại và thử lại.</p>
+    <label class="check"><input type="checkbox" id="e165a"><span>Trước khi sửa: <code>l16_ptp_addend</code> không đổi, <code>l16_rate_meas_ppb</code> vẫn quanh 0</span></label>
+    <label class="check"><input type="checkbox" id="e165b"><span>Sau khi sửa: <code>l16_ptp_addend = 1278327989</code>, <code>l16_rate_meas_ppb</code> tiến về khoảng 50000; thử cả <code>-20000</code></span></label>
+    <details><summary>Lời giải (chỉ mở khi đã tự thử)</summary>
+<pre><code>static uint32_t L16_AddendForPpb(uint32_t base, int32_t ppb)
+{
+  int64_t delta = ((int64_t)base * (int64_t)ppb) / 1000000000LL;
+  return (uint32_t)((int64_t)base + delta);
+}</code></pre>
+      <p>Tích <code>base × ppb</code> lớn tới 1.28e9 × 5e5 ≈ 6.4e14, vượt 32 bit nên phải ép sang <code>int64_t</code> trước khi nhân. Một đơn vị addend ứng với 1e9 / 1 278 264 076 ≈ 0.78 ppb, nên độ phân giải chỉnh tốc độ dưới 1 ppb. Với +50 ppm: 1 278 264 076 + 63 913 = 1 278 327 989.</p>
+    </details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="16.6">Đo offset và trễ với PC, rồi đồng bộ</h3>
+    <p>Chạy <code>python tools/lesson16_timesync.py</code>. Tool in t1..t4, trễ và offset. Sau đó ghi <code>l16_cmd = 13</code> (timestamp phần cứng cho frame nhận) và chạy lại, xem cột <code>hw</code> và biến <code>l16_ts_lat_ns</code>. Cuối cùng chạy <code>--step</code>, rồi <code>--servo</code> (cần làm xong 16.5).</p>
+    <label class="check"><input type="checkbox" id="e166a"><span>Offset ban đầu cỡ 1.7e9 giây (board bắt đầu từ 0, PC theo giờ Unix). Sau <code>--step</code> còn vài chục đến vài trăm µs</span></label>
+    <label class="check"><input type="checkbox" id="e166b"><span>Khi <code>l16_hw_rxts = 1</code>: <code>l16_ts_lat_ns</code> cho biết từ lúc frame vào MAC tới lúc code chạy mất bao lâu. Ghi lại giá trị</span></label>
+    <label class="check"><input type="checkbox" id="e166c"><span>Chế độ <code>--servo</code>: cột "trôi" cho thấy thạch anh board lệch so với PC bao nhiêu ppb; sau vài chục giây "tốc độ đặt" ổn định và offset dao động quanh 0</span></label>
+    <details><summary>Vì sao offset vẫn dao động hàng chục µs dù board có timestamp phần cứng?</summary><p>Chỉ t2 là phần cứng. t3 của board là phần mềm, và quan trọng hơn, t1/t4 lấy bằng phần mềm trên Windows: đi qua driver card mạng, ngắt, lập lịch của hệ điều hành. Mỗi lớp thêm vài µs tới vài trăm µs dao động. Tool lấy mẫu có thời gian khứ hồi nhỏ nhất trong 8 lần để giảm nhiễu, nhưng không loại hết được. Đây là lý do gPTP đòi timestamp phần cứng ở <b>cả hai đầu</b>.</p></details>
+  </div>
+
+  <div class="card exercise">
+    <h3 data-num="16.7">Tính tay trễ đường truyền</h3>
+    <p>Một lần Pdelay cho: t1 = 10.000 000 000 s, t2 = 25.000 120 300 s, t3 = 25.000 130 300 s, t4 = 10.000 010 600 s. Coi rate ratio r = 1. Tính meanLinkDelay. Sau đó cho r = 1.000 05 (responder nhanh hơn 50 ppm), tính lại.</p>
+    <label class="check"><input type="checkbox" id="e167a"><span>Đã tính cả hai trường hợp và giải thích vì sao t2 "lớn hơn nhiều" t1 không quan trọng</span></label>
+    <details><summary>Lời giải</summary><p>r = 1: t4 − t1 = 10 600 ns, t3 − t2 = 10 000 ns, D = (10 600 − 10 000) / 2 = <b>300 ns</b>.<br>r = 1.000 05: r·(t4 − t1) = 10 600.53 ns, D = (10 600.53 − 10 000) / 2 ≈ <b>300.27 ns</b>. Thời gian đo ngắn nên rate ratio chỉ đổi 0.27 ns; nếu responder trả lời chậm 10 ms thì chênh lệch là 250 ns.<br>Công thức chỉ dùng <b>hiệu</b> của hai timestamp trên cùng một đồng hồ (t4 − t1 và t3 − t2), nên hai đồng hồ lệch nhau bao nhiêu giây cũng không ảnh hưởng tới trễ dây.</p></details>
+  </div>
+
+  <!-- ============ 13 ============ -->
+  <h2 id="trac-nghiem">13. Tự kiểm tra</h2>
+  <div class="card quiz" id="quiz"></div>
+
+  <footer>Bài trước: <a href="lesson15-doip.html">Bài 15 · DoIP (ISO 13400)</a> · Đây là bài cuối · <a href="index.html">Về lộ trình</a></footer>
+</main>
+</div>
+
+<script src="assets/common.js?v=3"></script>
+<script>
+const $ = s => document.querySelector(s);
+const SNAME = { 1: 'Bus-Sleep', 2: 'Prepare Bus-Sleep', 3: 'Ready Sleep', 4: 'Normal Operation', 5: 'Repeat Message' };
+const SCOL = { 1: '#6f7fa3', 2: '#ffb84d', 3: '#b48cff', 4: '#4cd69a', 5: '#4fb3ff' };
+const fmtN = (x, d = 0) => {
+  const s = Math.abs(x).toFixed(d).split('.');
+  s[0] = s[0].replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  return (x < 0 ? '−' : '') + s.join('.');
+};
+function fitCanvas(cv) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = cv.clientWidth || 600, h = +cv.getAttribute('height');
+  if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.height = h + 'px'; }
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { g, w, h };
+}
+
+/* =========================================================
+   2. Bo dung NM PDU
+   ========================================================= */
+(() => {
+  const BITS = [
+    ['RMR', 'Repeat Message Request', 'Yêu cầu mọi node vào Repeat Message (điểm danh).'],
+    ['PNSR', 'PN Shutdown Request', 'Bản mới: báo tắt đồng loạt các PNC. Bản cũ: dành riêng.'],
+    ['–', 'Dành riêng', 'Không dùng.'],
+    ['CSR', 'NM Coordinator Sleep Ready', 'Dùng khi một coordinator nối nhiều kênh NM và điều phối việc ngủ đồng bộ.'],
+    ['AW', 'Active Wakeup', 'Node này chính là node đánh thức mạng (gọi NetworkRequest từ Bus-Sleep).'],
+    ['PNL', 'PN Learning', 'Bản mới: chế độ học PNC.'],
+    ['PNI', 'Partial Network Information', 'User data có chứa vector yêu cầu PNC.'],
+    ['–', 'Dành riêng', 'Không dùng.'],
+  ];
+  let cbv = 0x10;
+  const box = $('#cbv-bits');
+  for (let b = 7; b >= 0; b--) {
+    const bt = document.createElement('button');
+    bt.dataset.bit = b;
+    if (BITS[b][0] === '–') bt.classList.add('rsv');
+    bt.innerHTML = `<b>${b}</b>${BITS[b][0]}`;
+    bt.title = BITS[b][1];
+    bt.onclick = () => { cbv ^= 1 << b; render(b); };
+    box.appendChild(bt);
+  }
+  function parseBytes(s) { return s.trim().split(/[\s,]+/).filter(Boolean).map(x => parseInt(x, 16) & 0xFF).slice(0, 6); }
+  function render(lastBit) {
+    const nid = (parseInt($('#cbv-nid').value, 16) || 0) & 0xFF;
+    const ud = parseBytes($('#cbv-ud').value); while (ud.length < 6) ud.push(0);
+    box.querySelectorAll('button').forEach(bt => bt.classList.toggle('on', !!(cbv >> +bt.dataset.bit & 1)));
+    const st = SNAME[ud[0]];
+    $('#cbv-pdu').innerHTML =
+      `<span class="nid">${hex(nid, 2)}<small>NID</small></span><span class="cbv">${hex(cbv, 2)}<small>CBV</small></span>` +
+      ud.map((v, i) => `<span class="ud">${hex(v, 2)}<small>byte ${i + 2}</small></span>`).join('');
+    const on = BITS.map((x, i) => (cbv >> i & 1) ? `bit ${i} ${x[1]}` : null).filter(Boolean);
+    let txt = `Node <b>${hex(nid, 2)}</b> gửi PDU 8 byte. CBV = ${hex(cbv, 2)}: ${on.length ? on.join(', ') : 'không bit nào bật (PDU "tôi vẫn cần mạng" bình thường)'}.`;
+    if (lastBit !== undefined) txt += `<br>Bit ${lastBit} – <b>${BITS[lastBit][1]}</b>: ${BITS[lastBit][2]}`;
+    txt += `<br>Nếu theo quy ước của bài: byte 2 = ${ud[0]} (${st || 'không phải mã trạng thái'}), byte 3 = ${ud[1]} (${ud[1] ? 'đang request' : 'không request'}). Trên dây: Ethernet 14 + IPv4 20 + UDP 8 + NM PDU 8 = 50 byte, được đệm tới 60 byte + 4 byte FCS.`;
+    $('#cbv-cap').innerHTML = txt;
+  }
+  $('#cbv-nid').oninput = () => render(); $('#cbv-ud').oninput = () => render();
+  document.querySelectorAll('[data-cbvp]').forEach(b => b.onclick = () => {
+    const [n, c, u] = b.dataset.cbvp.split('|');
+    $('#cbv-nid').value = n; cbv = parseInt(c, 16); $('#cbv-ud').value = u; render();
+  });
+  render();
+})();
+
+/* =========================================================
+   3+4. Mo phong UdpNm 4 node + so do trang thai
+   ========================================================= */
+(() => {
+  const CFG = { cycle: 1000, to: 3000, rep: 3000, wait: 2000 };
+  const DEF = [['Board', 0x10], ['PC', 0x20], ['ECU C', 0x30], ['ECU D', 0x40]];
+  const XS = [100, 300, 500, 700];
+  const WIN = 30000;  /* cua so timeline (ms mo phong) */
+  let N, simT, sel, paused, packets, lastLog;
+
+  function mk(name, nid, i) {
+    return { name, nid, i, st: 1, req: false, plug: true, cbv: 0, tTo: 0, tRep: 0, tWait: 0, tMsg: 0, tx: 0, rx: 0, ind: '', hist: [{ t: 0, st: 1 }], txs: [] };
+  }
+  function reset() {
+    N = DEF.map((d, i) => mk(d[0], d[1], i));
+    simT = 0; sel = 0; paused = false; packets = []; lastLog = '';
+    $('#sim-log').innerHTML = '';
+    $('#sim-pause').textContent = '⏸ Tạm dừng';
+    buildCards(); render(true); diagram(null);
+    $('#sim-cap').innerHTML = 'Lúc đầu cả 4 node ở Bus-Sleep, không ai gửi gì. Bật <b>Cần mạng</b> cho một node bất kỳ.';
+  }
+  const tstr = () => (simT / 1000).toFixed(1).padStart(6) + 's';
+  function log(msg) {
+    const el = $('#sim-log');
+    const d = document.createElement('div'); d.innerHTML = `${tstr()}  ${msg}`; el.appendChild(d);
+    while (el.children.length > 200) el.removeChild(el.firstChild);
+    el.scrollTop = el.scrollHeight;
+  }
+  function setSt(n, st, why) {
+    if (n.st === st) return;
+    const from = n.st;
+    n.st = st; n.hist.push({ t: simT, st });
+    log(`<span style="color:${SCOL[st]}">${n.name.padEnd(5)} ${SNAME[from]} → ${SNAME[st]}</span> <span style="color:#7f8ea8">(${why})</span>`);
+    if (n.i === sel) diagram(`${from}-${st}`, why);
+    caption(n, from, st, why);
+  }
+  function caption(n, from, st, why) {
+    const others = N.filter(m => m !== n);
+    let t = `<b>${n.name}</b>: ${SNAME[from]} → ${SNAME[st]} (${why}).`;
+    if (st === 3) t += ' Node ngừng gửi PDU nhưng vẫn nghe. ' + (N.some(m => m.st === 4 && m.plug && n.plug) ? 'Vẫn còn node ở Normal Operation nên NM-Timeout của nó sẽ liên tục được nạp lại.' : 'Không còn node nào gửi PDU: NM-Timeout sẽ hết sau 3 giây.');
+    if (st === 2) t += ' Chờ thêm 2 giây cho các tầng trên dừng hẳn. Nhận được PDU trong lúc này thì quay lại Network Mode.';
+    if (st === 1 && others.every(m => m.st === 1)) t += ' <b>Cả cụm đã ngủ.</b>';
+    if (st === 5 && from === 1) t += ' Gửi PDU ngay và mỗi giây; ở Repeat Message ít nhất 3 giây để mọi node kịp thấy.';
+    $('#sim-cap').innerHTML = t;
+  }
+  function enterNet(n, why) { setSt(n, 5, why); n.tRep = CFG.rep; n.tTo = CFG.to; n.tMsg = 0; n.tWait = 0; n.ind = ''; }
+  function request(n) {
+    n.req = true;
+    if (n.st === 1 || n.st === 2) { n.cbv |= 0x10; enterNet(n, 'NetworkRequest'); }
+    else if (n.st === 3) { setSt(n, 4, 'NetworkRequest'); n.tMsg = 0; }
+  }
+  function release(n) { n.req = false; if (n.st === 4) setSt(n, 3, 'NetworkRelease'); }
+  function rmr(n) {
+    if (n.st === 4 || n.st === 3) { n.cbv |= 0x01; setSt(n, 5, 'RepeatMessageRequest'); n.tRep = CFG.rep; n.tMsg = 0; }
+  }
+  function transmit(n) {
+    n.tx++; n.txs.push(simT); n.tTo = CFG.to;
+    if (!n.plug) return;
+    packets.push({ x: XS[n.i], t0: performance.now(), col: SCOL[n.st] });
+    const cbv = n.cbv;
+    N.forEach(m => { if (m !== n && m.plug) rx(m, n, cbv); });
+  }
+  function rx(m, src, cbv) {
+    m.rx++;
+    if (m.st === 1) {
+      if ($('#sim-auto').checked) { log(`${m.name.padEnd(5)} StartIndication (PDU của ${src.name}) → ComM gọi PassiveStartUp`); enterNet(m, `PassiveStartUp, bị ${src.name} đánh thức`); }
+      else if (!m.ind) { m.ind = `StartIndication từ ${src.name}: chờ ComM`; log(`${m.name.padEnd(5)} Nm_NetworkStartIndication (PDU của ${src.name}), ComM chưa cho thức`); }
+    } else if (m.st === 2) {
+      enterNet(m, `nhận PDU của ${src.name} lúc Prepare Bus-Sleep`);
+    } else {
+      m.tTo = CFG.to;
+      if ((cbv & 1) && (m.st === 4 || m.st === 3)) { setSt(m, 5, `${src.name} đặt bit RMR`); m.tRep = CFG.rep; m.tMsg = 0; }
+    }
+  }
+  function tick(n, dt) {
+    const down = k => { n[k] -= dt; if (n[k] <= 0) { n[k] = 0; return true; } return false; };
+    if (n.st === 1) return;
+    if (n.st === 2) { if (down('tWait')) setSt(n, 1, 'hết WaitBusSleepTime'); return; }
+    if (down('tTo')) {
+      if (n.st === 3) { n.cbv = 0; setSt(n, 2, 'hết NM-Timeout'); n.tWait = CFG.wait; return; }
+      log(`${n.name.padEnd(5)} <span style="color:var(--red)">NM-Timeout hết hạn trong ${SNAME[n.st]}</span> (không nghe thấy ai) → nạp lại`);
+      n.tTo = CFG.to;
+    }
+    if (n.st === 5 && down('tRep')) { n.cbv &= ~1; setSt(n, n.req ? 4 : 3, n.req ? 'hết RepeatMessageTime, đang request' : 'hết RepeatMessageTime, không request'); }
+    if (n.st === 5 || n.st === 4) { if (down('tMsg')) { transmit(n); n.tMsg = CFG.cycle; } }
+    else n.tMsg = 0;
+  }
+
+  /* ---- giao dien ---- */
+  function buildCards() {
+    $('#sim-nodes').innerHTML = N.map(n => `
+      <div class="node" data-i="${n.i}">
+        <h4>${n.name}<small>NID ${hex(n.nid, 2)}</small></h4>
+        <div class="sp"></div>
+        <div class="tbar" data-k="tTo"><span class="lb">NM-Timeout</span><div class="tr"><div></div></div><span class="tv"></span></div>
+        <div class="tbar" data-k="tRep"><span class="lb">Repeat</span><div class="tr"><div></div></div><span class="tv"></span></div>
+        <div class="tbar" data-k="tWait"><span class="lb">WaitBusSleep</span><div class="tr"><div></div></div><span class="tv"></span></div>
+        <div class="tbar" data-k="tMsg"><span class="lb">Gửi PDU sau</span><div class="tr"><div></div></div><span class="tv"></span></div>
+        <div class="cnt" style="color:var(--muted);font-size:11.5px"></div>
+        <div class="ind"></div>
+        <div class="btns"><button class="req">Cần mạng</button><button class="rmr">RMR</button><button class="unplug">Rút cáp</button></div>
+      </div>`).join('');
+    document.querySelectorAll('#sim-nodes .node').forEach(el => {
+      const n = N[+el.dataset.i];
+      el.onclick = () => { sel = n.i; diagram(null); render(true); };
+      el.querySelector('.req').onclick = e => { e.stopPropagation(); sel = n.i; n.req ? release(n) : request(n); render(true); };
+      el.querySelector('.rmr').onclick = e => { e.stopPropagation(); sel = n.i; rmr(n); render(true); };
+      el.querySelector('.unplug').onclick = e => { e.stopPropagation(); n.plug = !n.plug; log(`${n.name.padEnd(5)} ${n.plug ? 'cắm lại cáp' : '<span style="color:var(--red)">rút cáp</span>'}`); render(true); };
+    });
+  }
+  const MAX = { tTo: CFG.to, tRep: CFG.rep, tWait: CFG.wait, tMsg: CFG.cycle };
+  function render(full) {
+    document.querySelectorAll('#sim-nodes .node').forEach(el => {
+      const n = N[+el.dataset.i];
+      el.className = `node s${n.st}${n.i === sel ? ' sel' : ''}${n.plug ? '' : ' off'}`;
+      el.querySelector('.sp').innerHTML = `<span class="spill s${n.st}">${SNAME[n.st]}</span>${n.cbv ? ` <span class="pill a">CBV ${hex(n.cbv, 2)}</span>` : ''}`;
+      el.querySelectorAll('.tbar').forEach(tb => {
+        const k = tb.dataset.k, v = n[k];
+        const active = (k === 'tTo' && n.st >= 3) || (k === 'tRep' && n.st === 5) || (k === 'tWait' && n.st === 2) || (k === 'tMsg' && (n.st === 4 || n.st === 5));
+        tb.querySelector('.tr div').style.width = (active ? 100 * v / MAX[k] : 0) + '%';
+        tb.querySelector('.tv').textContent = active ? Math.ceil(v) + ' ms' : '–';
+        tb.style.opacity = active ? 1 : .45;
+      });
+      el.querySelector('.cnt').textContent = `gửi ${n.tx} · nhận ${n.rx}`;
+      el.querySelector('.ind').textContent = n.ind;
+      el.querySelector('.req').classList.toggle('on', n.req);
+      el.querySelector('.unplug').classList.toggle('on', !n.plug);
+    });
+    const awake = N.filter(n => n.st >= 3).length, reqs = N.filter(n => n.req).map(n => n.name);
+    $('#sim-cluster').innerHTML = `Node trong Network Mode: <b>${awake}/4</b> · Node đang cần mạng: <b>${reqs.length ? reqs.join(', ') : 'không có'}</b> · Thời gian mô phỏng ${tstr()}`;
+    if (full) drawBusStatic();
+  }
+  function drawBusStatic() {
+    const svg = $('#sim-bus'); svg.innerHTML = '';
+    svg.appendChild(svgEl('line', { x1: 40, y1: 40, x2: 760, y2: 40, stroke: '#3a4a66', 'stroke-width': 4, 'stroke-linecap': 'round' }));
+    svg.appendChild(svgEl('text', { x: 400, y: 52, 'text-anchor': 'middle', 'font-size': 10, fill: '#7f8ea8' }, 'switch / broadcast UDP 30016'));
+    N.forEach(n => {
+      svg.appendChild(svgEl('line', { x1: XS[n.i], y1: 0, x2: XS[n.i], y2: 40, stroke: n.plug ? SCOL[n.st] : '#5a2a33', 'stroke-width': 3, 'stroke-dasharray': n.plug ? '' : '4 4' }));
+    });
+    svg.appendChild(svgEl('g', { id: 'sim-pk' }));
+  }
+  function drawPackets() {
+    const g = $('#sim-pk'); if (!g) return;
+    const now = performance.now();
+    packets = packets.filter(p => now - p.t0 < 700);
+    g.innerHTML = '';
+    packets.forEach(p => {
+      const k = (now - p.t0) / 700;
+      [40, 760].forEach(end => g.appendChild(svgEl('circle', { cx: p.x + (end - p.x) * k, cy: 40, r: 6, fill: p.col, opacity: 1 - k * .7 })));
+      if (k < .25) g.appendChild(svgEl('circle', { cx: p.x, cy: 40 * k * 4, r: 5, fill: p.col }));
+    });
+  }
+  function drawTimeline() {
+    const { g, w, h } = fitCanvas($('#sim-tl'));
+    g.clearRect(0, 0, w, h);
+    const L = 62, R = w - 8, t0 = Math.max(0, simT - WIN), rowH = 28;
+    const X = t => L + (t - t0) / WIN * (R - L);
+    g.font = '12px Segoe UI, sans-serif'; g.textBaseline = 'middle';
+    N.forEach((n, r) => {
+      const y = 8 + r * (rowH + 6);
+      g.fillStyle = '#95a1b8'; g.fillText(n.name, 4, y + rowH / 2);
+      g.fillStyle = '#0b101a'; g.fillRect(L, y, R - L, rowH);
+      for (let k = 0; k < n.hist.length; k++) {
+        const a = n.hist[k], b = n.hist[k + 1];
+        const xa = X(Math.max(a.t, t0)), xb = X(b ? b.t : simT);
+        if (xb < L) continue;
+        g.fillStyle = SCOL[a.st]; g.globalAlpha = a.st === 1 ? .35 : .75;
+        g.fillRect(xa, y + 3, Math.max(0, xb - xa), rowH - 6);
+      }
+      g.globalAlpha = 1; g.fillStyle = '#ffffff';
+      n.txs.forEach(t => { if (t >= t0) g.fillRect(X(t) - 1, y, 2, rowH); });
+      if (n.hist.length > 400) n.hist.splice(0, n.hist.length - 400);
+      if (n.txs.length > 400) n.txs.splice(0, n.txs.length - 400);
+    });
+    g.fillStyle = '#7f8ea8'; g.font = '11px Segoe UI, sans-serif';
+    for (let t = Math.ceil(t0 / 5000) * 5000; t <= simT; t += 5000) g.fillText((t / 1000) + ' s', X(t) - 8, h - 6);
+  }
+  function diagram(key, why) {
+    for (let s = 1; s <= 5; s++) $('#sd-' + s).classList.toggle('cur', N[sel].st === s);
+    document.querySelectorAll('#sd .ar').forEach(a => a.classList.remove('fire'));
+    if (key) {
+      const a = $('#sd-a-' + key);
+      if (a) { a.classList.add('fire'); setTimeout(() => a.classList.remove('fire'), 1600); }
+      $('#sd-cap').innerHTML = `<b>${N[sel].name}</b>: ${SNAME[key.split('-')[0]]} → ${SNAME[key.split('-')[1]]} (${why}).`;
+    } else {
+      $('#sd-cap').innerHTML = `Đang theo dõi <b>${N[sel].name}</b>, trạng thái <b>${SNAME[N[sel].st]}</b>. Bấm vào thẻ node khác để đổi.`;
+    }
+  }
+
+  let lastReal = performance.now(), acc = 0;
+  function loop(now) {
+    const dtReal = Math.min(100, now - lastReal); lastReal = now;
+    if (!paused) {
+      let dt = dtReal * +$('#sim-speed').value;
+      acc += dt;
+      while (acc >= 10) { simT += 10; N.forEach(n => tick(n, 10)); acc -= 10; }
+    }
+    drawPackets();
+    if (now - (loop.lastR || 0) > 90) { loop.lastR = now; render(false); drawTimeline(); drawBusColors(); }
+    requestAnimationFrame(loop);
+  }
+  function drawBusColors() {
+    const lines = $('#sim-bus').querySelectorAll('line');
+    N.forEach(n => { const l = lines[n.i + 1]; if (l) { l.setAttribute('stroke', n.plug ? SCOL[n.st] : '#5a2a33'); l.setAttribute('stroke-dasharray', n.plug ? '' : '4 4'); } });
+  }
+  $('#sim-reset').onclick = reset;
+  $('#sim-pause').onclick = () => { paused = !paused; $('#sim-pause').textContent = paused ? '▶ Tiếp tục' : '⏸ Tạm dừng'; };
+  $('#sim-allreq').onclick = () => { N.forEach(request); render(true); };
+  $('#sim-allrel').onclick = () => { N.forEach(release); render(true); };
+  $('#sim-auto').onchange = () => log($('#sim-auto').checked ? 'ComM tự thức khi có StartIndication' : 'ComM <b>không</b> tự thức: node ngủ chỉ báo StartIndication');
+  reset();
+  requestAnimationFrame(loop);
+})();
+
+/* =========================================================
+   7. Bo giai ma frame gPTP
+   ========================================================= */
+(() => {
+  const MT = { sync: [0x0, 'Sync', 44], fup: [0x8, 'Follow_Up', 76], preq: [0x2, 'Pdelay_Req', 54], presp: [0x3, 'Pdelay_Resp', 54], pfup: [0xA, 'Pdelay_Resp_Follow_Up', 54] };
+  const CTRL = { sync: 0, fup: 2, preq: 5, presp: 5, pfup: 5 };
+  const LOGI = { sync: -3, fup: -3, preq: 0, presp: 0x7F, pfup: 0x7F };
+  const FLAGS = { sync: 0x0208, fup: 0x0008, preq: 0x0008, presp: 0x0208, pfup: 0x0008 };
+  let bytes = [], fields = [];
+  function add(name, arr, cls, desc, val) {
+    fields.push({ name, start: bytes.length, len: arr.length, cls, desc, val: val !== undefined ? val : arr.map(b => b.toString(16).padStart(2, '0').toUpperCase()).join(' ') });
+    bytes.push(...arr);
+  }
+  const u16 = v => [(v >> 8) & 255, v & 255];
+  const u32 = v => [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
+  const ts = (s, ns) => [0, 0, ...u32(s), ...u32(ns)];
+  const clockId = [0x00, 0x80, 0xE1, 0xFF, 0xFE, 0x00, 0x00, 0x00];
+  const peerId = [0x00, 0x1B, 0x21, 0xFF, 0xFE, 0x12, 0x34, 0x56];
+  function build() {
+    const k = $('#fr-type').value, [mt, nm, len] = MT[k];
+    const seq = (+$('#fr-seq').value || 0) & 0xFFFF, s = (+$('#fr-sec').value || 0) >>> 0, ns = Math.min(999999999, +$('#fr-ns').value || 0) >>> 0;
+    bytes = []; fields = [];
+    add('MAC đích', [0x01, 0x80, 0xC2, 0x00, 0x00, 0x0E], 'f-eth', 'Multicast gPTP 01:80:C2:00:00:0E. Switch thường không chuyển tiếp địa chỉ này: gPTP đi từng chặng.', '01:80:C2:00:00:0E');
+    add('MAC nguồn', [0x00, 0x80, 0xE1, 0x00, 0x00, 0x00], 'f-eth', 'MAC của board (ethernetif.c).', '00:80:E1:00:00:00');
+    add('EtherType', [0x88, 0xF7], 'f-eth', 'PTP trực tiếp trên Ethernet (không có IP/UDP).', '0x88F7');
+    add('majorSdoId | messageType', [0x10 | mt], 'f-hdr', `4 bit cao = 1 (transportSpecific/majorSdoId của 802.1AS), 4 bit thấp = ${mt} (${nm}).`, `0x${(0x10 | mt).toString(16).toUpperCase()}`);
+    add('versionPTP', [0x02], 'f-hdr', 'PTP version 2 (IEEE 1588-2008).', '2');
+    add('messageLength', u16(len), 'f-hdr', `Tổng độ dài thông điệp PTP (không tính Ethernet header) = ${len} byte.`, String(len));
+    add('domainNumber', [0], 'f-hdr', 'gPTP mặc định domain 0.', '0');
+    add('minorSdoId', [0], 'f-rsv', 'Dành riêng trong 802.1AS-2011.', '0');
+    add('flags', u16(FLAGS[k]), 'f-hdr', 'Bit 0x0200 = twoStepFlag (Sync, Pdelay_Resp: thời điểm chính xác gửi sau trong Follow_Up). Bit 0x0008 = ptpTimescale. Giá trị điển hình.', '0x' + FLAGS[k].toString(16).padStart(4, '0').toUpperCase());
+    add('correctionField', [0, 0, 0, 0, 0, 0, 0, 0], 'f-hdr', 'Đơn vị ns × 2^16. Time-aware bridge cộng thời gian gói nằm lại trong switch (residence time) và trễ dây vào đây. Gửi trực tiếp từ GM thì = 0.', '0');
+    add('messageTypeSpecific', [0, 0, 0, 0], 'f-rsv', 'Dành riêng.', '0');
+    add('sourcePortIdentity.clockIdentity', clockId, 'f-pid', 'EUI-64 của node gửi, tạo từ MAC bằng cách chèn FF:FE.', '00:80:E1:FF:FE:00:00:00');
+    add('sourcePortIdentity.portNumber', u16(1), 'f-pid', 'Số thứ tự cổng, bắt đầu từ 1.', '1');
+    add('sequenceId', u16(seq), 'f-hdr', 'Tăng dần. Follow_Up mang cùng sequenceId với Sync tương ứng; Pdelay_Resp/Resp_Follow_Up lặp lại sequenceId của Pdelay_Req.', String(seq));
+    add('controlField', [CTRL[k]], 'f-rsv', 'Trường cũ từ PTPv1: Sync 0, Follow_Up 2, còn lại 5.', String(CTRL[k]));
+    add('logMessageInterval', [LOGI[k] & 255], 'f-hdr', LOGI[k] === 0x7F ? '0x7F: không áp dụng (thông điệp trả lời).' : `log2(chu kỳ) = ${LOGI[k]} → ${Math.pow(2, LOGI[k]) * 1000} ms.`, String(LOGI[k]));
+    if (k === 'sync') add('reserved', new Array(10).fill(0), 'f-rsv', 'Two-step: originTimestamp để 0, giá trị thật nằm trong Follow_Up.', '0');
+    if (k === 'preq') { add('reserved', new Array(10).fill(0), 'f-rsv', 'Dành riêng (vị trí originTimestamp trong 1588).', '0'); add('reserved', new Array(10).fill(0), 'f-rsv', 'Dành riêng để Pdelay_Req dài bằng Pdelay_Resp (giữ trễ hai chiều như nhau).', '0'); }
+    if (k === 'fup') {
+      add('preciseOriginTimestamp', ts(s, ns), 'f-ts', 'Thời điểm Sync thực sự rời cổng của master, chụp bằng phần cứng (t1 của Sync).', `${s}.${String(ns).padStart(9, '0')} s`);
+      add('tlvType', u16(3), 'f-tlv', 'ORGANIZATION_EXTENSION.', '0x0003');
+      add('lengthField', u16(28), 'f-tlv', 'Độ dài phần sau của TLV.', '28');
+      add('organizationId', [0x00, 0x80, 0xC2], 'f-tlv', 'IEEE 802.1.', '00-80-C2');
+      add('organizationSubType', [0, 0, 1], 'f-tlv', 'Follow_Up information TLV.', '1');
+      add('cumulativeScaledRateOffset', [0, 0, 0, 0], 'f-tlv', '(rateRatio − 1) × 2^41, tích lũy từ GM qua các bridge.', '0');
+      add('gmTimeBaseIndicator', [0, 0], 'f-tlv', 'Đổi khi GM thay đổi time base.', '0');
+      add('lastGmPhaseChange', new Array(12).fill(0), 'f-tlv', 'Lần nhảy pha gần nhất của GM.', '0');
+      add('scaledLastGmFreqChange', [0, 0, 0, 0], 'f-tlv', 'Lần đổi tần số gần nhất của GM.', '0');
+    }
+    if (k === 'presp') { add('requestReceiptTimestamp', ts(s, ns), 'f-ts', 't2: thời điểm responder nhận Pdelay_Req.', `${s}.${String(ns).padStart(9, '0')} s`); add('requestingPortIdentity', [...peerId, 0, 1], 'f-pid', 'Port identity của bên đã gửi Pdelay_Req (để bên hỏi biết đây là trả lời cho mình).', '00:1B:21:FF:FE:12:34:56 / 1'); }
+    if (k === 'pfup') { add('responseOriginTimestamp', ts(s, ns), 'f-ts', 't3: thời điểm Pdelay_Resp thực sự rời responder.', `${s}.${String(ns).padStart(9, '0')} s`); add('requestingPortIdentity', [...peerId, 0, 1], 'f-pid', 'Port identity của bên hỏi.', '00:1B:21:FF:FE:12:34:56 / 1'); }
+    render();
+  }
+  function render(selIdx) {
+    const box = $('#fr-bytes'); box.innerHTML = '';
+    const fieldOf = i => fields.find(f => i >= f.start && i < f.start + f.len);
+    const selF = selIdx !== undefined ? fieldOf(selIdx) : null;
+    for (let i = 0; i < bytes.length; i++) {
+      if (i % 16 === 0) { const o = document.createElement('div'); o.className = 'off'; o.textContent = i.toString(16).padStart(4, '0'); box.appendChild(o); }
+      const f = fieldOf(i), d = document.createElement('div');
+      d.className = 'b ' + f.cls + (selF === f ? ' sel' : '');
+      d.textContent = bytes[i].toString(16).padStart(2, '0').toUpperCase();
+      d.onclick = () => { render(i); const ff = fieldOf(i); $('#fr-info').innerHTML = `Byte ${i} (offset PTP ${i - 14 >= 0 ? i - 14 : '–'}) thuộc <b>${ff.name}</b> = <code>${ff.val}</code>. ${ff.desc}`; };
+      box.appendChild(d);
+    }
+    $('#fr-table tbody').innerHTML = fields.map(f => `<tr><td class="mono">${f.start}${f.len > 1 ? '–' + (f.start + f.len - 1) : ''}</td><td>${f.name}</td><td class="mono">${f.val}</td><td>${f.desc}</td></tr>`).join('') +
+      `<tr><td colspan="4" style="color:var(--muted);font-size:12.5px">Tổng ${bytes.length} byte = 14 Ethernet + ${bytes.length - 14} PTP. Offset trong cột đầu tính từ đầu frame.</td></tr>`;
+  }
+  ['#fr-type', '#fr-seq', '#fr-sec', '#fr-ns'].forEach(s => $(s).addEventListener('input', build));
+  build();
+})();
+
+/* =========================================================
+   8. Pdelay + Sync/Follow_Up
+   ========================================================= */
+(() => {
+  const ML = 200, SL = 520;      /* lane master / slave */
+  const Y = { req: [70, 115], resp: [160, 205], rfu: [188, 233], sync: [280, 325], fup: [308, 353] };
+  let step = -1, M;
+  function model() {
+    const d = +$('#pd-d').value, a = +$('#pd-a').value, th = +$('#pd-o').value * 1000, rho = +$('#pd-r').value * 1e-6, R = +$('#pd-t').value * 1000;
+    const s = T => th + T * (1 + rho);          /* dong ho slave theo thoi gian that T */
+    const T0 = 5e9;
+    const Ta = T0, Tb = Ta + d + a / 2, Tc = Tb + R, Td = Tc + d - a / 2;
+    const t1 = s(Ta), t2 = Tb, t3 = Tc, t4 = s(Td);
+    const r = 1 / (1 + rho), useR = $('#pd-rr').checked;
+    const D = ((useR ? r : 1) * (t4 - t1) - (t3 - t2)) / 2;
+    const Te = Td + 2e6, Tf = Te + d + a / 2;
+    const ts = Te, tr = s(Tf);
+    const mEst = ts + D, offEst = tr - mEst, offTrue = tr - Tf;
+    return { d, a, th, rho, R, t1, t2, t3, t4, r, useR, D, ts, tr, mEst, offEst, offTrue };
+  }
+  const fT = ns => (ns / 1e9).toFixed(9) + ' s';
+  const STEPS = [
+    { show: ['req'], cap: m => `Slave (requester) gửi <b>Pdelay_Req</b>. Phần cứng chụp thời điểm gửi theo đồng hồ của slave: <b>t1 = ${fT(m.t1)}</b>.` },
+    { show: ['req'], mark: ['t2'], cap: m => `Master (responder) nhận Pdelay_Req, chụp <b>t2 = ${fT(m.t2)}</b> theo đồng hồ của master. Hai đồng hồ lệch nhau nên t1 và t2 không so trực tiếp được.` },
+    { show: ['req', 'resp'], mark: ['t2', 't3'], cap: m => `Sau ${fmtN(m.R / 1000)} µs master gửi <b>Pdelay_Resp</b> chứa t2. Thời điểm gửi chụp được là <b>t3 = ${fT(m.t3)}</b>, nhưng gói đã đi rồi mới biết t3.` },
+    { show: ['req', 'resp'], mark: ['t2', 't3', 't4'], cap: m => `Slave nhận Pdelay_Resp lúc <b>t4 = ${fT(m.t4)}</b> (đồng hồ slave). t4 − t1 = ${fmtN(m.t4 - m.t1, 1)} ns, đo bằng đồng hồ slave.` },
+    { show: ['req', 'resp', 'rfu'], mark: ['t2', 't3', 't4'], cap: m => `Master gửi <b>Pdelay_Resp_Follow_Up</b> chứa t3 (two-step). Giờ slave có đủ 4 timestamp. t3 − t2 = ${fmtN(m.t3 - m.t2, 1)} ns, đo bằng đồng hồ master.` },
+    { show: ['req', 'resp', 'rfu'], mark: ['t2', 't3', 't4'], calc: 'D', cap: m => `meanLinkDelay = (${m.useR ? 'r·' : ''}(t4 − t1) − (t3 − t2)) / 2 = <b>${fmtN(m.D, 2)} ns</b>. Trễ dây thật: ${fmtN(m.d)} ns${m.a ? ` (đi ${fmtN(m.d + m.a / 2)}, về ${fmtN(m.d - m.a / 2)})` : ''}. ${Math.abs(m.D - m.d) > 1 ? '<b>Sai ' + fmtN(m.D - m.d, 1) + ' ns</b> vì ' + (m.useR ? 'bất đối xứng không ảnh hưởng tới D nhưng sẽ làm sai offset' : 'không dùng rate ratio: (t4 − t1) đo bằng đồng hồ slave đang trôi') + '.' : 'Khớp.'}` },
+    { show: ['req', 'resp', 'rfu', 'sync'], mark: ['t2', 't3', 't4', 'ts'], calc: 'D', cap: m => `Master (Grandmaster) gửi <b>Sync</b>. Phần cứng chụp thời điểm rời cổng: <b>${fT(m.ts)}</b>.` },
+    { show: ['req', 'resp', 'rfu', 'sync'], mark: ['t2', 't3', 't4', 'ts', 'tr'], calc: 'D', cap: m => `Slave nhận Sync, chụp <b>${fT(m.tr)}</b> theo đồng hồ của mình.` },
+    { show: ['req', 'resp', 'rfu', 'sync', 'fup'], mark: ['t2', 't3', 't4', 'ts', 'tr'], calc: 'D', cap: m => `Master gửi <b>Follow_Up</b> với preciseOriginTimestamp = ${fT(m.ts)}.` },
+    { show: ['req', 'resp', 'rfu', 'sync', 'fup'], mark: ['t2', 't3', 't4', 'ts', 'tr'], calc: 'O', cap: m => `Lúc Sync tới, giờ master là ${fT(m.ts)} + ${fmtN(m.D, 1)} ns. Slave đọc ${fT(m.tr)}, vậy slave lệch <b>${fmtN(m.offEst / 1000, 3)} µs</b>. Lệch thật: ${fmtN(m.offTrue / 1000, 3)} µs. ${Math.abs(m.offEst - m.offTrue) > 1 ? '<b>Sai ' + fmtN(m.offEst - m.offTrue, 1) + ' ns</b>' + (m.a ? ', bằng đúng bất đối xứng / 2 cộng phần sai của D.' : ', do D bị sai.') : 'Khớp tới dưới 1 ns.'} Slave trừ lượng này vào đồng hồ (hoặc chỉnh tốc độ, mục 9).` },
+  ];
+  function draw() {
+    const svg = $('#pd-svg'); svg.innerHTML = '';
+    svg.appendChild(svgEl('defs', {})).innerHTML = '<marker id="pd-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#cfd8ea"/></marker>';
+    [[ML, 'Master / responder', 'đồng hồ chuẩn (GM)'], [SL, 'Slave / requester', 'board, đồng hồ lệch và trôi']].forEach(([x, a, b]) => {
+      svg.appendChild(svgEl('text', { x, y: 20, 'text-anchor': 'middle', 'font-size': 14, 'font-weight': 700 }, a));
+      svg.appendChild(svgEl('text', { x, y: 36, 'text-anchor': 'middle', 'font-size': 11, fill: '#95a1b8' }, b));
+      svg.appendChild(svgEl('line', { x1: x, y1: 46, x2: x, y2: 400, stroke: '#3a4a66', 'stroke-width': 3 }));
+    });
+    svg.appendChild(svgEl('text', { x: 380, y: 400, 'text-anchor': 'middle', 'font-size': 10.5, fill: '#7f8ea8' }, 'thời gian ↓ (không theo tỉ lệ)'));
+    if (step < 0) return;
+    const s = STEPS[step], m = M;
+    const MSG = {
+      req: [SL, ML, Y.req, 'Pdelay_Req', '#4fb3ff', false],
+      resp: [ML, SL, Y.resp, 'Pdelay_Resp (t2)', '#4cd69a', false],
+      rfu: [ML, SL, Y.rfu, 'Pdelay_Resp_Follow_Up (t3)', '#4cd69a', true],
+      sync: [ML, SL, Y.sync, 'Sync', '#ffb84d', false],
+      fup: [ML, SL, Y.fup, 'Follow_Up (preciseOriginTimestamp)', '#ffb84d', true],
+    };
+    s.show.forEach((k, idx) => {
+      const [x1, x2, [y1, y2], lb, col, dash] = MSG[k];
+      const ln = svgEl('line', { x1, y1, x2, y2, stroke: col, class: 'msg', 'marker-end': 'url(#pd-ar)', 'stroke-dasharray': dash ? '6 4' : '' });
+      if (idx === s.show.length - 1 && !(STEPS[step - 1] && STEPS[step - 1].show.includes(k))) {
+        const L = Math.hypot(x2 - x1, y2 - y1);
+        ln.style.strokeDasharray = dash ? '' : L; ln.style.strokeDashoffset = L;
+        ln.style.transition = 'stroke-dashoffset .8s'; requestAnimationFrame(() => requestAnimationFrame(() => { ln.style.strokeDashoffset = 0; }));
+      }
+      svg.appendChild(ln);
+      const tx = svgEl('text', { x: (x1 + x2) / 2, y: (y1 + y2) / 2 + (dash ? 16 : -7), 'text-anchor': 'middle', class: 'lbl', fill: col }, lb);
+      svg.appendChild(tx);
+    });
+    const TS = {
+      t1: [SL, Y.req[0], 't1 = ' + fT(m.t1), 'start'], t2: [ML, Y.req[1], 't2 = ' + fT(m.t2), 'end'],
+      t3: [ML, Y.resp[0], 't3 = ' + fT(m.t3), 'end'], t4: [SL, Y.resp[1], 't4 = ' + fT(m.t4), 'start'],
+      ts: [ML, Y.sync[0], 'gửi Sync ' + fT(m.ts), 'end'], tr: [SL, Y.sync[1], 'nhận Sync ' + fT(m.tr), 'start'],
+    };
+    ['t1', ...(s.mark || [])].forEach(k => {
+      const [x, y, t, anc] = TS[k];
+      svg.appendChild(svgEl('circle', { cx: x, cy: y, r: 5, fill: '#ffd08a' }));
+      svg.appendChild(svgEl('text', { x: x + (anc === 'start' ? 10 : -10), y: y + 4, 'text-anchor': anc, class: 'ts', fill: '#ffd08a' }, t));
+    });
+  }
+  function nums() {
+    const m = M;
+    $('#pd-nums').innerHTML = [
+      ['t4 − t1 (đồng hồ slave)', fmtN(m.t4 - m.t1, 1) + ' ns'], ['t3 − t2 (đồng hồ master)', fmtN(m.t3 - m.t2, 1) + ' ns'],
+      ['neighborRateRatio r', m.r.toFixed(9)], ['meanLinkDelay D', fmtN(m.D, 2) + ' ns'],
+      ['offset tính được', fmtN(m.offEst, 1) + ' ns'], ['offset thật', fmtN(m.offTrue, 1) + ' ns'],
+    ].map(([a, b], i) => `<div>${a}<b style="${(i >= 3 && step < 5) || (i >= 4 && step < 9) ? 'opacity:.3' : ''}">${b}</b></div>`).join('');
+    $('#pd-formula').textContent =
+      `D = (${m.useR ? m.r.toFixed(9) + ' × ' : ''}${(m.t4 - m.t1).toFixed(1)} − ${(m.t3 - m.t2).toFixed(1)}) / 2 = ${m.D.toFixed(2)} ns\n` +
+      `offset = t_nhan_Sync − (preciseOriginTimestamp + D) = ${(m.offEst).toFixed(1)} ns   (that: ${m.offTrue.toFixed(1)} ns, sai ${(m.offEst - m.offTrue).toFixed(1)} ns)`;
+  }
+  function show(i) {
+    step = i; M = model(); draw(); nums();
+    $('#pd-cap').innerHTML = i < 0 ? 'Bấm <b>Bước tiếp</b>. Hình không theo tỉ lệ: trễ dây thật chỉ vài trăm ns.' : STEPS[i].cap(M);
+    $('#pd-next').disabled = i >= STEPS.length - 1;
+  }
+  function labels() {
+    $('#pd-dv').textContent = $('#pd-d').value + ' ns'; $('#pd-av').textContent = $('#pd-a').value + ' ns';
+    $('#pd-ov').textContent = $('#pd-o').value + ' µs'; $('#pd-rv').textContent = $('#pd-r').value + ' ppm';
+    $('#pd-tv').textContent = $('#pd-t').value + ' µs';
+  }
+  ['#pd-d', '#pd-a', '#pd-o', '#pd-r', '#pd-t', '#pd-rr'].forEach(s => $(s).addEventListener('input', () => { labels(); show(step); }));
+  let playing = false;
+  $('#pd-next').onclick = () => show(step + 1);
+  $('#pd-reset').onclick = () => { playing = false; show(-1); };
+  $('#pd-play').onclick = async () => { if (playing) return; playing = true; for (let i = Math.max(0, step + 1); i < STEPS.length && playing; i++) { show(i); await sleep(2300); } playing = false; };
+  labels(); show(-1);
+})();
+
+/* =========================================================
+   9. Mo phong bo chinh dong ho
+   ========================================================= */
+(() => {
+  const DT = 0.125, NSTEP = 160;
+  function gauss() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+  function simulate() {
+    const mode = $('#sv-mode').value, drift = +$('#sv-drift').value * 1000, sig = +$('#sv-noise').value / 2;
+    const kp = +$('#sv-kp').value, ki = +$('#sv-ki').value;
+    let th = +$('#sv-off').value * 1000, corr = 0, integ = 0, stepped = false;
+    const out = [];
+    for (let k = 0; k < NSTEP; k++) {
+      const meas = th + sig * gauss();
+      let note = '';
+      if (mode === 'step') { th -= meas; note = 'step'; }
+      else if (mode === 'pi') {
+        if (!stepped && Math.abs(meas) > 100000) { th -= meas; stepped = true; note = 'step'; }
+        else { integ += meas; corr = -(kp * meas + ki * integ) / DT; corr = Math.max(-500000, Math.min(500000, corr)); }
+      }
+      out.push({ t: k * DT, th, meas, corr, note });
+      th += (drift + corr) * DT;   /* ppb × s = ns */
+    }
+    return out;
+  }
+  function draw(data, upto) {
+    const { g, w, h } = fitCanvas($('#sv-cv'));
+    g.clearRect(0, 0, w, h);
+    const L = 64, R = w - 12, panels = [[10, 160, 'offset thật (µs)', d => d.th / 1000, '#4fb3ff'], [190, 280, 'chỉnh tốc độ (ppm)', d => d.corr / 1000, '#4cd69a']];
+    const X = t => L + t / (NSTEP * DT) * (R - L);
+    panels.forEach(([y0, y1, title, f, col]) => {
+      const vals = data.map(f);
+      /* bo diem dau neu da nhay o buoc 0, de thay ro phan hoi tu */
+      const rng = (y0 === 10 && data[0].note === 'step') ? vals.slice(1) : vals;
+      let lo = Math.min(0, ...rng), hi = Math.max(0, ...rng);
+      if (hi - lo < 1e-3) { hi += 1; lo -= 1; }
+      const pad = (hi - lo) * .08; lo -= pad; hi += pad;
+      const Yv = v => y1 - (v - lo) / (hi - lo) * (y1 - y0);
+      g.fillStyle = '#0b101a'; g.fillRect(L, y0, R - L, y1 - y0);
+      g.strokeStyle = '#2b3750'; g.beginPath(); g.moveTo(L, Yv(0)); g.lineTo(R, Yv(0)); g.stroke();
+      g.fillStyle = '#95a1b8'; g.font = '11px Segoe UI, sans-serif'; g.textBaseline = 'middle';
+      [hi - pad, 0, lo + pad].forEach(v => g.fillText(v.toFixed(Math.abs(hi - lo) < 10 ? 2 : 0), 4, Yv(v)));
+      g.fillStyle = '#cfd8ea'; g.fillText(title, L + 6, y0 + 10);
+      g.save(); g.beginPath(); g.rect(L, y0, R - L, y1 - y0); g.clip();
+      g.strokeStyle = col; g.lineWidth = 1.6; g.beginPath();
+      for (let k = 0; k <= upto && k < data.length; k++) { const x = X(data[k].t), y = Yv(vals[k]); k ? g.lineTo(x, y) : g.moveTo(x, y); }
+      g.stroke(); g.restore(); g.lineWidth = 1;
+      if (y0 === 10) data.forEach((d, k) => { if (k <= upto && d.note === 'step') { g.fillStyle = '#ffb84d'; g.fillRect(X(d.t) - 1, y0, 2, 6); } });
+    });
+    g.fillStyle = '#7f8ea8';
+    for (let s = 0; s <= 20; s += 5) g.fillText(s + ' s', X(s) - 6, h - 8);
+  }
+  function summary(data) {
+    const mode = $('#sv-mode').value, tail = data.slice(-40), mx = Math.max(...tail.map(d => Math.abs(d.th))) / 1000;
+    const noise = +$('#sv-noise').value;
+    let t = `Trong 5 giây cuối, offset lớn nhất <b>${mx.toFixed(3)} µs</b>. `;
+    if (mode === 'none') t += 'Không chỉnh: offset tăng tuyến tính đúng bằng độ trôi (ppm × thời gian).';
+    if (mode === 'step') t += `Chỉ nhảy: sau mỗi Sync về gần 0 rồi trôi lại ${(Math.abs(+$('#sv-drift').value) * DT).toFixed(2)} µs mỗi 125 ms, thành răng cưa. Tần số không bao giờ được sửa, và thời gian bị nhảy cóc mỗi 125 ms.`;
+    if (mode === 'pi') t += `PI: nhảy 1 lần, sau đó chỉ chỉnh tốc độ. Đường "chỉnh tốc độ" hội tụ về ${(-(+$('#sv-drift').value)).toFixed(0)} ppm, tức là bộ điều khiển đã <b>học ra</b> độ trôi của thạch anh. ` + (noise > 1000 ? 'Với timestamp phần mềm, offset còn dao động cỡ chục µs: không bộ lọc nào bù được nhiễu đo lớn.' : 'Với timestamp phần cứng, offset còn dưới 0.1 µs.') + ' Kp hoặc Ki quá lớn sẽ dao động.';
+    $('#sv-cap').innerHTML = t;
+  }
+  let token = 0;
+  async function run() {
+    const my = ++token, data = simulate();
+    for (let k = 0; k < data.length; k += 4) { if (my !== token) return; draw(data, k); await sleep(30); }
+    draw(data, data.length); summary(data);
+  }
+  function labels() {
+    $('#sv-driftv').textContent = $('#sv-drift').value + ' ppm'; $('#sv-offv').textContent = $('#sv-off').value + ' µs';
+    $('#sv-kpv').textContent = (+$('#sv-kp').value).toFixed(2); $('#sv-kiv').textContent = (+$('#sv-ki').value).toFixed(2);
+  }
+  ['#sv-mode', '#sv-drift', '#sv-off', '#sv-noise', '#sv-kp', '#sv-ki'].forEach(s => $(s).addEventListener('input', () => { labels(); run(); }));
+  $('#sv-run').onclick = run;
+  labels();
+  const d0 = simulate(); draw(d0, -1);
+  window.addEventListener('resize', () => { if (token === 0) draw(d0, -1); });
+})();
+
+/* =========================================================
+   10. May tinh addend + accumulator
+   ========================================================= */
+(() => {
+  const TWO32 = 4294967296;
+  let acc = 0, cyc = 0, ovf = 0, sub = 0;
+  function calc() {
+    const hclk = (+$('#ad-hclk').value || 168) * 1e6, ssir = Math.max(1, Math.min(255, +$('#ad-ssir').value || 20)), ppm = +$('#ad-ppm').value || 0;
+    const fupd = 1e9 / ssir;
+    const base = Math.floor(TWO32 * fupd / hclk);
+    const addend = Math.floor(base * (1 + ppm * 1e-6));
+    return { hclk, ssir, ppm, fupd, base, addend, ok: fupd < hclk && addend < TWO32 };
+  }
+  function out() {
+    const c = calc();
+    const real = c.hclk * c.addend / TWO32 * c.ssir;  /* ns moi giay */
+    $('#ad-out').innerHTML = [
+      ['Tần số tràn cần', fmtN(c.fupd / 1e6, 3) + ' MHz'], ['Addend gốc', fmtN(c.base) + '<br>' + hex(c.base, 8)],
+      ['Addend sau chỉnh', c.ok ? fmtN(c.addend) + '<br>' + hex(c.addend, 8) : '<span style="color:var(--red)">không hợp lệ</span>'],
+      ['Đồng hồ chạy', fmtN(real, 1) + ' ns/s'], ['Lệch so với 1 s', fmtN((real - 1e9), 1) + ' ns/s'], ['1 đơn vị addend', (1e9 / c.base).toFixed(3) + ' ppb'],
+    ].map(([a, b]) => `<div>${a}<b>${b}</b></div>`).join('') + (c.ok ? '' : '<div style="color:var(--red)">Tần số tràn phải nhỏ hơn HCLK (SSIR quá nhỏ).</div>');
+    showAcc(false);
+  }
+  function showAcc(flash) {
+    const bar = $('#ad-bar');
+    bar.querySelector('div').style.width = (acc / TWO32 * 100) + '%';
+    bar.querySelector('span').textContent = `accumulator = ${hex(acc, 8)}`;
+    bar.classList.toggle('flash', flash);
+    $('#ad-cnt').innerHTML = [['Chu kỳ HCLK', fmtN(cyc)], ['Số lần tràn', fmtN(ovf)], ['Phần dưới giây', fmtN(sub) + ' ns'], ['Thời gian thật', fmtN(cyc / calc().hclk * 1e9, 2) + ' ns']].map(([a, b]) => `<div>${a}<b>${b}</b></div>`).join('');
+  }
+  function run(n) {
+    const c = calc(); if (!c.ok) return;
+    let flash = false;
+    for (let i = 0; i < n; i++) { acc += c.addend; cyc++; if (acc >= TWO32) { acc -= TWO32; ovf++; sub += c.ssir; flash = true; } }
+    showAcc(flash);
+    if (n === 1) $('#ad-cap').innerHTML = flash ? `Accumulator <b>tràn</b>: phần dưới giây +${c.ssir} ns. Phần dư ${hex(acc, 8)} được giữ lại cho lần sau, nên không mất độ chính xác.` : `Chưa tràn: accumulator += ${hex(c.addend, 8)}. Với HCLK ${c.hclk / 1e6} MHz, khoảng ${(c.hclk / c.fupd).toFixed(2)} chu kỳ thì tràn một lần.`;
+    else $('#ad-cap').innerHTML = `Sau ${fmtN(cyc)} chu kỳ (${fmtN(cyc / c.hclk * 1e9, 1)} ns thời gian thật), đồng hồ PTP tăng ${fmtN(sub)} ns. Sai lệch nhỏ hơn một bước ${c.ssir} ns là do đồng hồ chỉ nhảy theo bước SSIR.`;
+  }
+  ['#ad-hclk', '#ad-ssir', '#ad-ppm'].forEach(s => $(s).addEventListener('input', out));
+  $('#ad-1').onclick = () => run(1); $('#ad-10').onclick = () => run(10); $('#ad-168').onclick = () => run(168);
+  $('#ad-r').onclick = () => { acc = cyc = ovf = sub = 0; showAcc(false); };
+  out();
+})();
+
+/* =========================================================
+   13. Trac nghiem
+   ========================================================= */
+initQuiz('#quiz', [
+  ['Trong UdpNm, node báo cho cả cụm biết nó vẫn cần mạng bằng cách nào?', ['Gửi một PDU "tôi muốn ngủ" khi không cần nữa', 'Gửi NM PDU định kỳ; khi không cần nữa thì ngừng gửi', 'Hỏi một node chủ cho phép'], 1,
+    'NM phân tán: không có node chủ. Im lặng nghĩa là không cần mạng.'],
+  ['Board ở Ready Sleep. Điều gì làm nó chuyển sang Prepare Bus-Sleep?', ['Gọi NetworkRelease', 'NM-Timeout hết hạn vì không còn PDU nào được gửi hoặc nhận', 'Hết UdpNmRepeatMessageTime'], 1,
+    'Ở Ready Sleep node không gửi; chỉ PDU của node khác mới nạp lại NM-Timeout.'],
+  ['Một node đang Bus-Sleep nhận được NM PDU. UdpNm làm gì theo AUTOSAR?', ['Tự vào Normal Operation', 'Báo Nm_NetworkStartIndication; ComM quyết định gọi PassiveStartUp hay NetworkRequest', 'Bỏ qua'], 1,
+    'UdpNm không tự thức; quyết định thuộc về ComM.'],
+  ['Vì sao gPTP cần Follow_Up (two-step)?', ['Để mã hóa Sync', 'Vì phần cứng chỉ biết chính xác thời điểm gửi sau khi gói đã đi, nên giá trị đó phải gửi trong gói sau', 'Để thay thế Pdelay'], 1,
+    'preciseOriginTimestamp trong Follow_Up là timestamp gửi của Sync.'],
+  ['Pdelay cho t4 − t1 = 10 600 ns, t3 − t2 = 10 000 ns, r = 1. Trễ dây là?', ['600 ns', '300 ns', '20 600 ns'], 1,
+    'D = ((t4 − t1) − (t3 − t2)) / 2.'],
+  ['Trễ chiều đi dài hơn chiều về 200 ns. Offset do gPTP tính sai bao nhiêu?', ['0, công thức tự loại bỏ', '100 ns, và không phát hiện được từ timestamp', '200 ns'], 1,
+    'Bất đối xứng a gây sai a/2; phải bù bằng cấu hình.'],
+  ['Trên STM32F407 (HCLK 168 MHz, SSIR 20 ns), muốn đồng hồ PTP chạy nhanh thêm 50 ppm thì làm gì?', ['Đổi SSIR thành 21', 'Tăng PTPTSAR lên base × (1 + 50e-6) rồi đặt TSARU', 'Ghi PTPTSHUR rồi đặt TSSTI'], 1,
+    'Fine correction qua addend; TSSTI là nhảy thời gian, SSIR đổi 1 đơn vị là 5% chứ không phải 50 ppm.'],
+]);
+
+initTocSpy();
+initProgress(16);
+</script>
+</body>
+</html>
