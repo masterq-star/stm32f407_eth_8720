@@ -95,7 +95,7 @@
     <tr><td><b>FLP burst</b> (Fast Link Pulse)</td><td>Thiết bị có auto-negotiation (Clause 28)</td><td>Chùm 17 đến 33 xung, dài ~2 ms, lặp lại mỗi 16 ms</td><td>Mang <b>16 bit Link Code Word</b>: tôi làm được những tốc độ nào.</td></tr>
     <tr><td>Idle đã scramble</td><td>100BASE-TX sau khi link lên</td><td>Tín hiệu MLT-3 liên tục</td><td>Link 100M đang hoạt động.</td></tr>
   </table>
-  <p>FLP được thiết kế để thiết bị 10BASE-T cũ vẫn hiểu nhầm nó là NLP. Nhờ vậy auto-negotiation <b>tương thích ngược</b>. Trong một chùm FLP, các xung lẻ là <b>xung clock</b> (luôn có, cách nhau 125 µs). Giữa hai xung clock là một vị trí dữ liệu: <b>có xung = bit 1</b>, không có xung = bit 0.</p>
+  <p>FLP được thiết kế để thiết bị 10BASE-T cũ vẫn hiểu nhầm nó là NLP. Nhờ vậy auto-negotiation <b>tương thích ngược</b>. Trong một chùm FLP, các xung lẻ là <b>xung clock</b> (luôn có, cách nhau 125 µs). Đúng giữa hai xung clock (sau 62,5 µs) là một vị trí dữ liệu: <b>có xung = bit 1</b>, không có xung = bit 0. Trên dây mọi xung giống hệt nhau; bên nhận phân biệt clock và data chỉ nhờ <b>thời điểm</b> của xung. Hình dưới tách thành ba làn: làn "Dây" là tín hiệu thật, hai làn Clock và Data là cách bên nhận tách ra.</p>
 
   <div class="demo">
     <div class="demo-title">Minh họa: mã hóa Link Code Word thành chùm xung FLP</div>
@@ -106,7 +106,7 @@
       <button id="f-switch">Ví dụ từ switch (0x45E1)</button>
       <button class="primary" id="f-play">▶ Phát chùm xung</button>
     </div>
-    <div class="svg-scroll"><svg id="f-svg" viewBox="0 0 1000 150" width="100%" style="min-width:820px"></svg></div>
+    <div class="svg-scroll"><svg id="f-svg" viewBox="0 0 1000 290" width="100%" style="min-width:820px"></svg></div>
     <div class="caption" id="f-cap">Nhấp vào ô bit ở mục 2 hoặc nhập Word, rồi bấm <b>Phát chùm xung</b>.</div>
   </div>
 
@@ -568,23 +568,69 @@ function setWord(v) {
       svg.appendChild(svgEl('text', { x: X0 + W * 0.8, y: 70, 'text-anchor': 'middle', fill: '#95a1b8', 'font-size': 13 }, 'Chỉ báo "còn sống", không mang dữ liệu'));
       return;
     }
-    const slot = W / 33;
-    for (let i = 0; i < 33; i++) {
-      const x = X0 + slot * (i + 0.5);
-      const isClock = i % 2 === 0;
-      const bitIdx = (i - 1) / 2;
-      const on = isClock || ((word >> bitIdx) & 1);
-      const hl = !isClock && bitIdx === highlight;
-      if (!isClock) {
-        svg.appendChild(svgEl('text', { x, y: BASE + 18, 'text-anchor': 'middle', fill: hl ? '#ffb84d' : '#95a1b8', 'font-size': 10.5, 'font-family': 'Consolas, monospace' }, `D${bitIdx}`));
-        svg.appendChild(svgEl('text', { x, y: BASE + 34, 'text-anchor': 'middle', fill: on ? '#4cd69a' : '#56607a', 'font-size': 12, 'font-family': 'Consolas, monospace', 'font-weight': 600 }, on ? '1' : '0'));
-      }
-      if (on) svg.appendChild(svgEl('rect', { x: x - 3, y: BASE - H, width: 6, height: H, rx: 1, fill: isClock ? '#3f78ad' : (hl ? '#ffb84d' : '#4cd69a') }));
-      else svg.appendChild(svgEl('rect', { x: x - 3, y: BASE - 6, width: 6, height: 6, fill: 'none', stroke: hl ? '#ffb84d' : '#3a4a66', 'stroke-dasharray': '2 2' }));
+    drawFlp(highlight);
+  }
+  /* Gian do thoi gian FLP: 3 lan (day / clock / data), 16 o bit moi o 125 us */
+  function drawFlp(highlight) {
+    svg.innerHTML = '';
+    const L = 96, R = 985, CW = (R - L) / 16;           /* 16 o bit */
+    const lanes = { wire: 86, clk: 146, dat: 206 };      /* y cua duong nen moi lan */
+    const PH = 36, PW = 3;                               /* chieu cao / nua be rong xung (phong to) */
+    const mono = { 'font-family': 'Consolas, monospace' };
+    const add = (t, a, txt) => svg.appendChild(svgEl(t, a, txt));
+    const cx = b => L + CW * b;                           /* vi tri xung clock dau o b */
+    const dx = b => L + CW * (b + 0.5);                   /* vi tri du lieu o giua o b */
+
+    /* tieu de + chu thich */
+    add('text', { x: L, y: 16, fill: '#95a1b8', 'font-size': 12 }, 'Một chùm FLP: 17 xung clock + 16 vị trí dữ liệu, dài ≈ 2 ms, lặp lại mỗi 16 ms. Xung thật rộng ~100 ns (vẽ phóng to).');
+
+    /* o bit dang xet: to nen */
+    if (highlight >= 0) add('rect', { x: cx(highlight), y: 34, width: CW, height: 196, fill: 'rgba(255,184,77,.10)', stroke: 'rgba(255,184,77,.55)', 'stroke-width': 1 });
+
+    /* luoi o bit: vach dut tai moi xung clock */
+    for (let b = 0; b <= 16; b++) add('line', { x1: cx(b), y1: 34, x2: cx(b), y2: 230, stroke: '#2a3650', 'stroke-dasharray': '3 4' });
+
+    /* ten lan */
+    [['Dây (TD±)', lanes.wire, '#d6e2f5'], ['Clock', lanes.clk, '#4fb3ff'], ['Data', lanes.dat, '#4cd69a']].forEach(([t, y, c]) => {
+      add('text', { x: 8, y: y - 10, fill: c, 'font-size': 13, 'font-weight': 600 }, t);
+      add('line', { x1: L - 6, y1: y, x2: R + 6, y2: y, stroke: '#3a4a66' });
+    });
+
+    /* ve mot lan bang polyline: nen thap, moi xung la mot gai hep */
+    function lane(y, xs, color) {
+      let d = `M ${L - 6} ${y}`;
+      xs.sort((a, b) => a - b).forEach(x => { d += ` L ${x - PW} ${y} L ${x - PW} ${y - PH} L ${x + PW} ${y - PH} L ${x + PW} ${y}`; });
+      d += ` L ${R + 6} ${y}`;
+      add('path', { d, fill: 'none', stroke: color, 'stroke-width': 2, 'stroke-linejoin': 'round' });
     }
-    svg.appendChild(svgEl('text', { x: X0, y: 24, fill: '#3f78ad', 'font-size': 12 }, '■ xung clock (luôn có, cách 125 µs)'));
-    svg.appendChild(svgEl('text', { x: X0 + 260, y: 24, fill: '#4cd69a', 'font-size': 12 }, '■ xung dữ liệu = bit 1'));
-    svg.appendChild(svgEl('text', { x: X0 + W, y: 24, 'text-anchor': 'end', fill: '#95a1b8', 'font-size': 12 }, 'Một chùm ≈ 2 ms, lặp lại mỗi 16 ms'));
+    const clocks = [], datas = [];
+    for (let b = 0; b <= 16; b++) clocks.push(cx(b));
+    for (let b = 0; b < 16; b++) if ((word >> b) & 1) datas.push(dx(b));
+
+    lane(lanes.wire, clocks.concat(datas), '#d6e2f5');  /* tren day khong co mau: xung nao cung giong nhau */
+    lane(lanes.clk, clocks.slice(), '#4fb3ff');
+    lane(lanes.dat, datas.slice(), '#4cd69a');
+
+    /* bit 0: o trong (net dut) tai vi tri du lieu */
+    for (let b = 0; b < 16; b++) {
+      const on = (word >> b) & 1, hl = b === highlight;
+      if (!on) add('rect', { x: dx(b) - PW, y: lanes.dat - PH, width: PW * 2, height: PH, fill: 'none', stroke: hl ? '#ffb84d' : '#56607a', 'stroke-dasharray': '2 3' });
+      if (hl && on) add('rect', { x: dx(b) - PW - 1, y: lanes.dat - PH - 1, width: PW * 2 + 2, height: PH + 2, fill: 'none', stroke: '#ffb84d', 'stroke-width': 2 });
+      /* nhan o bit */
+      add('text', Object.assign({ x: dx(b), y: 246, 'text-anchor': 'middle', fill: hl ? '#ffb84d' : '#95a1b8', 'font-size': 11 }, mono), `D${b}`);
+      add('text', Object.assign({ x: dx(b), y: 262, 'text-anchor': 'middle', fill: on ? '#4cd69a' : '#56607a', 'font-size': 13, 'font-weight': 700 }, mono), on ? '1' : '0');
+    }
+
+    /* kich thuoc thoi gian tren o D0 */
+    const yA = 40;
+    add('line', { x1: cx(0), y1: yA, x2: dx(0), y2: yA, stroke: '#ffb84d' });
+    add('line', { x1: dx(0), y1: yA, x2: cx(1), y2: yA, stroke: '#ffb84d' });
+    [cx(0), dx(0), cx(1)].forEach(x => add('line', { x1: x, y1: yA - 4, x2: x, y2: yA + 4, stroke: '#ffb84d' }));
+    add('text', { x: cx(1) + 8, y: yA + 4, fill: '#ffb84d', 'font-size': 11 }, '← 1 ô bit = 125 µs (clock tới clock); vạch giữa: xung data nằm giữa ô, cách clock 62,5 µs');
+
+    /* truc thoi gian */
+    add('text', { x: 8, y: 262, fill: '#95a1b8', 'font-size': 11 }, 'bit / giá trị');
+    for (let b = 0; b <= 16; b += 4) add('text', Object.assign({ x: cx(b), y: 280, 'text-anchor': 'middle', fill: '#56607a', 'font-size': 10.5 }, mono), b === 16 ? '2 ms' : `${b * 125} µs`);
   }
   async function play() {
     const my = ++token;
